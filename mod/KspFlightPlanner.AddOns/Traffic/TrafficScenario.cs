@@ -29,6 +29,15 @@ namespace KspFlightPlanner.Traffic
             Credit(route);
         }
 
+        /// <summary>A debris sweep is done: the debris deorbited and let go, the craft climbed back. On the crew's flight log too.</summary>
+        internal static void Swept(Route route)
+        {
+            route.State = RouteState.Swept;
+            route.SweepStage = 0;
+            route.SweepOwnParts = null;
+            Credit(route);
+        }
+
         /// <summary>A trip to an orbit has made its last burn: done, and the trip goes on its crew's flight log.</summary>
         internal static void InOrbit(Route route)
         {
@@ -290,6 +299,8 @@ namespace KspFlightPlanner.Traffic
                 // Parked with nobody near it or the station (any scene): docked on rails.
                 if (route.State == RouteState.Arrived) RailsFlyer.DockWhileAway(route);
                 if (route.State == RouteState.OffCourse) CourseCheck.WatchOffCourse(route);
+                // Swept: the debris let go is removed once it's past its periapsis deep in the air, if KSP hasn't removed it already.
+                if (route.State == RouteState.Swept && route.SweptDebrisId != 0) SweepFlyer.WatchDebris(route, now);
             }
         }
 

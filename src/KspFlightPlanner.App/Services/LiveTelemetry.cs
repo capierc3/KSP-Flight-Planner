@@ -139,7 +139,9 @@ public sealed class LiveTelemetry
             _last = sample;
             return sample;
         }
-        catch (Exception ex) when (ex is RPCException or System.ArgumentException or System.InvalidOperationException or ObjectDisposedException)
+        // IOException: the game closed (or froze and was closed) and its kRPC connection went with it.
+        catch (Exception ex) when (ex is RPCException or System.ArgumentException or System.InvalidOperationException or ObjectDisposedException
+                                       or System.IO.IOException or System.Net.Sockets.SocketException)
         {
             return null;
         }

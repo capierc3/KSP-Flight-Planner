@@ -29,6 +29,8 @@ public enum ManeuverKind
     MatchVelocity,
     /// <summary>Lower the periapsis into the atmosphere (or the ground).</summary>
     Deorbit,
+    /// <summary>Debris sweep: let go of the debris after its deorbit burn and raise your own periapsis back to a safe orbit.</summary>
+    ClimbBack,
 }
 
 /// <summary>
@@ -185,6 +187,12 @@ public sealed record RendezvousRequest(
     public bool IsLaunch => Chaser is null;
 
     /// <summary>
+    /// Debris sweep: after the deorbit burn the chaser lets go of the last target and climbs back to this periapsis
+    /// (<see cref="DebrisSweep.ClimbBack"/>). Null: it stays docked and comes down with it.
+    /// </summary>
+    public double? ClimbPeriapsisAltitudeM { get; init; }
+
+    /// <summary>
     /// The <see cref="Chaser"/> is around another body: a trip to <see cref="Body"/> comes first, arriving in the first
     /// target's plane (§4.6). Null when the chaser is already around <see cref="Body"/>.
     /// </summary>
@@ -216,8 +224,11 @@ public sealed record RendezvousPlan(IReadOnlyList<LaunchOption> LaunchOptions, i
     /// <summary>The trip flown first, from the chaser's body; null when it starts around the targets' body.</summary>
     public TripOption? Trip => TripIndex >= 0 && TripIndex < TripOptions.Count ? TripOptions[TripIndex].Trip : null;
 
-    /// <summary>Every burn in orbit: the trip's, the legs' and the deorbit.</summary>
-    public double OrbitalDv => (Trip?.DeltaV ?? 0) + Legs.Sum(l => l.TotalDv) + (Deorbit?.DeltaV ?? 0);
+    /// <summary>Debris sweep: the chaser's own burn back up after letting go of the deorbited target; null otherwise.</summary>
+    public Maneuver? Climb { get; init; }
+
+    /// <summary>Every burn in orbit: the trip's, the legs', the deorbit and the climb back.</summary>
+    public double OrbitalDv => (Trip?.DeltaV ?? 0) + Legs.Sum(l => l.TotalDv) + (Deorbit?.DeltaV ?? 0) + (Climb?.DeltaV ?? 0);
 }
 
 /// <summary>
@@ -333,7 +344,11 @@ public static class Rendezvous
         }
 
         var deorbit = request.DeorbitPeriapsisAltitudeM is { } pe ? Deorbit(body, chaser, start, pe) : null;
-        return new RendezvousPlan(launches, launchIndex, legs, deorbit) { TripOptions = trips, TripIndex = tripIndex };
+        // Debris sweep: let go after the deorbit burn and climb back from the orbit it left both craft on.
+        var climb = deorbit is not null && request.ClimbPeriapsisAltitudeM is { } climbPe
+            ? DebrisSweep.ClimbBack(body, OrbitAfter(deorbit, chaser, body.Mu), deorbit.Ut + DebrisSweep.ReleaseS, climbPe)
+            : null;
+        return new RendezvousPlan(launches, launchIndex, legs, deorbit) { TripOptions = trips, TripIndex = tripIndex, Climb = climb };
     }
 
     /// <summary>

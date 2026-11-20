@@ -28,11 +28,11 @@ Running the gravioli detector over every biome just to find out whether it still
 
   The gravioli detector is the one that pays most for checking biomes from orbit: biome matters even in space high.
 - **Data carried but not yet home** isn't in the R&D records. It sits on vessels in the save as `ScienceData { subjectID, data, ... }` inside experiment parts and containers. A second copy of the same subject is worth less when it comes home, so the planner counts what's aboard as already taken.
-- **Transmitting** gives a fraction of the value (each experiment part's `xmitDataScalar`; a carried copy keeps it as `xmit`), and only what it earned fills the subject, so sending the same subject again still pays something. Recovering gives all of it. A probe that never comes home only ever transmits.
+- **Transmitting** gives a fraction of the value (each experiment part's `xmitDataScalar`; a carried copy keeps it as `xmit`), and only what it earned fills the subject. Sending again pays less each time, and stops paying altogether once the subject holds about that fraction of its cap ([below](#what-a-run-of-an-experiment-earns)). Recovering gives all of it. A probe that never comes home only ever transmits.
 
 ## The planner's rules
 
-**What's left** in a subject = cap − sci − (what carried copies will earn). One run now earns base × sbv × (1 − earned ÷ cap) recovered, or that × the part's transmit fraction sent home; carried copies are counted first, the same way ([below](#what-a-run-of-an-experiment-earns)). KSP's `GetSubjectValue` was checked: it's exactly 1 − earned ÷ cap. The save's career science multiplier (`ScienceGainMultiplier`, 1 in Protogen) isn't applied.
+**What's left** in a subject = cap − sci − (what carried copies will earn); counted sent, it's the sending ceiling − sci − (what the copies will earn sent). One run now earns base × sbv × (1 − earned ÷ cap) recovered, or that × the part's transmit fraction sent home, up to the sending ceiling; carried copies are counted first, the same way ([below](#what-a-run-of-an-experiment-earns)). KSP's `GetSubjectValue` was checked: it's exactly 1 − earned ÷ cap. The save's career science multiplier (`ScienceGainMultiplier`, 1 in Protogen) isn't applied.
 
 **Experiments aboard** come from the vessel's parts (`ModuleScienceExperiment` and its `experimentID`), so modded experiments count if they use the stock module. Crew report needs crew. EVA report and surface sample need a kerbal outside and aren't part-based, so they get their own line: "EVA here pays N".
 
@@ -78,22 +78,24 @@ A subject is one experiment in one situation at one body, sometimes in one biome
 
 ```
 cap      = scienceCap × m                        (m: the body's multiplier for the situation, the save's sbv)
-value    = data ÷ dataScale × m × (1 − earned ÷ cap)
-one run  = baseValue × dataScale of data, so it earns  baseValue × m × (1 − earned ÷ cap)
-sent     = value × x                             (x: the part's transmit fraction, xmitDataScalar)
+ref      = data ÷ dataScale × m                  (one run = baseValue × dataScale of data, so ref = baseValue × m)
+next     = min(ref × (1 − earned ÷ cap) × x, cap)        (x: the part's transmit fraction, xmitDataScalar; 1 recovered)
+ceiling  = Lerp(ref, cap, x) × x                 (= cap recovered; about x × cap sent)
+earns    = max(0, min(earned + next, ceiling) − earned)
 ```
 
-`1 − earned ÷ cap` is the save's `scv`. KSP's `ResearchAndDevelopment.GetSubjectValue` is exactly this, with no floor, so the planner never lets a value go below 0. Data a vessel is still carrying hasn't been counted in `earned` yet. The planner brings each carried copy home first, in turn, and works out the next run from what's left after them. Sent home, a result earns its value × x, and only that much is added to `earned`, so the subject fills more slowly. For the sent figure the carried copies are sent too, each with its own x (the save's `xmit`).
+`1 − earned ÷ cap` is the save's `scv`. KSP's `ResearchAndDevelopment.GetSubjectValue` is exactly this, with no floor, so the planner never lets a value go below 0. Data a vessel is still carrying hasn't been counted in `earned` yet. The planner brings each carried copy home first, in turn, and works out the next run from what's left after them. Sent home, a result earns its value × x, and only that much is added to `earned`, so the subject fills more slowly. **Sending can never take a subject past the ceiling.** Once it's there, sending earns 0 and only recovering the data gets the rest. A subject already filled past it by recovered data pays nothing sent. For the sent figure the carried copies are sent too, each with its own x (the save's `xmit`).
 
 Worked example (gravity scan: baseValue 20, scienceCap 22, dataScale 3):
 
 1. Kerbin, space high over Grasslands: m = 1.5, so cap = 22 × 1.5 = **33**. The save has earned 16.8, so the next run earns 20 × 1.5 × (1 − 16.8 ÷ 33) = 30 × 0.491 = **14.73**, and 33 − 16.8 = 16.2 is left
 2. Kerbin, space high over Highlands, never scanned: the first run earns 20 × 1.5 = **30** of 33
 3. Minmus, space low over Lowlands (m = 4, cap 88), nothing earned yet, but a probe carries one run (60 data). That copy will earn 60 ÷ 3 × 4 × 1 = 80, leaving 8. Another run would earn 20 × 4 × (1 − 80 ÷ 88) = **7.27**
-4. The same, but the probe only sends (the gravioli detector's x = 0.4): the copy earns 80 × 0.4 = 32, leaving 56. Another run sent earns 20 × 4 × (1 − 32 ÷ 88) × 0.4 = 80 × 0.636 × 0.4 = **20.4** (`Sending_home_earns_the_parts_share_and_fills_the_subject_only_that_much`)
+4. The same, but the probe only sends (the gravioli detector's x = 0.4): the ceiling is Lerp(80, 88, 0.4) × 0.4 = 83.2 × 0.4 = **33.28**. The copy earns 80 × 0.4 = 32, under it. Another run sent would be 80 × (1 − 32 ÷ 88) × 0.4 = 20.4, but only 33.28 − 32 = **1.28** fits under the ceiling (`Sending_home_earns_the_parts_share_and_fills_the_subject_only_that_much`)
+5. The Mun, landed in the Midlands (m = 4, cap 88), 44.8 already in from recovered data. Sent with the gravioli detector it earns **0**: 44.8 is past the 33.28 ceiling. Recovered, a run would still earn 80 × (1 − 44.8 ÷ 88) = 39.3. Science Officers sent this three times for nothing on 2026-11-20, before the ceiling was counted (`Sending_pays_nothing_once_the_subject_is_past_the_sending_ceiling`)
 
-- Code: `ScienceGaps.Entry`, `.Value`, `.TransmitFractions` (src/KspFlightPlanner.Core/Ksp/Science.cs); in game, `ScanNow.WhatPays` (mod/KspFlightPlanner.AddOns/Science/ScanNow.cs)
-- Source: KSP 1.12's `ResearchAndDevelopment.GetSubjectValue` and the save's `Science { sci, cap, sbv, scv }` records (scv = 1 − sci ÷ cap in every record); experiment values from `GameData/Squad/Resources/ScienceDefs.cfg`
+- Code: `ScienceGaps.Entry`, `.Value`, `.SendingCeiling`, `.TransmitFractions` (src/KspFlightPlanner.Core/Ksp/Science.cs); in game, `ScanNow.Value` and `.WhatPays` (mod/KspFlightPlanner.AddOns/Science/ScanNow.cs), used by Science Officers too
+- Source: KSP 1.12's `ResearchAndDevelopment.GetScienceValue`, `GetReferenceDataValue` and `GetSubjectValue` (read from the game's Assembly-CSharp on 2026-11-20), and the save's `Science { sci, cap, sbv, scv }` records (scv = 1 − sci ÷ cap in every record); experiment values from `GameData/Squad/Resources/ScienceDefs.cfg`
 
 ### When an orbit passes over somewhere that pays
 

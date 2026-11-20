@@ -29,7 +29,7 @@ public sealed class DestinationOption(CelestialBody? body) : ObservableObject
 }
 
 /// <summary>A craft in the game that can be made KSP's target from the planner (as clicking it in map view does).</summary>
-public sealed record TargetCraftOption(string Name, ulong KrpcId, string Text)
+public sealed record TargetCraftOption(string Name, ulong KrpcId, string Text, string? DebrisId = null)
 {
     public override string ToString() => Text;
 }
@@ -47,13 +47,13 @@ public sealed record ShipOption(string Id, string Text, SavedVessel? Vessel)
 /// One way of making a trip (<see cref="Option"/>) or a landing (<see cref="Landing"/>), as a row to pick: what it's best
 /// at, and when, how long and its Δv.
 /// </summary>
-public sealed record TripOptionRow(string Label, string Text, TripOption? Option = null, LandingOption? Landing = null, TripToTarget? Meet = null);
+public sealed record TripOptionRow(string Label, string Text, TripOption? Option = null, LandingOption? Landing = null, TripToTarget? Meet = null, SweepPick? Sweep = null);
 
 /// <summary>
 /// Fly mode's From here pane: "I'm here, now I want to do X". Plans a one-off burn (or a rendezvous) from the live orbit
 /// of the craft being flown, then sends it to KSP or keeps it as a flight. No mission or plan needed.
 /// </summary>
-public sealed class FromHereViewModel : ObservableObject
+public sealed partial class FromHereViewModel : ObservableObject
 {
     /// <summary>The soonest a burn is planned: time to point the craft. A burn on a circular orbit goes here.</summary>
     public const double LeadS = 120;
@@ -68,6 +68,7 @@ public sealed class FromHereViewModel : ObservableObject
     private string _inclinationText = "";
     private string? _status;
     private string? _backgroundStatus;
+    private readonly BackgroundTripWatch _tripWatch; // follows a trip handed to the game, so a cancel there shows here
     private string _resultText = "";
     private bool _busy;
     private DestinationOption? _destination;
@@ -112,6 +113,8 @@ public sealed class FromHereViewModel : ObservableObject
         Aerobrake = new AerobrakeFlyViewModel(sync, recorder, () => Here());
         Aerobrake.Changed += Clear;
         _sync = sync;
+        _tripWatch = new BackgroundTripWatch(sync.Link);
+        _tripWatch.Changed += s => BackgroundStatus = s;
         _flights = flights;
         _events = events;
         _rotation = rotation;
@@ -179,7 +182,9 @@ public sealed class FromHereViewModel : ObservableObject
                 OnPropertyChanged(name);
             NotifyGoToInputs();
             if (value.Action == QuickAction.Aerobrake) Aerobrake.Activate();
+            if (value.Action != QuickAction.Rendezvous) _pickedDebris = null;
             Clear();
+            RefreshTargetCrafts();
         }
     }
 
@@ -251,6 +256,7 @@ public sealed class FromHereViewModel : ObservableObject
         {
             if (value?.Vessel == _pickedShip) return;
             _pickedShip = value?.Vessel;
+            _pickedDebris = null;
             if (_sync.Link.InFlight && _pickedShip is null) _pickedTarget = null; // back to KSP's own target
             OnPropertyChanged();
             OnPropertyChanged(nameof(CraftText));
@@ -289,7 +295,8 @@ public sealed class FromHereViewModel : ObservableObject
 
     /// <summary>The craft target: KSP's in flight; the one picked from the list outside flight.</summary>
     private (string Name, SavedOrbit? Orbit, FlightCraft? Craft)? CurrentTarget() =>
-        !Picking
+        PickedDebris is { } debris ? (debris.Name, debris.Orbit, new FlightCraft(debris.Name, debris.Id))
+        : !Picking
             ? _sync.Link.Game?.Target is { } t ? (t.Name, t.Orbit, _sync.TargetCraft) : null
             : PickedTarget is { } p ? (p.Name, p.Orbit, new FlightCraft(p.Name, p.Id)) : null;
 
@@ -313,12 +320,14 @@ public sealed class FromHereViewModel : ObservableObject
     /// <summary>The craft targeted in KSP now, if it's in the list; picking another sets KSP's target to it (and Go to's "To" to KSP's target).</summary>
     public TargetCraftOption? SelectedTargetCraft
     {
-        get => !Picking
+        get => _pickedDebris is { } d ? TargetCrafts.FirstOrDefault(o => o.DebrisId == d.Id)
+            : !Picking
             ? _sync.Link.Game?.Vessels?.FirstOrDefault(v => v.IsTarget) is { } t ? TargetCrafts.FirstOrDefault(o => o.KrpcId == t.KrpcId) : null
             : _pickedTarget is { } p ? TargetCrafts.FirstOrDefault(o => o.Name == p.Name) : null;
         set
         {
             if (value is null || value == SelectedTargetCraft) return;
+            if (PickDebris(value)) return;
             if (!Picking)
             {
                 _ = SetTargetAsync(value);
@@ -371,6 +380,10 @@ public sealed class FromHereViewModel : ObservableObject
                 .OrderBy(v => v.Orbit!.BodyName == here ? 0 : 1).ThenBy(v => v.Name, StringComparer.CurrentCulture)
                 .Select(v => new TargetCraftOption(v.Name, 0, $"{v.Name} (round {v.Orbit!.BodyName})"))
                 .ToList();
+        // Rendezvous: Nearest debris first, the pieces of debris last.
+        var debris = DebrisOptions();
+        list.InsertRange(0, debris.Take(1));
+        list.AddRange(debris.Skip(1));
         if (!list.SequenceEqual(TargetCrafts))
         {
             TargetCrafts = list;
@@ -415,7 +428,7 @@ public sealed class FromHereViewModel : ObservableObject
         set { if (SetProperty(ref _preferDive, value)) Clear(); }
     }
 
-    public string OptionsTitle => _action.Action == QuickAction.Land ? "Ways to land" : _meetFar is not null ? "Ways to meet it" : "Ways to go";
+    public string OptionsTitle => _action.Action == QuickAction.Land ? "Ways to land" : TripOptions.FirstOrDefault()?.Sweep is not null ? "Debris to sweep" : _meetFar is not null ? "Ways to meet it" : "Ways to go";
 
     /// <summary>Spots on the body the craft is around: wiki landmarks, then the save's flags, landed craft and KerbNet waypoints.</summary>
     public IReadOnlyList<LandingTarget> Spots { get; private set; } = [];
@@ -484,7 +497,7 @@ public sealed class FromHereViewModel : ObservableObject
     /// <summary>The ways of making the trip planned (Go to), when there's more than one to choose from.</summary>
     public ObservableCollection<TripOptionRow> TripOptions { get; } = [];
 
-    public bool HasTripOptions => TripOptions.Count > 1;
+    public bool HasTripOptions => TripOptions.Count > 1 || TripOptions.FirstOrDefault()?.Sweep is not null; // a lone debris pick still says which piece
 
     /// <summary>The way of making the trip whose burns are shown.</summary>
     public TripOptionRow? SelectedTrip
@@ -496,6 +509,7 @@ public sealed class FromHereViewModel : ObservableObject
             if (value.Option is { } trip) ShowTrip(trip);
             else if (value.Landing is { } landing) ShowLanding(landing);
             else if (value.Meet is { } meet) ShowMeet(meet);
+            else if (value.Sweep is { } sweep) ShowSweep(sweep);
         }
     }
 
@@ -524,7 +538,9 @@ public sealed class FromHereViewModel : ObservableObject
                                       "is expensive: heading to another body, set the inclination in Go to instead.",
         QuickAction.MatchPlanes => "Target a craft, or a moon of the body you're orbiting, in KSP first. Burns at the cheaper of the next two plane crossings.",
         QuickAction.Rendezvous => "Target a craft in KSP first. Plans the plane match, phasing and intercept, like the Rendezvous tool. " +
-                                  "A craft around another body (a station round the Mun) is met in one plan: the trip there comes in near its plane and height.",
+                                  "A craft around another body (a station round the Mun) is met in one plan: the trip there comes in near its plane and height. " +
+                                  "Sweeping debris? Pick Nearest debris at the top of the target list (or a piece at the bottom): it's met, grabbed with the klaw, " +
+                                  "deorbited and let go, then you climb back.",
         QuickAction.Deploy => "Spreads the satellites evenly round a circular orbit at this height, like the Resonant Orbits tool. If your orbit doesn't reach " +
                               "that height, it climbs (or drops) there first, then enters the carrier orbit and releases one satellite each lap. " +
                               "Each satellite circularizes itself: release it, switch to it and send it its node. Keep it as a flight to follow along.",
@@ -733,7 +749,7 @@ public sealed class FromHereViewModel : ObservableObject
                          (released.Count > 0 ? $", plus {Format.Speed0(released[0].DeltaV)} for each satellite" : "") +
                          $" · leaves you in {FlightViewModel.OrbitText(end, body)} around {body.Name}";
             OnPropertyChanged(nameof(HasBurns));
-            Status = FuelNote();
+            Status = string.Join(" ", new[] { FuelNote(), SweepNote() }.Where(s => s is not null));
             // An apsis burn is never pushed to the next orbit, so it can be close.
             if (burns[0].Ut - now < LeadS)
                 Status = (burns[0].Note is { } note ? note + " " : "") +
@@ -1023,8 +1039,16 @@ public sealed class FromHereViewModel : ObservableObject
             (_plannedRendezvous, _plannedTarget) = (arrival.Meet, craft);
             return [.. arrival.Burns];
         }
-        var plan = Rendezvous.Plan(new RendezvousRequest(body, [target], after, 0, new RendezvousTarget(chaser, orbit)));
+        // Debris: the sweep finish (klaw, deorbit, let go, climb back), and a Nearest debris pick's own phasing.
+        var sweep = IsDebris(craft);
+        var request = new RendezvousRequest(body, [target], after, 0, new RendezvousTarget(chaser, orbit),
+            DeorbitPeriapsisAltitudeM: sweep ? DebrisSweep.DeorbitPeriapsisAltitudeM(body) : null)
+        {
+            ClimbPeriapsisAltitudeM = sweep ? DebrisSweep.ClimbPeriapsisAltitudeM(body) : null,
+        };
+        var plan = Rendezvous.Plan(request, sweep && _sweepPhasing is { } phasing ? new RendezvousChoices(Phasing: [phasing]) : null);
         (_plannedRendezvous, _plannedTarget) = (plan, craft);
+        _plannedSweepId = sweep ? craft!.SaveVesselId : null;
         return FlightViewModel.RendezvousBurns(plan);
     }
 
@@ -1188,10 +1212,12 @@ public sealed class FromHereViewModel : ObservableObject
     {
         Burns.Clear();
         Status = null;
+        _tripWatch.Stop();
         BackgroundStatus = null;
         ResultText = "";
         _plannedRendezvous = null;
         _plannedTarget = null;
+        _plannedSweepId = null;
         _plannedTo = null;
         _plannedRendezvousBody = null;
         _meetFar = null;
@@ -1311,7 +1337,8 @@ public sealed class FromHereViewModel : ObservableObject
         {
             var sent = await _sync.Link.SendNodesAsync(burns, replaceExisting: false);
             Status = (sent.Count == 1 ? $"Sent 1 node to {sent.Vessel}." : $"Sent {sent.Count} nodes to {sent.Vessel}.")
-                     + (sent.Skipped == 0 ? "" : $" {sent.Skipped} burn time{(sent.Skipped == 1 ? " has" : "s have")} already passed: plan again.");
+                     + (sent.Skipped == 0 ? "" : $" {sent.Skipped} burn time{(sent.Skipped == 1 ? " has" : "s have")} already passed: plan again.")
+                     + await TargetInGameAsync();
         }
         catch (Exception ex) when (ex is System.InvalidOperationException or KRPC.Client.RPCException)
         {
@@ -1326,6 +1353,18 @@ public sealed class FromHereViewModel : ObservableObject
             _busy = false;
             RefreshLive();
         }
+    }
+
+    /// <summary>
+    /// After sending a meeting's burns: makes the craft being met KSP's target, by save id (debris share names), so it's
+    /// marked in the game. A few words for the status, or empty when there's nothing to target.
+    /// </summary>
+    private async Task<string> TargetInGameAsync()
+    {
+        if (_plannedRendezvous is null || _plannedTarget?.SaveVesselId is not { } id) return "";
+        return await _sync.SetTargetAsync(id) is { } name
+            ? $" {name} is KSP's target now."
+            : $" Couldn't make {_plannedTarget.Name} KSP's target: it may not be loaded in the game.";
     }
 
     /// <summary>
@@ -1351,12 +1390,15 @@ public sealed class FromHereViewModel : ObservableObject
         CommandManager.InvalidateRequerySuggested();
         try
         {
-            if (trip is not null && end is not null)
+            if (_plannedRendezvous is { } swept && _plannedSweepId is { } debrisId)
+                await FlySweepInBackgroundAsync(vessel, swept, debrisId);
+            else if (trip is not null && end is not null)
             {
                 var to = trip.Legs[^1].Hop.To;
                 var summary = await _sync.Link.StartBackgroundOrbitTripAsync(vessel, to.Name, burns, end, SelectedTrip?.Label ?? "");
                 BackgroundStatus = $"The game is flying it: {summary}. Watch from the tracking station; it's in orbit around {to.Name} " +
                          $"after the last burn, {_calendar.FormatDate(burns.Max(b => b.Ut))}.";
+                _tripWatch.Watch(vessel);
             }
             else if (_plannedRendezvous is { } plan)
             {
@@ -1364,6 +1406,7 @@ public sealed class FromHereViewModel : ObservableObject
                 var summary = await _sync.Link.StartBackgroundTripAsync(vessel, leg.Target.Name, burns, leg.ArrivalUt, SelectedTrip?.Label ?? "");
                 BackgroundStatus = $"The game is flying it: {summary}. Watch from the tracking station; it's parked beside {leg.Target.Name} " +
                          $"{_calendar.FormatDate(leg.ArrivalUt)}.";
+                _tripWatch.Watch(vessel);
             }
         }
         catch (KRPC.Client.RPCException ex)
@@ -1416,7 +1459,9 @@ public sealed class FromHereViewModel : ObservableObject
             : _plannedRendezvous is { } plan
             ? new Flight
             {
-                Name = $"Meet {plan.Legs[0].Target.Name}",
+                Name = (plan.Climb is not null ? "Sweep " : "Meet ") + plan.Legs[0].Target.Name,
+                DeorbitPeriapsisAltitudeM = plan.Climb is not null ? DebrisSweep.DeorbitPeriapsisAltitudeM(body) : null,
+                ClimbPeriapsisAltitudeM = plan.Climb is not null ? DebrisSweep.ClimbPeriapsisAltitudeM(body) : null,
                 Kind = FlightKind.Rendezvous,
                 Targets = [new FlightTarget(plan.Legs[0].Target.Name, _plannedTarget?.SaveVesselId, plan.Legs[0].Target.Orbit, plan.Legs[0].ArrivalUt)],
             }

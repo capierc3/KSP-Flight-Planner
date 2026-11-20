@@ -101,6 +101,9 @@ public sealed record Flight
     public double StayS { get; init; }
     public double? DeorbitPeriapsisAltitudeM { get; init; }
 
+    /// <summary>Debris sweep: after the deorbit burn, let go and climb back to this periapsis (null: stay docked).</summary>
+    public double? ClimbPeriapsisAltitudeM { get; init; }
+
     // Transfer inputs (DestinationName is also a From here trip's): the window (leaving OriginName at TransferDepartureUt, TransferFlightTimeS long) and the arrival.
     // BodyName is the body the burns were last planned around: the origin, then its parent on the way.
     public string? OriginName { get; init; }
@@ -339,7 +342,15 @@ public static class RendezvousFlights
         var burns = (plan.Trip?.Burns ?? []).ToList();
         burns.AddRange(plan.Legs.SelectMany(l => l.Maneuvers.Select(m => new FlightBurn($"{Title(m)}: {l.Target.Name}", m.Ut, m.Burn) { Kind = m.Kind })));
         if (plan.Deorbit is { } d)
-            burns.Add(new FlightBurn($"Deorbit {plan.Legs[^1].Target.Name}", d.Ut, d.Burn) { Note = "Docked with the target.", Kind = ManeuverKind.Deorbit });
+            burns.Add(plan.Climb is null
+                ? new FlightBurn($"Deorbit {plan.Legs[^1].Target.Name}", d.Ut, d.Burn) { Note = "Docked with the target.", Kind = ManeuverKind.Deorbit }
+                : new FlightBurn($"Deorbit {plan.Legs[^1].Target.Name}", d.Ut, d.Burn)
+                {
+                    Note = "Klaw on, fuel taken. Burn slowly (low thrust keeps the klaw steady), with the debris's own engine if it has fuel.",
+                    Kind = ManeuverKind.Deorbit,
+                });
+        if (plan.Climb is { } c)
+            burns.Add(new FlightBurn("Let go and climb back", c.Ut, c.Burn) { Note = $"Release the klaw, drift clear and burn straight away (waiting costs more): raise your periapsis to {c.PeriapsisAltitudeM / 1000:0} km.", Kind = ManeuverKind.ClimbBack });
         return burns;
     }
 
@@ -351,6 +362,7 @@ public static class RendezvousFlights
         ManeuverKind.Transfer => "Transfer burn",
         ManeuverKind.MatchVelocity => "Match velocity",
         ManeuverKind.Deorbit => "Deorbit",
+        ManeuverKind.ClimbBack => "Climb back",
         _ => m.Kind.ToString(),
     };
 }

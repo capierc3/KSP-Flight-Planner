@@ -130,7 +130,7 @@ namespace KspFlightPlanner.KerbinResources
             else DrawKerbal(log, _picked);
             GUILayout.EndScrollView();
 
-            if (_open && GUILayout.Button("Close")) _button?.SetFalse();
+            if (_open && PanelWindow.CloseButton()) _button?.SetFalse();
             PanelWindow.Grip(_window, ref _resizing);
             GUI.DragWindow();
         }

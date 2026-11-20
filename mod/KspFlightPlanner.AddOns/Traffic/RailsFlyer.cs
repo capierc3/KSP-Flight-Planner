@@ -32,6 +32,7 @@ namespace KspFlightPlanner.Traffic
         /// </summary>
         internal static void Dock(Route route)
         {
+            if (route.Sweep) return; // a sweep grabs with the klaw (the physics flyer), or is swept on rails once nobody's near
             var ship = Ships.Find(route.VesselId);
             var station = Ships.Find(route.TargetId);
 
@@ -226,6 +227,12 @@ namespace KspFlightPlanner.Traffic
             var engine = Ships.MainEngine(ship);
             if (engine != null && closing > 0) Ships.Burn(ship, engine, closing, out used);
             var head = "Arrived: " + miss + (used.Length > 0 ? "; final approach used " + used : "") + "; " + Ships.Mass(ship).ToString("0.00") + " t left";
+            // A debris sweep: no port; grabbed with the klaw (docs/DEBRIS-SWEEP.md).
+            if (route.Sweep)
+            {
+                SweepFlyer.Arrive(route, ship, target, head);
+                return;
+            }
             // No free port to book: it waits behind the station instead.
             if (!PortBooking.Try(route, ship, target))
             {
@@ -241,6 +248,11 @@ namespace KspFlightPlanner.Traffic
         /// </summary>
         internal static void ComeIn(Route route, Vessel ship, Vessel target, string head)
         {
+            if (route.Sweep)
+            {
+                SweepFlyer.Arrive(route, ship, target, head);
+                return;
+            }
             if (LineUp(route, ship, target, head)) return;
             // Nobody near either ship: docked on rails, on the saved records, as KSP would leave them docked. Cleared to by
             // the station's controller first; a probe with nobody to fly it in waits behind the station instead.
@@ -275,6 +287,11 @@ namespace KspFlightPlanner.Traffic
         /// </summary>
         internal static void DockWhileAway(Route route)
         {
+            if (route.Sweep)
+            {
+                SweepFlyer.WhileAway(route);
+                return;
+            }
             var ship = Ships.Find(route.VesselId);
             var station = Ships.Find(route.TargetId);
             if (ship == null || station == null || ship.loaded || station.loaded || Time.time < route.AwayDockTry) return;
@@ -306,7 +323,9 @@ namespace KspFlightPlanner.Traffic
             Ships.FollowOrbit(ship, to, behind / speed);
             route.State = RouteState.Arrived;
             TrafficScenario.Note(route, head + "; parked " + behind.ToString("0") + " m behind " + route.TargetName + ".", false);
-            ScreenMessages.PostScreenMessage(route.VesselName + " has arrived at " + route.TargetName + ": it docks on its own (on rails once you're away from both)", 8f, ScreenMessageStyle.UPPER_CENTER);
+            ScreenMessages.PostScreenMessage(route.VesselName + " has arrived at " + route.TargetName +
+                                             (route.Sweep ? ": it sweeps it with the klaw (on rails once you're away from both)" : ": it docks on its own (on rails once you're away from both)"),
+                8f, ScreenMessageStyle.UPPER_CENTER);
         }
 
         /// <summary>How far out from the port the ship is lined up (m): just outside the 2.25 km at which KSP draws ships.</summary>
@@ -327,6 +346,7 @@ namespace KspFlightPlanner.Traffic
         /// </summary>
         private static bool LineUp(Route route, Vessel ship, Vessel target, string head)
         {
+            if (route.Sweep) return SweepFlyer.LineUp(route, ship, target, head);
             if (!HighLogic.LoadedSceneIsFlight || !route.Autopilot || !target.loaded || ship.loaded) return false;
             // Its booked port if it's still free, else another free one that fits.
             var shut = TrafficScenario.PortsNotFor(route, target);

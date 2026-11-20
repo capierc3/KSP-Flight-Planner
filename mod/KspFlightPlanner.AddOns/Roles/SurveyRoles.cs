@@ -198,7 +198,7 @@ namespace KspFlightPlanner.Roles
             if (station == null) return false;
             var a = station.connection?.Comm;
             var b = probe.connection?.Comm;
-            return a != null && b != null && CommNetNetwork.Instance.CommNet.FindPath(a, new CommPath(), b);
+            return CommLinks.Path(a, b);
         }
 
         /// <summary>The probe can send data home (needed to transmit).</summary>

@@ -163,7 +163,7 @@ namespace KspFlightPlanner.Traffic
             var ca = a.connection?.Comm;
             var cb = b.connection?.Comm;
             if (ca == null || cb == null) return false;
-            return CommNetNetwork.Instance.CommNet.FindPath(ca, new CommPath(), cb);
+            return CommLinks.Path(ca, cb);
         }
 
         /// <summary>

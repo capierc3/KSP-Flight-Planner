@@ -837,6 +837,7 @@ public sealed class FlightViewModel : ObservableObject
         var request = new RendezvousRequest(body, targets, now + f.LeadS, f.StayS, new RendezvousTarget(f.Craft!.Name, start),
             DeorbitPeriapsisAltitudeM: f.DeorbitPeriapsisAltitudeM)
         {
+            ClimbPeriapsisAltitudeM = f.ClimbPeriapsisAltitudeM,
             From = from is null ? null : new TripStart(from, _sync.StockBodies().Values.ToList()),
         };
         var plan = await Task.Run(() => Rendezvous.Plan(request, new RendezvousChoices()));
@@ -898,6 +899,9 @@ public sealed class FlightViewModel : ObservableObject
             var sent = await _sync.Link.SendNodesAsync(burns.Select(b => (b.Ut, b.Burn)).ToList(), replace);
             Status = (sent.Count == 1 ? $"Sent 1 node to {sent.Vessel}." : $"Sent {sent.Count} nodes to {sent.Vessel}.")
                      + (sent.Skipped == 0 ? "" : $" {sent.Skipped} burn time{(sent.Skipped == 1 ? " has" : "s have")} already passed; re-plan for those.");
+            // A meeting: the craft these burns go to meet becomes KSP's target (by save id, as debris share names).
+            if (burns.Any(b => !b.ByReleasedCraft) && f.Targets.FirstOrDefault(t => t.ArrivalUt >= burns.Min(b => b.Ut) - 1) is { SaveVesselId: { } id } meet)
+                Status += await _sync.SetTargetAsync(id) is { } name ? $" {name} is KSP's target now." : $" Couldn't make {meet.Name} KSP's target: it may not be loaded in the game.";
         }
         catch (Exception ex) when (ex is System.InvalidOperationException or KRPC.Client.RPCException)
         {

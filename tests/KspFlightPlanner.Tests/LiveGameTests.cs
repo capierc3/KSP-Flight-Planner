@@ -56,6 +56,28 @@ public sealed class LiveGameTests
     }
 
     [Fact]
+    public void Debris_the_live_game_no_longer_lists_is_gone_but_outside_flight_nothing_can_be_told()
+    {
+        // Two pieces of the same name in the save; the game lists one (the other came down or was swept since the save).
+        var file = Save(
+            Saved("d1", "SCR-01 launcher Debris", "Debris", Orbit(690_000)),
+            Saved("d2", "SCR-01 launcher Debris", "Debris", Orbit(720_000)),
+            Saved("ship", "Space Sweeper", "Ship", Orbit(680_000)));
+        var live = new LiveGame(817_100, [
+            new LiveVessel("SCR-01 launcher Debris", "Debris", "ORBITING", Orbit(720_100)),
+            new LiveVessel("Space Sweeper", "Ship", "ORBITING", Orbit(680_000)) { IsActive = true },
+        ]);
+
+        var merge = LiveMerge.Apply(file, live, null, Mu);
+        Assert.True(merge.InGame("d2"));
+        Assert.False(merge.InGame("d1"));
+        Assert.True(merge.InGame("ship"));
+
+        var away = LiveMerge.Apply(file, new LiveGame(817_100, null), null, Mu);
+        Assert.True(away.InGame("d1")); // the tracking station or KSC: kRPC can't list vessels, so it isn't left out
+    }
+
+    [Fact]
     public void A_coasting_orbit_restated_at_a_later_epoch_keeps_the_previous_object()
     {
         var before = Orbit(3_470_000, mna: 4.0, epoch: 816_000);

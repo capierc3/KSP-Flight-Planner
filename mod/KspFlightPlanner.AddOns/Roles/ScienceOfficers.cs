@@ -72,6 +72,14 @@ namespace KspFlightPlanner.Roles
         /// <summary>When each probe was first seen waiting with something to send, for first come, first served.</summary>
         private readonly Dictionary<uint, double> _waiting = new Dictionary<uint, double>();
 
+        /// <summary>When each probe is next worth working (docs/OPTIMIZATIONS.md): an idle officer checks only the due ones.</summary>
+        internal readonly ProbeTimetable Timetable = new ProbeTimetable();
+
+        /// <summary>Each officer's linked probes, found again every <see cref="LinkedEveryS"/> (a link is checked for real before work starts).</summary>
+        private readonly Dictionary<string, KeyValuePair<float, List<Vessel>>> _linked = new Dictionary<string, KeyValuePair<float, List<Vessel>>>();
+
+        private const float LinkedEveryS = 10;
+
         internal IEnumerable<OfficerSession> Sessions => _sessions.Values;
 
         internal OfficerSession SessionOf(string officer) => _sessions.TryGetValue(officer, out var s) ? s : null;
@@ -82,6 +90,7 @@ namespace KspFlightPlanner.Roles
             if (duty == null || ResearchAndDevelopment.Instance == null) return;
             var settings = RolesSettings.Current;
             var officers = duty.OnDuty.Where(SurveyRoles.IsScienceOfficer).ToList();
+            Timetable.NewTick();
 
             foreach (var name in _sessions.Keys.ToList())
                 if (!settings.ScienceOfficers || officers.All(o => o.Kerbal != name)) End(_sessions[name], now, "came off duty");
@@ -97,17 +106,28 @@ namespace KspFlightPlanner.Roles
             }
         }
 
-        /// <summary>An idle officer takes the probe that has waited longest with something worth sending.</summary>
+        /// <summary>
+        /// An idle officer takes the probe that has waited longest with something worth sending. Only probes the timetable
+        /// says are due are looked at closely (link and science, for real); the rest cost a clock comparison.
+        /// </summary>
         private void Start(DutyShift officer, double now)
         {
             var threshold = ScienceSettings.Current.PaysAtLeast;
             var busy = new HashSet<uint>(_sessions.Values.Select(s => s.ProbeId));
             Vessel pick = null;
             var pickSince = double.MaxValue;
-            foreach (var probe in SurveyRoles.LinkedProbes(officer))
+            foreach (var probe in LinkedProbes(officer))
             {
-                if (busy.Contains(probe.persistentId) || probe == FlightGlobals.ActiveVessel || !SurveyRoles.LinkedHome(probe)) continue;
-                if (!Runs(probe, now).Any(r => r.Sent >= threshold)) { _waiting.Remove(probe.persistentId); continue; }
+                if (probe == null || busy.Contains(probe.persistentId) || probe == FlightGlobals.ActiveVessel) continue;
+                if (!Timetable.Due(this, probe, now, threshold)) { _waiting.Remove(probe.persistentId); continue; }
+                if (!SurveyRoles.LinkedHome(probe) || !SurveyRoles.Linked(officer, probe)) continue; // due, but out of touch: tried again next tick
+                if (!Runs(probe, now).Any(r => r.Sent >= threshold))
+                {
+                    // Due by the clock but nothing after all (the pass is over, or someone sent it meanwhile): work it out again.
+                    Timetable.Forget(probe.persistentId);
+                    _waiting.Remove(probe.persistentId);
+                    continue;
+                }
                 if (!_waiting.TryGetValue(probe.persistentId, out var since)) _waiting[probe.persistentId] = since = now;
                 if (since < pickSince) { pick = probe; pickSince = since; }
             }
@@ -120,6 +140,16 @@ namespace KspFlightPlanner.Roles
             };
             s.StoppedLab = PauseLab(officer, true);
             _sessions[officer.Kerbal] = s;
+        }
+
+        /// <summary>The officer's linked probes, as found at most <see cref="LinkedEveryS"/> ago (destroyed ones left out).</summary>
+        private List<Vessel> LinkedProbes(DutyShift officer)
+        {
+            if (_linked.TryGetValue(officer.Kerbal, out var kept) && UnityEngine.Time.realtimeSinceStartup < kept.Key)
+                return kept.Value.Where(v => v != null && v.state != Vessel.State.DEAD).ToList();
+            var list = SurveyRoles.LinkedProbes(officer).ToList();
+            _linked[officer.Kerbal] = new KeyValuePair<float, List<Vessel>>(UnityEngine.Time.realtimeSinceStartup + LinkedEveryS, list);
+            return list;
         }
 
         /// <summary>Works through every step whose time has come (several at once under time warp).</summary>
@@ -201,6 +231,7 @@ namespace KspFlightPlanner.Roles
             var pid = SurveyRoles.Pid(probe);
             if (!LastSubjects.TryGetValue(pid, out var last)) LastSubjects[pid] = last = new Dictionary<string, string>();
             last[run.Experiment.Id] = run.SubjectId;
+            Timetable.Forget(probe.persistentId); // that place is done for this experiment: its next due time moves on
             var where = (string.IsNullOrEmpty(display) ? "" : display + " ") + "(" + ScanNow.Label(place.Situation) + ")";
             KerbinResourcesScenario.Instance?.Work.Add(new WorkEntry
             {
@@ -224,12 +255,14 @@ namespace KspFlightPlanner.Roles
         /// The probe's experiments worked out where it is at <paramref name="ut"/>: only ones it can run again, whose subject
         /// there differs from the last one it sent (a new place for that experiment). <paramref name="only"/> picks one.
         /// </summary>
-        internal IEnumerable<ScienceRun> Runs(Vessel probe, double ut, string only = null)
+        internal IEnumerable<ScienceRun> Runs(Vessel probe, double ut, string only = null) => Runs(probe, PlaceOf(probe, ut), Experiments(probe), only);
+
+        /// <summary>The same at a given place, with the probe's experiments already read (the timetable asks many places).</summary>
+        internal IEnumerable<ScienceRun> Runs(Vessel probe, SciencePlace place, List<ProbeExperiment> experiments, string only = null)
         {
-            var place = PlaceOf(probe, ut);
             if (place.Body == null) yield break;
             LastSubjects.TryGetValue(SurveyRoles.Pid(probe), out var last);
-            foreach (var x in Experiments(probe))
+            foreach (var x in experiments)
             {
                 if (only != null && x.Id != only) continue;
                 var e = ResearchAndDevelopment.GetExperiment(x.Id);
@@ -245,7 +278,7 @@ namespace KspFlightPlanner.Roles
                 yield return new ScienceRun
                 {
                     Experiment = x, Definition = e, SubjectId = subjectId, Place = place, Data = data,
-                    Sent = ScanNow.Value(data, e.dataScale, multiplier, earned, cap) * x.Transmit,
+                    Sent = ScanNow.Value(data, e.dataScale, multiplier, earned, cap, x.Transmit),
                 };
             }
         }
@@ -261,11 +294,24 @@ namespace KspFlightPlanner.Roles
                     Body = body, Situation = v.Landed ? ExperimentSituations.SrfLanded : ExperimentSituations.SrfSplashed,
                     Biome = !string.IsNullOrEmpty(v.landedAt) ? Vessel.GetLandedAtString(v.landedAt) : ScienceUtil.GetExperimentBiome(body, v.latitude, v.longitude),
                 };
-            if (v.orbit == null) return default;
+            return v.orbit == null ? default : PlaceAt(v, ut, ut);
+        }
+
+        /// <summary>
+        /// Where an orbiting probe will be at <paramref name="ut"/>, read at <paramref name="now"/>: KSP gives the position
+        /// against the body as it's turned now, so the longitude is turned back by the body's spin over the time between.
+        /// </summary>
+        internal static SciencePlace PlaceAt(Vessel v, double ut, double now)
+        {
+            var body = v.mainBody;
+            if (body == null || v.orbit == null) return default;
             var pos = v.orbit.getPositionAtUT(ut);
             var alt = body.GetAltitude(pos);
+            if (alt <= 0) return default;
             var lat = body.GetLatitude(pos);
             var lon = body.GetLongitude(pos);
+            if (body.rotates && body.rotationPeriod > 0) lon -= (ut - now) * 360.0 / body.rotationPeriod;
+            lon = ((lon + 180) % 360 + 360) % 360 - 180;
             var values = body.scienceValues;
             ExperimentSituations situation;
             if (body.atmosphere && alt < body.atmosphereDepth)
@@ -387,6 +433,7 @@ namespace KspFlightPlanner.Roles
             LastSubjects.Clear();
             _sessions.Clear();
             _waiting.Clear();
+            _linked.Clear(); // the scene's craft are new objects
             if (node == null) return;
             foreach (var pn in node.GetNodes("PROBE"))
             {

@@ -212,7 +212,7 @@ namespace KspFlightPlanner.PowerHeat
                 _grouped.Clear();
                 _nextLook = 0;
             }
-            if (GUILayout.Button("Close"))
+            if (PanelWindow.CloseButton())
             {
                 if (_button != null) _button.SetFalse();
                 Close();

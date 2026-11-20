@@ -219,6 +219,32 @@
                     <Button DockPanel.Dock="Right" Content="Add" Command="{Binding AddTargetCommand}" Margin="6,0,0,0" />
                     <ComboBox ItemsSource="{Binding AvailableTargets}" SelectedItem="{Binding TargetToAdd}" DisplayMemberPath="Title" />
                 </DockPanel>
+
+                <!-- Debris sweep: the best next piece of debris for the craft picked (docs/DEBRIS-SWEEP.md) -->
+                <DockPanel Margin="0,6,0,0">
+                    <Button DockPanel.Dock="Left" Content="Nearest debris" Command="{Binding FindDebrisCommand}" Padding="8,2"
+                            AutomationProperties.Name="Nearest debris"
+                            ToolTip="Checks every piece of debris round the craft's body and makes the best next one the target: Δv against time to get there" />
+                    <TextBox DockPanel.Dock="Right" Width="44" Text="{Binding MsPerHourText, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"
+                             AutomationProperties.Name="An hour is worth"
+                             ToolTip="How much Δv an hour of waiting is worth for the Balanced pick (m/s). 5: a day is worth 120 m/s. 0: always the cheapest." />
+                    <TextBlock Text="an hour is worth (m/s)" Style="{StaticResource Note}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="6,0,6,0" />
+                </DockPanel>
+                <TextBlock Text="{Binding FindDebrisHint}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                <TextBlock Text="{Binding SweepStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                <ItemsControl ItemsSource="{Binding SweepRows}" Visibility="{Binding HasSweepRows, Converter={StaticResource BoolToVisibility}}" Margin="0,4,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <RadioButton GroupName="SweepPick" IsChecked="{Binding IsApplied, Mode=OneWay}" Margin="0,2"
+                                         Command="{Binding DataContext.ApplySweepRowCommand, ElementName=RendezvousInputs}" CommandParameter="{Binding}">
+                                <TextBlock TextWrapping="Wrap">
+                                    <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
+                                    <LineBreak /><Run Text="{Binding Detail, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </TextBlock>
+                            </RadioButton>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
                 </StackPanel>
 
                 <!-- Planning from where the mission is: add the plan to the mission as one stop per craft. -->
@@ -273,7 +299,12 @@
 
                 <StackPanel Visibility="{Binding IsStartEditable, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock Text="Afterwards" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,12,0,4" />
-                <CheckBox Content="{Binding DeorbitLabel}" IsChecked="{Binding Deorbit}" />
+                <CheckBox IsChecked="{Binding Sweep}" Visibility="{Binding CanSweep, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,4"
+                          AutomationProperties.Name="Sweep the debris"
+                          ToolTip="Klaw on near the middle of its open tank end, take its fuel, deorbit it (its own engine if it can), let go and climb back to a safe orbit">
+                    <TextBlock Text="{Binding SweepLabel}" TextWrapping="Wrap" />
+                </CheckBox>
+                <CheckBox Content="{Binding DeorbitLabel}" IsChecked="{Binding Deorbit}" IsEnabled="{Binding CanSetDeorbit}" />
                 <Grid Visibility="{Binding Deorbit, Converter={StaticResource BoolToVisibility}}" Margin="0,4,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" /><ColumnDefinition Width="80" />

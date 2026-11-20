@@ -36,13 +36,53 @@ namespace KspFlightPlanner.Traffic
             Start(vessel, null, burns, titles, double.NaN, way, body, orbit);
 
         /// <summary>
+        /// Starts <paramref name="vessel"/> on a debris sweep (docs/DEBRIS-SWEEP.md): the burns to meet the debris whose vessel id
+        /// (the save's pid) is <paramref name="debrisId"/> (debris often share a name), as for <see cref="StartRoute"/>; then at
+        /// the meeting it grabs it with its klaw, takes its fuel, drops its periapsis to <paramref name="deorbitPeriapsis"/> m
+        /// (with the debris's own engine when it can), lets go and climbs back to a periapsis of <paramref name="climbPeriapsis"/> m.
+        /// </summary>
+        [KRPCProcedure]
+        public static string StartSweep(string vessel, string debrisId, IList<double> burns, IList<string> titles, double meetUt, double deorbitPeriapsis,
+            double climbPeriapsis, string way)
+        {
+            Guid id;
+            try { id = new Guid(debrisId ?? ""); }
+            catch (FormatException) { throw new ArgumentException("\"" + debrisId + "\" isn't a vessel id."); }
+            var debris = FlightGlobals.Vessels.FirstOrDefault(v => v != null && v.id == id)
+                         ?? throw new ArgumentException("That debris isn't in the game any more (it may have come down already).");
+            if (!(climbPeriapsis > deorbitPeriapsis)) throw new ArgumentException("The climb-back periapsis must be above the deorbit periapsis.");
+            return Start(vessel, debris.vesselName, burns, titles, meetUt, way, null, null, meet: debris, sweep: new[] { deorbitPeriapsis, climbPeriapsis });
+        }
+
+        /// <summary>
+        /// The craft a trip meets, by name. Debris (left out of the name search, and often sharing a name) is found again by
+        /// the ship's last route to it: that's how a sweep planned again on the way (off course) finds its debris.
+        /// </summary>
+        private static Vessel FindMeet(TrafficScenario scenario, string vessel, string target)
+        {
+            try
+            {
+                return Ships.FindByName(target);
+            }
+            catch (ArgumentException)
+            {
+                var earlier = scenario.Routes.LastOrDefault(r => r.VesselName == vessel && r.TargetName == target && !r.Finished);
+                var found = earlier != null ? Ships.Find(earlier.TargetId) : null;
+                if (found != null) return found;
+                throw;
+            }
+        }
+
+        /// <summary>
         /// The two kinds of trip: to meet <paramref name="target"/> at <paramref name="meetUt"/>, or (target null) to the
         /// orbit <paramref name="goal"/> round <paramref name="goalBody"/>, reached at the last burn.
         /// </summary>
+        /// <param name="meet">The craft to meet when it's already known (debris, found by its id).</param>
+        /// <param name="sweep">A debris sweep: its deorbit and climb-back periapses (m); null for any other trip.</param>
         /// <param name="resumed">A held departure leaving now it's cleared (<see cref="Resume"/>): its plan may have gone
         /// stale while it waited, and it leaves anyway, to be planned again once it's clear.</param>
         private static string Start(string vessel, string target, IList<double> burns, IList<string> titles, double meetUt, string way, string goalBody, IList<double> goal,
-            bool resumed = false)
+            bool resumed = false, Vessel meet = null, double[] sweep = null)
         {
             var scenario = RequireScenario();
             var toOrbit = target == null;
@@ -61,7 +101,12 @@ namespace KspFlightPlanner.Traffic
             {
                 ship = stack ?? railsStack;
             }
-            var meet = toOrbit ? null : Ships.FindByName(target);
+            if (!toOrbit && meet == null) meet = FindMeet(scenario, vessel, target);
+            // Planned again on the way (off course): a sweep stays a sweep.
+            var sweepBefore = sweep == null && !toOrbit
+                ? scenario.Routes.LastOrDefault(r => r.VesselName == vessel && r.Sweep && !r.Finished && r.TargetId == meet.persistentId)
+                : null;
+            if (sweepBefore != null) sweep = new[] { sweepBefore.SweepDeorbitPeM, sweepBefore.SweepClimbPeM };
             if (!toOrbit && ship == meet && dockedPort == null) throw new ArgumentException("A ship can't fly to meet itself.");
             if (!toOrbit && stack == meet) throw new ArgumentException(vessel + " is docked at " + target + " already.");
             if (!Ships.InSpace(ship)) throw new ArgumentException(vessel + " isn't in space (" + ship.situation + ").");
@@ -69,6 +114,7 @@ namespace KspFlightPlanner.Traffic
             var docked = dockedPort != null || railsStack != null;
             var engine = docked ? null : Ships.MainEngine(ship);
             if (!docked && engine == null) throw new ArgumentException(vessel + " has no engine with fuel on board.");
+            if (sweep != null && !docked && !SweepFlyer.HasKlaw(ship)) throw new ArgumentException(vessel + " has no klaw (Advanced Grabbing Unit) to sweep with.");
 
             var route = new Route
             {
@@ -79,6 +125,12 @@ namespace KspFlightPlanner.Traffic
                 MeetUt = meetUt,
                 Way = way ?? "",
             };
+            if (sweep != null)
+            {
+                route.Sweep = true;
+                route.SweepDeorbitPeM = sweep[0];
+                route.SweepClimbPeM = sweep[1];
+            }
             for (var i = 0; i < burns.Count; i += 4)
                 route.Burns.Add(new RouteBurn
                 {
@@ -183,7 +235,7 @@ namespace KspFlightPlanner.Traffic
             // A short trip (meeting within the hour) books its port before it undocks, and stays docked without one: the
             // station it's going to will look much the same when it gets there (docs/TRAFFIC-CONTROLLER.md, "Booking a port, and waiting for one"). A long trip books on
             // the way in.
-            if (!toOrbit && docked && meetUt - now <= PortBooking.BookLeadS)
+            if (!toOrbit && sweep == null && docked && meetUt - now <= PortBooking.BookLeadS)
             {
                 var ports = dockedPort != null ? new List<string> { dockedPort.part.partInfo.name } : new List<string> { RailsDocking.CraftPortPart(railsStack, vessel) };
                 if (ports[0] == null || !PortBooking.Try(route, ship, meet, ports))
@@ -356,6 +408,7 @@ namespace KspFlightPlanner.Traffic
             var scenario = TrafficScenario.Instance;
             var route = FindRoute(vessel);
             if (scenario == null || route == null) return false;
+            PhysicsFlyer.Release(route);
             scenario.Routes.Remove(route);
             return true;
         }

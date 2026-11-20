@@ -556,7 +556,7 @@ namespace KspFlightPlanner.Traffic
         // ---------------- Fuel ----------------
 
         /// <summary>One tank's amount of one resource, on a loaded part or in an unloaded ship's saved parts.</summary>
-        private sealed class Tank
+        internal sealed class Tank
         {
             public PartResource Live;
             public ProtoPartResourceSnapshot Saved;
@@ -565,6 +565,11 @@ namespace KspFlightPlanner.Traffic
                 get => Live != null ? Live.amount : Saved.amount;
                 set { if (Live != null) Live.amount = value; else Saved.amount = value; }
             }
+
+            public double MaxAmount => Live != null ? Live.maxAmount : Saved.maxAmount;
+
+            /// <summary>The part it's in (persistent id).</summary>
+            public uint PartId;
         }
 
         /// <summary>
@@ -572,7 +577,7 @@ namespace KspFlightPlanner.Traffic
         /// it loads or unloads, so a kept reference can go stale (Background Resource Processing's lesson).
         /// Locked tanks (flow off) are left out, as the engines couldn't draw from them.
         /// </summary>
-        private static Dictionary<string, List<Tank>> Tanks(Vessel v)
+        internal static Dictionary<string, List<Tank>> Tanks(Vessel v)
         {
             var tanks = new Dictionary<string, List<Tank>>();
             void Add(string name, Tank t)
@@ -584,13 +589,13 @@ namespace KspFlightPlanner.Traffic
             {
                 foreach (var p in v.parts)
                     foreach (var r in p.Resources)
-                        if (r.flowState) Add(r.resourceName, new Tank { Live = r });
+                        if (r.flowState) Add(r.resourceName, new Tank { Live = r, PartId = p.persistentId });
             }
             else
             {
                 foreach (var p in v.protoVessel.protoPartSnapshots)
                     foreach (var r in p.resources)
-                        if (r.flowState) Add(r.resourceName, new Tank { Saved = r });
+                        if (r.flowState) Add(r.resourceName, new Tank { Saved = r, PartId = p.persistentId });
             }
             return tanks;
         }
@@ -765,12 +770,16 @@ namespace KspFlightPlanner.Traffic
         /// from every tank in proportion to what each holds. When there isn't enough, burns what there is. Returns the
         /// Δv actually got and says what it used.
         /// </summary>
-        public static double Burn(Vessel v, Engine engine, double deltaV, out string used)
+        public static double Burn(Vessel v, Engine engine, double deltaV, out string used) => Burn(Tanks(v), Mass(v), engine, deltaV, out used);
+
+        /// <summary>
+        /// The same, from these <paramref name="tanks"/> only, pushing <paramref name="m0"/> tonnes: a debris sweep's deorbit burn
+        /// pushes both craft, from one craft's tanks (docs/DEBRIS-SWEEP.md).
+        /// </summary>
+        public static double Burn(Dictionary<string, List<Tank>> tanks, double m0, Engine engine, double deltaV, out string used)
         {
             used = "";
             if (deltaV <= 0) return 0;
-            var tanks = Tanks(v);
-            var m0 = Mass(v);
             var ve = engine.IspVacuum * G0;
             var fuelTonnes = m0 * (1 - Math.Exp(-deltaV / ve));
 
@@ -789,7 +798,7 @@ namespace KspFlightPlanner.Traffic
             for (var i = 0; i < want.Count; i++)
             {
                 var take = want[i] * share;
-                var list = tanks[engine.Propellants[i].Key];
+                if (!tanks.TryGetValue(engine.Propellants[i].Key, out var list)) continue;
                 var have = list.Sum(t => t.Amount);
                 foreach (var t in list)
                     t.Amount = have <= 0 ? 0 : Math.Max(0, t.Amount - take * t.Amount / have);

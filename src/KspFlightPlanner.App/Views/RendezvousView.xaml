@@ -194,10 +194,25 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <!-- Deorbit -->
+                        <!-- Deorbit (or the sweep: deorbit, let go, climb back) -->
                         <StackPanel Visibility="{Binding HasDeorbit, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="Deorbit" Style="{StaticResource SectionHeader}" Margin="0,18,0,4" />
+                            <TextBlock Text="{Binding DeorbitTitle}" Style="{StaticResource SectionHeader}" Margin="0,18,0,4" />
+                            <TextBlock Text="{Binding SweepNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                       Visibility="{Binding HasSweepNote, Converter={StaticResource BoolToVisibility}}" />
                             <ContentControl Content="{Binding DeorbitStep}" ContentTemplate="{StaticResource StepTemplate}" />
+                            <ContentControl Content="{Binding ClimbStep}" ContentTemplate="{StaticResource StepTemplate}"
+                                            Visibility="{Binding HasClimb, Converter={StaticResource BoolToVisibility}}" />
+                            <!-- The game flies the whole sweep on its own -->
+                            <Border Visibility="{Binding CanFlyInBackground, Converter={StaticResource BoolToVisibility}}" Padding="10,8" CornerRadius="4" Margin="0,10,0,0"
+                                    BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding FlyInBackgroundText}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                                    <Button Content="Fly in background" Command="{Binding FlyInBackgroundCommand}" Style="{StaticResource AccentButtonStyle}"
+                                            HorizontalAlignment="Left" Margin="0,6,0,0" Padding="12,3" AutomationProperties.Name="Fly in background"
+                                            ToolTip="The planner's add-on flies it: on rails while you're elsewhere, or with the klaw for real when you're near (it needs RCS)" />
+                                    <TextBlock Text="{Binding BackgroundStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                         <!-- Final approach: rules of thumb -->

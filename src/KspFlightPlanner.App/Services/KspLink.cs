@@ -38,6 +38,9 @@ public sealed partial class KspLink : ObservableObject, IDisposable
 
     private readonly Func<AppSettings> _settings;
     private readonly DispatcherTimer _poll;
+    private readonly DispatcherTimer _retry;
+    private bool _keepTrying; // connected (or asked to connect) by the player: a lost link is tried again until they disconnect
+    private int _retries;
     private readonly SemaphoreSlim _gate = new(1, 1); // one call at a time on the connection
     private Connection? _connection;
     private int _attempt;
@@ -58,7 +61,17 @@ public sealed partial class KspLink : ObservableObject, IDisposable
         _settings = settings;
         _poll = new DispatcherTimer { Interval = PollEvery };
         _poll.Tick += async (_, _) => await PollAsync();
+        _retry = new DispatcherTimer();
+        _retry.Tick += async (_, _) =>
+        {
+            _retry.Stop();
+            if (!_keepTrying || State != KspLinkState.Connecting) return;
+            await TryConnectAsync();
+        };
     }
+
+    /// <summary>Waits between tries of a lost (or not yet started) game: 5 s, then 10, 20, and every 30 s after.</summary>
+    private static readonly TimeSpan[] RetryAfter = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30)];
 
     /// <summary>Raised on the UI thread whenever <see cref="Game"/> is read again (or cleared on disconnect).</summary>
     public event Action<LiveGame?>? GameUpdated;
@@ -125,9 +138,20 @@ public sealed partial class KspLink : ObservableObject, IDisposable
         else Disconnect();
     }
 
+    /// <summary>
+    /// Connects, and keeps the link up: if the game isn't there yet, or the link is lost later, it tries again by itself
+    /// until it's back or the player disconnects.
+    /// </summary>
     public async Task ConnectAsync()
     {
         if (State != KspLinkState.Disconnected) return;
+        _keepTrying = true;
+        _retries = 0;
+        await TryConnectAsync();
+    }
+
+    private async Task TryConnectAsync()
+    {
         var settings = _settings();
         var endpoint = $"{settings.KrpcAddress}:{settings.KrpcRpcPort}";
         var attempt = ++_attempt;
@@ -151,9 +175,13 @@ public sealed partial class KspLink : ObservableObject, IDisposable
         catch (Exception ex)
         {
             if (attempt != _attempt) return;
-            State = KspLinkState.Disconnected;
             Problem = Describe(ex, endpoint);
-            Status = "KSP: not connected";
+            if (_keepTrying) RetryLater("not connected");
+            else
+            {
+                State = KspLinkState.Disconnected;
+                Status = "KSP: not connected";
+            }
             return;
         }
 
@@ -166,6 +194,7 @@ public sealed partial class KspLink : ObservableObject, IDisposable
         }
 
         _connection = connection;
+        _retries = 0;
         State = KspLinkState.Connected;
         Status = "KSP: connected";
         _vesselsDue = true;
@@ -175,13 +204,25 @@ public sealed partial class KspLink : ObservableObject, IDisposable
         }
         catch (Exception)
         {
-            return; // CallAsync has already disconnected and said why
+            if (!IsConnected) return; // the link went at once: CallAsync has said why (and is trying again)
         }
         await PollAsync();
         _poll.Start();
     }
 
+    /// <summary>The player's disconnect (or cancel): stops trying again too.</summary>
     public void Disconnect()
+    {
+        _keepTrying = false;
+        _retry.Stop();
+        Drop();
+        Problem = null;
+        State = KspLinkState.Disconnected;
+        Status = "KSP: not connected";
+    }
+
+    /// <summary>Closes the connection and forgets what was read from it.</summary>
+    private void Drop()
     {
         _attempt++; // abandons a pending attempt; it disposes its own connection when kRPC answers
         _poll.Stop();
@@ -189,15 +230,31 @@ public sealed partial class KspLink : ObservableObject, IDisposable
         _connection = null;
         ServerVersion = null;
         Scene = null;
-        Problem = null;
-        State = KspLinkState.Disconnected;
-        Status = "KSP: not connected";
         if (Game is not null)
         {
             Game = null;
             GameUpdated?.Invoke(null);
         }
     }
+
+    /// <summary>
+    /// The link is gone but the player still wants it: shown as connecting (the menu offers to cancel), tried again after
+    /// a wait that grows to 30 s.
+    /// </summary>
+    private void RetryLater(string why)
+    {
+        var wait = RetryAfter[Math.Min(_retries, RetryAfter.Length - 1)];
+        _retries++;
+        State = KspLinkState.Connecting;
+        Status = $"KSP: {why}, trying again in {wait.TotalSeconds:0} s";
+        _retry.Interval = wait;
+        _retry.Start();
+    }
+
+    /// <summary>Errors that mean the connection itself is gone (the game closed, froze or dropped the socket).</summary>
+    private static bool LinkGone(Exception ex) =>
+        ex is System.IO.IOException or SocketException or ObjectDisposedException or ConnectionException
+        || ex.InnerException is { } inner && LinkGone(inner);
 
     public void Dispose() => Disconnect();
 
@@ -448,7 +505,11 @@ public sealed partial class KspLink : ObservableObject, IDisposable
         return list;
     }
 
-    /// <summary>Runs <paramref name="call"/> on a worker thread, one at a time. Disconnects (and rethrows) if the game has gone.</summary>
+    /// <summary>
+    /// Runs <paramref name="call"/> on a worker thread, one at a time, and rethrows what it throws. Only an error that
+    /// means the connection is gone drops the link (and starts trying again); any other error is the caller's to handle,
+    /// with the link kept.
+    /// </summary>
     private async Task<T> CallAsync<T>(Func<Connection, T> call)
     {
         if (_connection is not { } connection) throw new System.InvalidOperationException("Not connected to KSP.");
@@ -457,12 +518,22 @@ public sealed partial class KspLink : ObservableObject, IDisposable
         {
             return await Task.Run(() => call(connection));
         }
-        catch (Exception ex) when (ex is not (System.InvalidOperationException or RPCException or System.ArgumentException))
+        catch (Exception ex) when (LinkGone(ex))
         {
             if (connection == _connection)
             {
-                Disconnect();
+                Drop();
                 Problem = $"Lost the connection to KSP ({ex.Message.TrimEnd('.')}).";
+                if (_keepTrying)
+                {
+                    _retries = 0;
+                    RetryLater("connection lost");
+                }
+                else
+                {
+                    State = KspLinkState.Disconnected;
+                    Status = "KSP: not connected";
+                }
             }
             throw;
         }

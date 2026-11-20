@@ -93,17 +93,17 @@ namespace KspFlightPlanner.Science
                     foreach (var data in copies)
                     {
                         earned += Value(data.dataAmount, e.dataScale, multiplier, earned, cap);
-                        earnedSent += Value(data.dataAmount, e.dataScale, multiplier, earnedSent, cap) * data.baseTransmitValue;
+                        earnedSent += Value(data.dataAmount, e.dataScale, multiplier, earnedSent, cap, data.baseTransmitValue);
                     }
                 var xmit = Transmit(modules, id);
                 var recovered = Value(e.baseValue * e.dataScale, e.dataScale, multiplier, earned, cap);
-                var sent = Value(e.baseValue * e.dataScale, e.dataScale, multiplier, earnedSent, cap) * xmit;
+                var sent = Value(e.baseValue * e.dataScale, e.dataScale, multiplier, earnedSent, cap, xmit);
                 var judged = probe ? sent : recovered;
                 if (judged < threshold) continue;
                 var title = e.experimentTitle + (id == "evaReport" || id == "surfaceSample" ? " (EVA)" : "");
                 found.Add(new KeyValuePair<double, string>(judged, probe
                     ? title + " " + Points(sent) + " sent"
-                    : title + " " + Points(recovered) + " (sent " + Points(sent) + ")"));
+                    : title + " " + Points(recovered) + (sent >= threshold ? " (sent " + Points(sent) + ")" : " (bring it home)")));
             }
             return found.OrderByDescending(f => f.Key).Select(f => f.Value).ToList();
         }
@@ -125,10 +125,21 @@ namespace KspFlightPlanner.Science
             return 1;
         }
 
-        /// <summary>KSP's value of recovered data: data ÷ dataScale × multiplier × (1 − earned ÷ cap), never below 0.</summary>
-        internal static double Value(double data, double dataScale, double multiplier, double earned, double cap)
+        /// <summary>
+        /// KSP's GetScienceValue (docs/SCIENCE.md "What a run of an experiment earns"): what the data earns in a subject with
+        /// <paramref name="earned"/> of <paramref name="cap"/> in it, recovered (<paramref name="transmit"/> 1) or sent with
+        /// the part's transmit fraction. The next result is data ÷ dataScale × multiplier × (1 − earned ÷ cap) × transmit,
+        /// but sending can't take the subject past Lerp(reference, cap, transmit) × transmit (about transmit × cap): past
+        /// that, sending pays 0. Science Officers sent runs for 0 without this (2026-11-20).
+        /// </summary>
+        internal static double Value(double data, double dataScale, double multiplier, double earned, double cap, double transmit = 1)
         {
-            return cap <= 0 || dataScale <= 0 ? 0 : Math.Max(0, data / dataScale * multiplier * (1 - earned / cap));
+            if (cap <= 0 || dataScale <= 0 || data <= 0) return 0;
+            var reference = data / dataScale * multiplier;
+            var next = Math.Min(reference * Math.Max(0, 1 - earned / cap) * transmit, cap);
+            var t = Math.Max(0, Math.Min(1, transmit));
+            var ceiling = (reference + (cap - reference) * t) * transmit;
+            return Math.Max(0, Math.Min(earned + next, ceiling) - earned);
         }
 
         internal static float Multiplier(CelestialBody body, ExperimentSituations situation)

@@ -11,7 +11,7 @@ Each section has the formulas, a worked example, the code that implements them a
 - **1. Foundations** — 1.1 Constants and body data; 1.2 Circular orbits: speed and period; 1.3 Vis-viva: speed anywhere on an orbit; 1.4 Where things are at a given time: Kepler's equation; 1.5 Orbital elements from position and velocity; 1.6 Sphere of influence; 1.7 Atmosphere; 1.8 Maneuver-node axes; 1.9 Surface positions: latitude, longitude and distance
 - **2. Changing your orbit around one body** — 2.1 Hohmann transfer: changing circular orbit altitude; 2.2 Elliptical orbits; 2.3 Plane changes; 2.4 Synchronous (stationary) orbit; 2.5 Deorbiting; 2.6 Landing at a chosen spot; 2.7 Launching into an inclined orbit; 2.8 Quick burns from where you are; 2.9 Landing at a spot from where you are; 2.10 Changing the inclination from where you are
 - **3. Going to another planet** — 3.1 Escaping a body and arriving at another (hyperbolic burns); 3.2 Interplanetary Hohmann: phase angle, timing, v∞; 3.3 Ejection angle: where in your parking orbit to burn; 3.4 Real launch windows: Lambert's problem and porkchop plots; 3.5 Orbits around the Sun (Kerbol); 3.6 Transfers to custom locations; 3.7 Between a planet and its moons: transfer, course correction and capture; 3.8 Trips anywhere: routes, launch windows and options; 3.9 Arriving in a chosen inclination (a polar orbit at the Mun); 3.10 The next window to every planet
-- **4. Meeting a craft in orbit (rendezvous)** — 4.1 How a rendezvous is planned; 4.2 Matching planes; 4.3 Phase angle, waiting, and phasing orbits; 4.4 The intercept: Lambert's problem again; 4.5 When and where to launch; 4.6 Starting from a craft around another body; 4.7 Meeting from an orbit still on its way in
+- **4. Meeting a craft in orbit (rendezvous)** — 4.1 How a rendezvous is planned; 4.2 Matching planes; 4.3 Phase angle, waiting, and phasing orbits; 4.4 The intercept: Lambert's problem again; 4.5 When and where to launch; 4.6 Starting from a craft around another body; 4.7 Meeting from an orbit still on its way in; 4.8 Sweeping debris: the cheapest a meeting can be, deorbit and climb back
 - **5. Deploying a satellite constellation** — 5.1 Resonant orbits for satellite constellations; 5.2 Burn times and node values
 - **6. Budgeting a mission** — 6.1 The Δv map and mission budgets; 6.2 Transfer legs: a chosen launch window; 6.3 Deploy steps: a constellation released at a stop; 6.4 Rendezvous legs: meeting a placed craft
 - **7. Your rocket: Δv and TWR** — 7.1 A vessel's remaining Δv (rocket equation); 7.2 TWR at every landing and lift-off; 7.3 Which engine for a stage? (engine chart); 7.4 Δv as fuel: what each phase burns, and refuelling a craft
@@ -1128,6 +1128,41 @@ Example (`RouteReplanTests`): back from the Mun, periapsis 95 km, apoapsis 11,40
 
 - Code: `ArrivalMeet.Plan`, `.Needed` (Core); `FromHereViewModel.PlanRendezvous` (App); `RouteReplan.Plan`
 - Source: §2.3 (a plane change costs least done with another burn at the same point), §2.8, §4.1, §4.6
+
+### 4.8 Sweeping debris: the cheapest a meeting can be, deorbit and climb back
+
+Three bits of maths behind the debris sweep (the rules of the tool are in [DEBRIS-SWEEP.md](DEBRIS-SWEEP.md)).
+
+**The cheapest a meeting can possibly be.** Meeting a craft in another plane means turning your velocity through the angle Δi between the two planes. Turning a velocity of size v through Δi costs at least 2·v·sin(Δi/2) (§2.3), and it's cheapest where you fly slowest. Neither orbit is slower anywhere than at its apoapsis (vis-viva, §1.2):
+
+```
+cos Δi = n̂_chaser · n̂_target                       (the angle between the orbit normals)
+v_a    = √( μ·(1 − e) / (a·(1 + e)) )              (speed at apoapsis)
+floor  = 2 · min(v_a,chaser, v_a,target) · sin(Δi / 2)
+```
+
+No meeting can cost less than this. A planned meeting can only cost more: it changes height and timing on top of the plane change.
+
+Worked example (`DebrisSweepTests`): from a 90 km equatorial orbit to debris at 120 km tilted 3°. Both orbits are round, so v_a is the circular speed, slowest at 120 km: √(3.5316 × 10¹² / 720,000) = 2,214.7 m/s. The floor is 2 · 2,214.7 · sin(1.5°) = **115.9 m/s**. The planned meeting costs **166.1 m/s**.
+
+**Deorbit.** The deorbit burn is §2.5's: retrograde at apoapsis, to put the periapsis deep in the air. The craft and the debris are joined, so it pushes both. The Δv is the same; the fuel isn't (below).
+
+**Climbing back after letting go.** 30 s after the deorbit burn, the craft burns alone until its periapsis is back at a safe height. The periapsis follows the angular momentum, h = r·v_horizontal (r_p = h² / (μ·(1 + e))), so the burn is made along the horizon: in the orbit plane, square to the radius. A prograde burn would spend part of itself on the rate it's falling at. Its size is found by bisection: try a Δv, work out the new orbit from the state (§1.3), keep the half where the periapsis crosses the height wanted. Below escape, the periapsis rises steadily with it.
+
+Soon matters. The deorbit leaves both craft heading down from the burn point, and in low orbit the craft is soon both falling and barely above the periapsis it wants. A probe from 80 km (debris on a round 80 km orbit, deorbited to 22 km with 51.6 m/s), climbing back to 75 km:
+
+| Climb after | 0 s | 15 s | 30 s | 60 s | 120 s |
+|---|---|---|---|---|---|
+| Δv | 47.1 m/s | 47.4 m/s | **48.4 m/s** | 53.0 m/s | 85.6 m/s |
+
+Worked example (`DebrisSweepTests`): debris at 110 km tilted 1°. Deorbit to 22 km: **74.9 m/s** retrograde. Climb back to a 75 km periapsis 30 s later: **46.8 m/s**. That's less than the deorbit, because the craft only climbs to 75 km, not back to 110 km.
+
+**Fuel, with the klaw on.** Every burn takes m_fuel = m₀·(1 − e^(−Δv/(Isp·g₀))) (§7.1, §7.4), where m₀ is whatever is being pushed. Moving fuel between the two craft through the klaw doesn't change their total mass, so the deorbit burn's m₀ is both craft together, whichever engine makes it. The climb back pushes the craft alone, with the fuel it took and less what the deorbit burned.
+
+Worked example (`DebrisSweepTests`): an Ant on a half-full FL-T50 (the sweeper) grabs a spent FL-T50 with 6 LF and 8 Ox and no engine. All of it fits, so it all comes across. The deorbit burn of 25 m/s then pushes both craft (0.275 t) at 315 s: 0.275 · (1 − e^(−25/3,089)) = **2.2 kg**.
+
+- Code: `DebrisSweep.PlaneChangeFloor`, `.ClimbBack`, `.Fuel`, `Rendezvous.Deorbit` (Core); `SweepFlyer.DvToPeriapsis`, `.FuelFor`, `.OnRails` (mod); tested in `DebrisSweepTests`
+- Source: §2.3 (plane change), §1.2 (vis-viva), §2.5 (deorbit), §7.1 (Tsiolkovsky rocket equation); Curtis 6.12 (plane change manoeuvres) and 2.6 (vis-viva)
 
 ## 5. Deploying a satellite constellation
 

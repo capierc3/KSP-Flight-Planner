@@ -40,6 +40,21 @@ public sealed partial class KspLink
             return Traffic<string>(c, "StartOrbitRoute", vessel, body, (IList<double>)numbers, (IList<string>)titles, (IList<double>)elements, way ?? "");
         });
 
+    /// <summary>
+    /// Hands <paramref name="vessel"/> the burns to meet a piece of debris (found by its save id, <paramref name="debrisId"/>:
+    /// debris often share a name), then has it sweep it: grab it with the klaw, take its fuel, drop its periapsis to
+    /// <paramref name="deorbitPeriapsisM"/>, let go and climb back to <paramref name="climbPeriapsisM"/> (docs/DEBRIS-SWEEP.md).
+    /// Throws as <see cref="StartBackgroundTripAsync"/> does.
+    /// </summary>
+    public Task<string> StartBackgroundSweepAsync(string vessel, string debrisId, IReadOnlyList<(double Ut, NodeBurn Burn, string Title)> burns, double meetUt,
+        double deorbitPeriapsisM, double climbPeriapsisM, string way = "") =>
+        CallAsync(c =>
+        {
+            var numbers = burns.OrderBy(b => b.Ut).SelectMany(b => new[] { b.Ut, b.Burn.Prograde, b.Burn.Normal, b.Burn.Radial }).ToList();
+            var titles = burns.OrderBy(b => b.Ut).Select(b => b.Title).ToList();
+            return Traffic<string>(c, "StartSweep", vessel, debrisId, (IList<double>)numbers, (IList<string>)titles, meetUt, deorbitPeriapsisM, climbPeriapsisM, way ?? "");
+        });
+
     /// <summary>One line per background trip in the loaded save.</summary>
     public Task<IList<string>> BackgroundTripsAsync() => CallAsync(c => Traffic<IList<string>>(c, "Routes"));
 
