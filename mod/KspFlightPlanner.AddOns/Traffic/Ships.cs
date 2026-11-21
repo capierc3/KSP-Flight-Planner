@@ -81,6 +81,9 @@ namespace KspFlightPlanner.Traffic
             SetOrbit(vessel, o);
         }
 
+        /// <summary>Puts <paramref name="vessel"/> on exactly this orbit (relay spacing's lock, docs/RELAY-KEEPING.md).</summary>
+        public static void PlaceOnOrbit(Vessel vessel, Orbit orbit) => SetOrbit(vessel, orbit);
+
         private static void SetOrbit(Vessel vessel, Orbit target)
         {
             if (double.IsNaN(target.semiMajorAxis) || double.IsNaN(target.eccentricity) || double.IsNaN(target.meanAnomalyAtEpoch))
@@ -655,6 +658,45 @@ namespace KspFlightPlanner.Traffic
                 ? v.parts.Select(p => new KeyValuePair<string, Part>(p.partInfo.name, p))
                 : v.protoVessel.protoPartSnapshots.Where(p => p.partInfo != null).Select(p => new KeyValuePair<string, Part>(p.partInfo.name, p.partInfo.partPrefab));
             return PickEngine(parts, name => tanks.TryGetValue(name, out var list) ? list.Sum(t => t.Amount) : 0);
+        }
+
+        /// <summary>
+        /// The craft's RCS as an engine burning monopropellant (its thrusters' best vacuum Isp, their thrust added up), loaded or on
+        /// rails; null with no thrusters or no monopropellant. For relay spacing trips (docs/RELAY-KEEPING.md): old relays often
+        /// have only a little monopropellant left.
+        /// </summary>
+        public static Engine RcsEngine(Vessel v)
+        {
+            IEnumerable<ModuleRCS> thrusters = v.loaded
+                ? v.FindPartModulesImplementing<ModuleRCS>()
+                : (v.protoVessel?.protoPartSnapshots ?? new List<ProtoPartSnapshot>())
+                    .SelectMany(pp => pp.partInfo?.partPrefab?.Modules.OfType<ModuleRCS>() ?? Enumerable.Empty<ModuleRCS>());
+            var list = thrusters.Where(t => t.propellants.Any(p => p.name == "MonoPropellant")).ToList();
+            if (list.Count == 0) return null;
+            var tanks = Tanks(v);
+            if (!tanks.TryGetValue("MonoPropellant", out var mono) || mono.Sum(t => t.Amount) <= 0) return null;
+            var engine = new Engine
+            {
+                Part = "RCS",
+                Count = list.Count,
+                ThrustKn = list.Sum(t => t.thrusterPower),
+                IspVacuum = list.Max(t => t.atmosphereCurve.Evaluate(0f)),
+            };
+            engine.Propellants.Add(new KeyValuePair<string, double>("MonoPropellant", 1));
+            return engine.IspVacuum > 0 ? engine : null;
+        }
+
+        /// <summary>
+        /// What a relay spacing burn of <paramref name="deltaV"/> m/s is made with: the main engine when its fuel covers it, else RCS
+        /// when the monopropellant does, else whichever it has (and the burn comes up short).
+        /// </summary>
+        public static Engine SpacingEngine(Vessel v, double deltaV)
+        {
+            var main = MainEngine(v);
+            if (main != null && DeltaVLeft(v, out _) >= deltaV) return main;
+            var rcs = RcsEngine(v);
+            if (rcs != null && RelayCraft.RcsDeltaV(v) >= deltaV) return rcs;
+            return main ?? rcs;
         }
 
         /// <summary>The main engine kind among these parts (by name), counting only fuel the amounts say is there.</summary>

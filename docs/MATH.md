@@ -12,7 +12,7 @@ Each section has the formulas, a worked example, the code that implements them a
 - **2. Changing your orbit around one body** — 2.1 Hohmann transfer: changing circular orbit altitude; 2.2 Elliptical orbits; 2.3 Plane changes; 2.4 Synchronous (stationary) orbit; 2.5 Deorbiting; 2.6 Landing at a chosen spot; 2.7 Launching into an inclined orbit; 2.8 Quick burns from where you are; 2.9 Landing at a spot from where you are; 2.10 Changing the inclination from where you are
 - **3. Going to another planet** — 3.1 Escaping a body and arriving at another (hyperbolic burns); 3.2 Interplanetary Hohmann: phase angle, timing, v∞; 3.3 Ejection angle: where in your parking orbit to burn; 3.4 Real launch windows: Lambert's problem and porkchop plots; 3.5 Orbits around the Sun (Kerbol); 3.6 Transfers to custom locations; 3.7 Between a planet and its moons: transfer, course correction and capture; 3.8 Trips anywhere: routes, launch windows and options; 3.9 Arriving in a chosen inclination (a polar orbit at the Mun); 3.10 The next window to every planet
 - **4. Meeting a craft in orbit (rendezvous)** — 4.1 How a rendezvous is planned; 4.2 Matching planes; 4.3 Phase angle, waiting, and phasing orbits; 4.4 The intercept: Lambert's problem again; 4.5 When and where to launch; 4.6 Starting from a craft around another body; 4.7 Meeting from an orbit still on its way in; 4.8 Sweeping debris: the cheapest a meeting can be, deorbit and climb back
-- **5. Deploying a satellite constellation** — 5.1 Resonant orbits for satellite constellations; 5.2 Burn times and node values
+- **5. Deploying a satellite constellation** — 5.1 Resonant orbits for satellite constellations; 5.2 Burn times and node values; 5.3 Respacing satellites in one orbit
 - **6. Budgeting a mission** — 6.1 The Δv map and mission budgets; 6.2 Transfer legs: a chosen launch window; 6.3 Deploy steps: a constellation released at a stop; 6.4 Rendezvous legs: meeting a placed craft
 - **7. Your rocket: Δv and TWR** — 7.1 A vessel's remaining Δv (rocket equation); 7.2 TWR at every landing and lift-off; 7.3 Which engine for a stage? (engine chart); 7.4 Δv as fuel: what each phase burns, and refuelling a craft
 - **8. Flights: following a plan and looking back** — 8.1 Flying a plan: how far off it you are; 8.2 Re-planning a rendezvous; 8.3 The flight log: Δv a flight used; 8.4 The flight report: ascent losses, burns and touchdowns; 8.5 Filling a warp from the orbit; 8.6 The flight map; 8.7 Ascent coach: what the climb did; 8.8 Ascent coach: the best climb for this rocket
@@ -1233,6 +1233,35 @@ The same deployment from an 80 km circular orbit (r₀ = 680,000 m) adds step 0 
 
 - Code: `ResonantDeployment.Plan`; tested in `FlightTests`
 - Source: vis-viva (§1.3); §5.1 for the carrier orbit
+
+### 5.3 Respacing satellites in one orbit
+
+Satellites meant to share one circular orbit (radius a*, period T*) drift apart only when their periods differ: each orbit, a satellite with period T gains on the ring by 360° × (T* − T) / T. To space them again, each one is sent to a **slot**: a point that moves round the orbit at the ring's rate, slot(t) = s₀ + 360° × (t − t₀) / T*. Angles round the ring are the argument of latitude u = ω + ν (true longitude Ω + ω + ν on an equatorial ring).
+
+**Fixing a period alone** changes the speed at radius r from vis-viva on the old semi-major axis to vis-viva on a* (§1.3). For a small period error ΔT on a circular orbit, T ∝ a^(3/2) and v ∝ a^(−1/2) give:
+
+```
+Δv = √(μ·(2/r − 1/a*)) − √(μ·(2/r − 1/a))  ≈  v·ΔT / (3T)
+```
+
+**Phasing to a slot, then transferring.** From a point at radius r₁ (an apsis of the satellite's orbit), it burns into a phasing orbit of period T_ph through r₁, flies k whole laps back to r₁, burns into the Hohmann transfer to a* (a_tr = (r₁ + a*)/2, half a transfer t_tr = π·√(a_tr³/μ)) and circularises 180° on. It must arrive in its slot:
+
+```
+D    = (u₁ + 180° − s₀ − 360°·(t₁ + t_tr − t₀)/T*)  mod 360°      where it would land against the slot with no phasing
+T_ph = T*·(m + D/360°) / k                                         m = whole number
+a_ph = ∛(μ·T_ph² / 4π²)                                             (§2.4)
+burns: √(μ(2/r₁ − 1/a_ph)) − v₁,   then √(μ(2/r₁ − 1/a_tr)) − √(μ(2/r₁ − 1/a_ph)),   then √(μ/a*) − √(μ(2/a* − 1/a_tr))
+```
+
+The phasing orbit's far side 2·a_ph − r₁ must stay above the air and inside the SOI. When T_ph lies between the satellite's own period and the transfer's, the phasing burn is just part of the transfer burn, so respacing on the way to a new altitude costs nothing extra. When r₁ = a* there's no transfer: the second burn simply returns it to the circular orbit, and this is the classic phasing manoeuvre. The other way is to **wait** in its own orbit until the transfer from where it is lands it in its slot, as for a rendezvous (§4.3); with two periods close together that wait is long.
+
+Worked example — Kerbin's synchronous ring, r = a* = 3,463,334.06 m (μ = 3.5316×10¹² m³/s², T* = 21,549.43 s, v = 1,009.81 m/s):
+
+1. **Period fix:** a relay 2 s short of T* has a = 3,463,119.77 m; Δv = 1,009.81 − 1,009.78 = **0.0312 m/s** (the approximation gives 1,009.81 × 2 / (3 × 21,549.43) = 0.0312 m/s too)
+2. **Phasing:** a relay 30° behind its slot, so D = −30° → 330°. Over k = 10 laps with m = 9: T_ph = 21,549.43 × (9 + 330/360) / 10 = **21,369.85 s**, a_ph = 3,444,066.5 m, far side at 2,824.8 km. Burn √(μ(2/r − 1/a_ph)) − v = 1,006.98 − 1,009.81 = **−2.83 m/s** (retrograde: a shorter period gains), and +2.83 m/s ten laps (9.9 Kerbin days) later: **5.66 m/s** in all
+
+- Code: `RelayPlanner.Plan` (and `RelayRing.AngleRound`); tested in `RelayPlannerTests`, which flies each plan's burns on Kepler orbits and checks every satellite ends circular, at a*, in its slot
+- Source: Curtis ch. 6 (Hohmann transfers and phasing maneuvers); [Orbit phasing (Wikipedia)](https://en.wikipedia.org/wiki/Orbit_phasing); vis-viva (§1.3) and Kepler's third law (§2.4) for the period fix
 
 ## 6. Budgeting a mission
 

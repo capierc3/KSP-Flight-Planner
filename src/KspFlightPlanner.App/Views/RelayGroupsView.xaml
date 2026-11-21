@@ -1,0 +1,260 @@
+<UserControl x:Class="KspFlightPlanner.App.Views.RelayGroupsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:KspFlightPlanner.App.ViewModels">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <!-- One member: name, readout, fuel (red when there's none), and a remove button where it's in a saved group. -->
+        <DataTemplate x:Key="MemberLine">
+            <Grid Margin="0,3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock TextWrapping="Wrap">
+                        <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding Fuel}" FontSize="12">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding NoFuel}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="No relay antenna" Style="{StaticResource Note}" FontStyle="Italic"
+                               Visibility="{Binding NotRelay, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <!-- Tools › Relay groups (docs/RELAY-KEEPING.md): relays round a body meant to share one orbit, evenly spaced. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="12,10">
+            <Grid Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="180" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Body" Style="{StaticResource Label}" Margin="0,0,8,0" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Bodies}" SelectedItem="{Binding Body}" AutomationProperties.Name="Body" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Read the game" Command="{Binding ReadGameCommand}" Padding="10,3" Margin="0,0,6,0" AutomationProperties.Name="Read the game" />
+                    <Button Content="Find relays in a matching orbit" Command="{Binding FindCommand}" Padding="10,3" Margin="0,0,6,0"
+                            AutomationProperties.Name="Find relays in a matching orbit" />
+                    <Button Content="Pick relays…" Command="{Binding PickCommand}" Padding="10,3" AutomationProperties.Name="Pick relays" />
+                </StackPanel>
+            </Grid>
+            <TextBlock Text="{Binding GameNote}" Style="{StaticResource Note}" Margin="0,0,0,4" />
+            <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8"
+                       Text="Craft round one body meant to share one orbit, evenly spaced. Plan where each goes within its fuel, then Space in background hands the job to a Traffic Controller in the game: each relay flies to its slot and the ring is locked so it never drifts." />
+
+            <Border Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" Padding="8,6" Margin="0,0,0,8" CornerRadius="4"
+                    Background="{DynamicResource AccentFillColorDefaultBrush}">
+                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+            </Border>
+
+            <!-- Picking members -->
+            <Border Style="{StaticResource Panel}" Margin="0,0,0,10" Visibility="{Binding IsPicking, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding PickTitle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <ItemsControl ItemsSource="{Binding Picks}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,2">
+                                    <CheckBox IsChecked="{Binding IsTicked}" IsEnabled="{Binding IsEnabled}" Content="{Binding Label}" />
+                                    <TextBlock Text="{Binding Why}" Style="{StaticResource Note}" Margin="26,0,0,0" FontStyle="Italic"
+                                               Visibility="{Binding HasWhy, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Content="{Binding SavePickText}" Command="{Binding SavePickCommand}" Style="{StaticResource AccentButtonStyle}" Padding="12,3" Margin="0,0,6,0" />
+                        <Button Content="Cancel" Command="{Binding CancelPickCommand}" Padding="12,3" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Suggestions -->
+            <ItemsControl ItemsSource="{Binding Suggestions}" Visibility="{Binding HasSuggestions, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource Panel}" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock TextWrapping="Wrap" Margin="0,0,0,4">
+                                    <Run Text="Suggested" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Summary, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </TextBlock>
+                                <ItemsControl ItemsSource="{Binding Members}" ItemTemplate="{StaticResource MemberLine}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="Make this group" Style="{StaticResource AccentButtonStyle}" Padding="12,3" Margin="0,0,6,0"
+                                            Command="{Binding DataContext.MakeSuggestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                    <Button Content="Not this one" Padding="12,3"
+                                            Command="{Binding DataContext.DismissSuggestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Groups -->
+            <TextBlock Style="{StaticResource Note}" Visibility="{Binding HasNoGroups, Converter={StaticResource BoolToVisibility}}"
+                       Text="No relay groups round this body yet: find relays in a matching orbit, or pick them." />
+            <ItemsControl ItemsSource="{Binding Groups}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource Panel}" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Left" MinWidth="220"
+                                         AutomationProperties.Name="Group name" />
+                                <TextBlock Text="{Binding Summary}" Style="{StaticResource Note}" Margin="0,4,0,6" />
+                                <ItemsControl ItemsSource="{Binding Members}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource MemberLine}" />
+                                                <Button Grid.Column="1" Content="Remove" Padding="8,1" VerticalAlignment="Top" Margin="6,3,0,0"
+                                                        Command="{Binding DataContext.RemoveMemberCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="Edit members…" Padding="12,3" Margin="0,0,6,0"
+                                            Command="{Binding DataContext.EditGroupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                    <Button Content="Delete group" Padding="12,3"
+                                            Command="{Binding DataContext.DeleteGroupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                </StackPanel>
+
+                                <!-- The job in the game -->
+                                <Border Visibility="{Binding HasJob, Converter={StaticResource BoolToVisibility}}" Margin="0,12,0,0" Padding="8,6" CornerRadius="4"
+                                        BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                                    <StackPanel>
+                                        <TextBlock Text="In the game" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding JobText}" TextWrapping="Wrap" Margin="0,2,0,4" />
+                                        <ItemsControl ItemsSource="{Binding JobMembers}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock TextWrapping="Wrap" FontSize="12">
+                                                        <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" · " /><Run Text="{Binding State, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Note, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Button Content="Stop spacing" Padding="12,3" Margin="0,6,0,0" HorizontalAlignment="Left"
+                                                Command="{Binding DataContext.CancelJobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Planning the spacing -->
+                                <Expander Header="Plan spacing" Margin="0,12,0,0" IsExpanded="True">
+                                    <StackPanel Margin="0,6,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="200" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Text="Orbit" Style="{StaticResource Label}" />
+                                            <ComboBox Grid.Column="1" ItemsSource="{x:Static vm:RelayGroupRow.OrbitChoices}" SelectedItem="{Binding OrbitChoice}" AutomationProperties.Name="Orbit" />
+                                            <StackPanel Grid.Column="2" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="8,0,0,0">
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding IsSetAltitude, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBox Text="{Binding AltitudeText, UpdateSourceTrigger=LostFocus}" Width="90" AutomationProperties.Name="Altitude (km)" />
+                                                    <TextBlock Text="km" Style="{StaticResource Label}" Margin="4,0,0,0" />
+                                                </StackPanel>
+                                                <ComboBox Width="220" ItemsSource="{Binding Constellations}" SelectedItem="{Binding Constellation}" DisplayMemberPath="Name"
+                                                          Visibility="{Binding IsConstellation, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Constellation" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Row="1" Text="Within" Style="{StaticResource Label}" />
+                                            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,4,0,0">
+                                                <TextBox Text="{Binding TimeLimitText, UpdateSourceTrigger=LostFocus}" Width="60" AutomationProperties.Name="Time limit (days)" />
+                                                <TextBlock Text="days" Style="{StaticResource Label}" Margin="4,0,0,0" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="8,4,0,0"
+                                                        ToolTip="Slot 0's angle round the ring; leave empty to let the planner turn the ring for the relays' fuel">
+                                                <TextBlock Text="Turn slots to" Style="{StaticResource Label}" />
+                                                <TextBox Text="{Binding RingTurnText, UpdateSourceTrigger=LostFocus}" Width="60" AutomationProperties.Name="Turn slots to (degrees)" />
+                                                <TextBlock Text="° (empty: for the fuel)" Style="{StaticResource Label}" Margin="4,0,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="{Binding TargetText}" Style="{StaticResource Note}" Margin="0,6,0,4" />
+
+                                        <ItemsControl ItemsSource="{Binding Checks}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock TextWrapping="Wrap">
+                                                        <Run Text="{Binding Mark, Mode=OneWay}" FontWeight="Bold" /><Run Text=" " /><Run Text="{Binding Text, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <ItemsControl ItemsSource="{Binding PlanRows}" Margin="0,8,0,0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,3">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="160" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="170" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Top" Margin="0,4,8,0" />
+                                                        <StackPanel Grid.Column="1">
+                                                            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding Note}" FontSize="12" TextWrapping="Wrap">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsShort}" Value="True">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                        <ComboBox Grid.Column="2" VerticalAlignment="Top" ItemsSource="{x:Static vm:RelayPlanRow.DecisionChoices}" SelectedItem="{Binding Decision}"
+                                                                  AutomationProperties.Name="{Binding Name, StringFormat=Decision for {0}}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding PlanSummary}" Style="{StaticResource Note}" Margin="0,6,0,0" />
+
+                                        <Border Padding="10,8" CornerRadius="4" Margin="0,10,0,0" BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding SpaceHint}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                                                <Button Content="Space in background" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="12,3"
+                                                        AutomationProperties.Name="Space in background"
+                                                        Command="{Binding DataContext.SpaceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

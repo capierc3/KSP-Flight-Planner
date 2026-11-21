@@ -77,6 +77,8 @@ public sealed class PlannerDatabase
         "dv_map_overrides",
         "saved_missions",
         "saved_constellations",
+        "relay_groups",
+        "relay_group_members",
         "flights",
         "flight_logs",
         "tech_plans",

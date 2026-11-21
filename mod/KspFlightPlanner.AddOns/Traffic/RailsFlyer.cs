@@ -131,7 +131,7 @@ namespace KspFlightPlanner.Traffic
             }
             burn.Done = true;
             var number = route.Burns.IndexOf(burn) + 1;
-            var engine = Ships.MainEngine(ship);
+            var engine = route.SpacingJob.Length > 0 ? Ships.SpacingEngine(ship, burn.DeltaV) : Ships.MainEngine(ship);
             if (engine == null)
             {
                 TrafficScenario.Stop(route, "Burn " + number + ": " + ship.vesselName + " has no engine with fuel left.");

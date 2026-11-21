@@ -83,6 +83,12 @@ namespace KspFlightPlanner.Traffic
         public bool Sweep;
         public double SweepDeorbitPeM, SweepClimbPeM;
 
+        /// <summary>
+        /// The relay spacing job this trip belongs to (docs/RELAY-KEEPING.md), "" for any other trip. A spacing trip may burn on
+        /// RCS when the relay has no engine fuel for a burn (<see cref="Ships.SpacingEngine"/>).
+        /// </summary>
+        public string SpacingJob = "";
+
         /// <summary>How far the physics flyer has got with the sweep (<see cref="SweepFlyer.Stage"/>), kept so a new pilot picks it up.</summary>
         public int SweepStage;
 
@@ -291,6 +297,7 @@ namespace KspFlightPlanner.Traffic
             node.AddValue("targetId", TargetId);
             node.AddValue("targetName", TargetName);
             node.AddValue("meetUt", MeetUt.ToString("R", CultureInfo.InvariantCulture));
+            if (SpacingJob.Length > 0) node.AddValue("spacingJob", SpacingJob);
             if (EndsInOrbit)
             {
                 var goal = node.AddNode("GOAL");
@@ -393,6 +400,7 @@ namespace KspFlightPlanner.Traffic
             route.Crew.AddRange(node.GetValues("crew"));
             route.Crew.AddRange(node.GetValues("pilot")); // saves from before Kerbin Resources kept pilots only
             route.StartedUt = double.TryParse(node.GetValue("startedUt"), NumberStyles.Float, CultureInfo.InvariantCulture, out var started) ? started : 0;
+            route.SpacingJob = node.GetValue("spacingJob") ?? "";
             var goal = node.GetNode("GOAL");
             if (goal != null)
             {

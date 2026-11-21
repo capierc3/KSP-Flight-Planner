@@ -351,6 +351,28 @@ internal static class Migrations
             created_utc        TEXT    NOT NULL
         );
 
+        -- Relay groups (docs/RELAY-KEEPING.md): craft round one body meant to share one orbit evenly spaced.
+        CREATE TABLE relay_groups (
+            id           INTEGER PRIMARY KEY,
+            name         TEXT NOT NULL,
+            body_name    TEXT NOT NULL,
+            orbit_choice TEXT NOT NULL DEFAULT 'WhereTheyAre',  -- RelayOrbitChoice
+            altitude_m   REAL,               -- for a set altitude
+            constellation_id INTEGER,        -- saved_constellations.id, for the Constellation choice
+            time_limit_days REAL NOT NULL DEFAULT 30,
+            ring_turn_deg REAL,              -- the ring of slots turned by hand; NULL = chosen for the fuel
+            decisions    TEXT NOT NULL DEFAULT '',  -- "craftId=LockInPlace;craftId=LeaveOut"
+            ksp_save     TEXT,               -- the KSP save it belongs to; NULL = shared by every save
+            created_utc  TEXT NOT NULL
+        );
+
+        CREATE TABLE relay_group_members (
+            group_id     INTEGER NOT NULL REFERENCES relay_groups(id) ON DELETE CASCADE,
+            craft_id     TEXT    NOT NULL,   -- the craft's persistent id in the game
+            position     INTEGER NOT NULL,   -- order the members were added in
+            PRIMARY KEY (group_id, craft_id)
+        );
+
         -- The ore survey (docs/SURVEY.md), per KSP save: grids are row-major from 90° S / 180° W like the surface bakes.
         -- A body's ore and biomes as the game generates them for the save (through the planner's add-on).
         CREATE TABLE survey_maps (
