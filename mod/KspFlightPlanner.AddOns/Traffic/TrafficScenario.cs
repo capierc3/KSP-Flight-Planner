@@ -120,7 +120,7 @@ namespace KspFlightPlanner.Traffic
             KerbinResources.DutyRoster.AddJobGiver(CrewRules.JobOf);
             KerbinResources.KerbinResourcesScenario.KerbalRenamed += OnKerbalRenamed;
             GameEvents.onVesselGoOffRails.Add(OnVesselGoOffRails);
-            GameEvents.onVesselGoOnRails.Add(Spacing.OnGoOnRails);
+            GameEvents.onVesselGoOnRails.Add(OnVesselGoOnRails);
             GameEvents.onVesselSOIChanged.Add(OnVesselSoiChanged);
             GameEvents.onPartCouple.Add(OnCouple);
             GameEvents.onVesselsUndocking.Add(OnUndocking);
@@ -214,7 +214,7 @@ namespace KspFlightPlanner.Traffic
             KerbinResources.KerbinResourcesScenario.KerbalRenamed -= OnKerbalRenamed;
             PhysicsFlyer.ReleaseAll();
             GameEvents.onVesselGoOffRails.Remove(OnVesselGoOffRails);
-            GameEvents.onVesselGoOnRails.Remove(Spacing.OnGoOnRails);
+            GameEvents.onVesselGoOnRails.Remove(OnVesselGoOnRails);
             GameEvents.onVesselSOIChanged.Remove(OnVesselSoiChanged);
             GameEvents.onPartCouple.Remove(OnCouple);
             GameEvents.onVesselsUndocking.Remove(OnUndocking);
@@ -225,6 +225,10 @@ namespace KspFlightPlanner.Traffic
         /// A ship's physics came on (the player is flying it or near it): if it's a flying route craft or its target, something
         /// may move it now, so its plan is checked again once it's back on rails. Nothing is checked until then.
         /// </summary>
+        // KSP's events need an instance method: a static one has no Target and throws in EventData.Add, which took the whole
+        // scenario down with it (OnAwake failed, so no routes flew: the test of 2026-11-20, burns sat "due now").
+        private void OnVesselGoOnRails(Vessel v) => Spacing.OnGoOnRails(v);
+
         private void OnVesselGoOffRails(Vessel v)
         {
             if (v == null) return;

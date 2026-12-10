@@ -224,6 +224,28 @@ public static class DebrisSweep
             after.SemiMajorAxisM * (1 + after.Eccentricity) - body.EquatorialRadiusM);
     }
 
+    /// <summary>The sizes a klaw can hold: 1.25 m and up, and the Mk2/Mk3 spaceplane hulls.</summary>
+    private static readonly HashSet<string> GraspableProfiles = ["size1", "size1p5", "size2", "size3", "size4", "size5", "mk2", "mk3"];
+
+    /// <summary>
+    /// Whether a klaw has something to hold on this debris: a tank, an engine or a pod/probe core of 1.25 m or more. A
+    /// lone decoupler, nose cone, fairing base or small part is too small or too thin (2026-11-20: a piece that was just a
+    /// decoupler). Parts the catalog doesn't know count as graspable, so a piece is never hidden for want of data.
+    /// </summary>
+    public static bool Graspable(SavedVessel debris, PartCatalog catalog)
+    {
+        if (catalog.IsEmpty || debris.Parts.Count == 0) return true;
+        foreach (var saved in debris.Parts)
+        {
+            if (catalog.Part(saved.Name) is not { } part) return true;
+            var body = part.Engines.Count > 0 || part.CrewCapacity > 0 || part.Category == "Pods"
+                       || part.Resources.Any(r => r.MaxAmount > 0 && r.Name is not ("ElectricCharge" or "Ablator"));
+            var profiles = part.BulkheadProfiles ?? [];
+            if (body && (profiles.Count == 0 || profiles.Any(GraspableProfiles.Contains))) return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// The fuel side of a sweep, in the order it's flown: the klaw is on, so fuel is moved from the debris into the
     /// sweeper's tanks (only what its engines burn, up to the room it has), keeping back what the debris's own engine

@@ -69,7 +69,7 @@ public sealed partial class RendezvousViewModel
 
     /// <summary>The debris around the starting craft's body: from the save, with their ids (live-only pieces can't be swept in the background).</summary>
     private List<CraftChoice> DebrisAround(CraftChoice chaser) =>
-        Crafts.Where(c => c.Vessel is { Type: "Debris" } v && _sync.InGame(v.Id) && c.Body.Name == chaser.Body.Name && c.Key != chaser.Key).ToList();
+        Crafts.Where(c => c.Vessel is { Type: "Debris" } v && _sync.InGame(v.Id) && DebrisSweep.Graspable(v, _sync.Parts.Catalog) && c.Body.Name == chaser.Body.Name && c.Key != chaser.Key).ToList();
 
     /// <summary>Nearest debris can be asked: planning from a craft picked by hand (not a mission leg), with debris round its body.</summary>
     public bool CanFindDebris => StartFromCraft && !_startFromMission && Leg is null && SelectedChaser is { } chaser && DebrisAround(chaser).Count > 0;

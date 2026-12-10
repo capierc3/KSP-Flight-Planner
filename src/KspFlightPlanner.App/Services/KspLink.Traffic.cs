@@ -41,6 +41,18 @@ public sealed partial class KspLink
         });
 
     /// <summary>
+    /// Sends an off-course trip to an orbit its new burns (planned by <see cref="RouteWatch"/>), to the same planned orbit:
+    /// the craft by its persistent id, as relays share names. Throws as <see cref="StartBackgroundTripAsync"/> does.
+    /// </summary>
+    public Task<string> ReplanOrbitTripAsync(string vesselId, IReadOnlyList<(double Ut, NodeBurn Burn, string Title)> burns) =>
+        CallAsync(c =>
+        {
+            var numbers = burns.OrderBy(b => b.Ut).SelectMany(b => new[] { b.Ut, b.Burn.Prograde, b.Burn.Normal, b.Burn.Radial }).ToList();
+            var titles = burns.OrderBy(b => b.Ut).Select(b => b.Title).ToList();
+            return Traffic<string>(c, "ReplanOrbitTrip", vesselId, (IList<double>)numbers, (IList<string>)titles);
+        });
+
+    /// <summary>
     /// Hands <paramref name="vessel"/> the burns to meet a piece of debris (found by its save id, <paramref name="debrisId"/>:
     /// debris often share a name), then has it sweep it: grab it with the klaw, take its fuel, drop its periapsis to
     /// <paramref name="deorbitPeriapsisM"/>, let go and climb back to <paramref name="climbPeriapsisM"/> (docs/DEBRIS-SWEEP.md).

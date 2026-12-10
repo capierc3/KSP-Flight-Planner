@@ -250,7 +250,9 @@ namespace KspFlightPlanner.Traffic
                         if (route == null) Say(job, m, SpacingState.Failed, "its trip is gone");
                         else if (route.State == RouteState.InOrbit) Say(job, m, SpacingState.Parked, "in its slot");
                         else if (route.State == RouteState.Stopped) Say(job, m, SpacingState.Failed, "its trip stopped: " + route.Log.LastOrDefault());
-                        else if (route.State == RouteState.OffCourse) Say(job, m, SpacingState.Failed, "off course: plan the group again in the planner");
+                        // Off course: the planner plans its trip again to the same slot (RouteWatch), like any trip; it stays flying.
+                        else if (route.State == RouteState.OffCourse && m.Note != "off course: being planned again") m.Note = "off course: being planned again";
+                        else if (route.State == RouteState.Flying && m.Note == "off course: being planned again") m.Note = "planned again";
                         break;
                     case SpacingState.Parked:
                         if (!v.loaded || v.packed) TryLock(job, m, v);

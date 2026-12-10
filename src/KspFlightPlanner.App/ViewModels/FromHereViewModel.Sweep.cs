@@ -34,7 +34,7 @@ public sealed partial class FromHereViewModel
     /// </summary>
     private List<SavedVessel> DebrisAround(string? body) =>
         body is null || _sync.StockBodies().GetValueOrDefault(body) is not { } b ? [] :
-        _sync.Craft.Where(v => v.Type == "Debris" && v.DockedInId is null && _sync.InGame(v.Id) && v.Orbit is { IsClosed: true } o && o.BodyName == body
+        _sync.Craft.Where(v => v.Type == "Debris" && v.DockedInId is null && _sync.InGame(v.Id) && DebrisSweep.Graspable(v, _sync.Parts.Catalog) && v.Orbit is { IsClosed: true } o && o.BodyName == body
                                && Kepler.PeriapsisRadius(o.ToElements()) >= Rendezvous.LowestPassRadiusM(b)).ToList();
 
     /// <summary>For Rendezvous: "Nearest debris", then each piece round this body (with its height, as names repeat).</summary>

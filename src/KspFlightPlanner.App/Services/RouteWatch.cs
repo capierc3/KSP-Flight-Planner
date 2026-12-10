@@ -16,6 +16,15 @@ public sealed record RouteReplanRequest(string Vessel, string Target, double Now
     /// <summary>The Δv in the ship's tanks (m/s), as the add-on reckons it; null from an older add-on.</summary>
     public double? DeltaVLeft { get; init; }
 
+    /// <summary>The ship's persistent id in the save; empty from an older add-on.</summary>
+    public string VesselId { get; init; } = "";
+
+    /// <summary>"craft" (a meeting), "orbit" (a trip to an orbit: <see cref="TargetOrbit"/> is the planned orbit) or "spacing" (a relay's spacing trip).</summary>
+    public string Kind { get; init; } = "craft";
+
+    /// <summary>A trip to an orbit (a relay's spacing trip too): planned again as a meeting with its point on the planned orbit.</summary>
+    public bool ToOrbit => Kind is "orbit" or "spacing";
+
     /// <summary>One of the add-on's tab-separated lines (PlannerTraffic.ReplanRequests); null if it can't be read.</summary>
     public static RouteReplanRequest? Parse(string line)
     {
@@ -29,6 +38,8 @@ public sealed record RouteReplanRequest(string Vessel, string Target, double Now
             {
                 Way = f.Length > 19 ? f[19] : "",
                 DeltaVLeft = f.Length > 20 ? D(20) : null,
+                VesselId = f.Length > 21 ? f[21] : "",
+                Kind = f.Length > 22 && f[22].Length > 0 ? f[22] : "craft",
             };
         }
         catch (FormatException)
@@ -106,8 +117,11 @@ public sealed class RouteWatch
             var all = bodies.Values.ToList();
             planned = await Task.Run(() =>
             {
+                // A trip to an orbit meets the point on it its plan reached (a relay's slot): the add-on's course check
+                // measures it against that point, so the new plan lands exactly there. A spacing trip counts its fuel
+                // with no margin, as it was planned (docs/RELAY-KEEPING.md).
                 var trip = RouteReplan.Plan(shipBody, r.ShipOrbit, r.Vessel, targetBody, new RendezvousTarget(r.Target, r.TargetOrbit), all, r.Now, LeadS, out var wait,
-                    r.Way, r.DeltaVLeft);
+                    r.Way, r.DeltaVLeft, margin: r.Kind != "spacing");
                 return (trip, wait);
             });
         }
@@ -127,7 +141,9 @@ public sealed class RouteWatch
         try
         {
             var burns = t.Burns.Where(b => !b.ByReleasedCraft).Select(b => (b.Ut, b.Burn, b.Title)).ToList();
-            var summary = await _link.StartBackgroundTripAsync(r.Vessel, r.Target, burns, t.MeetUt, t.Way);
+            var summary = r.ToOrbit
+                ? await _link.ReplanOrbitTripAsync(r.VesselId, burns)
+                : await _link.StartBackgroundTripAsync(r.Vessel, r.Target, burns, t.MeetUt, t.Way);
             if (t.Note is { } note) await _link.RouteNoteAsync(r.Vessel, note);
             _failed.Remove(r.Vessel);
             Replanned?.Invoke(summary);

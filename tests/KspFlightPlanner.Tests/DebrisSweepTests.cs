@@ -216,4 +216,23 @@ public sealed class DebrisSweepTests : IDisposable
         var pick = Assert.Single(picks);
         Assert.Equal("Balanced, cheapest, meets soonest", pick.Label);
     }
+
+    [Fact]
+    public void A_lone_decoupler_or_nose_cone_is_too_small_for_the_klaw_but_a_tank_is_not()
+    {
+        var catalog = new PartCatalog([
+            new KspPart("decoupler", "TD-12", "Coupling", null, 0.04, 200, 0, [], [], [], BulkheadProfiles: ["size1"]),
+            new KspPart("cone", "Nose cone", "Aero", null, 0.03, 100, 0, [], [], [], BulkheadProfiles: ["size1"]),
+            new KspPart("tinyTank", "Oscar-B", "FuelTank", null, 0.08, 70, 0, [new("LiquidFuel", 18, 18)], [], [], BulkheadProfiles: ["size0"]),
+            new KspPart("tank", "FL-T400", "FuelTank", null, 2.25, 500, 0, [new("LiquidFuel", 180, 180)], [], [], BulkheadProfiles: ["size1"]),
+        ], []);
+        SavedVessel Piece(params string[] parts) =>
+            new("d", "Debris", "Debris", "ORBITING", null) { Parts = parts.Select(n => new SavedPart(n, 0.1, [], [], [])).ToList() };
+
+        Assert.False(DebrisSweep.Graspable(Piece("decoupler"), catalog));
+        Assert.False(DebrisSweep.Graspable(Piece("cone", "decoupler"), catalog));
+        Assert.False(DebrisSweep.Graspable(Piece("tinyTank"), catalog)); // 0.625 m: smaller than the klaw
+        Assert.True(DebrisSweep.Graspable(Piece("decoupler", "tank"), catalog));
+        Assert.True(DebrisSweep.Graspable(Piece("modPart"), catalog));   // not in the catalog: not hidden
+    }
 }

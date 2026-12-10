@@ -46,6 +46,28 @@ namespace KspFlightPlanner.Traffic
             return v.protoVessel.protoPartSnapshots.Any(p => p.modules.Any(m => m.moduleName == "ModuleGrappleNode"));
         }
 
+        static readonly HashSet<string> GraspableProfiles = new HashSet<string> { "size1", "size1p5", "size2", "size3", "size4", "size5", "mk2", "mk3" };
+
+        /// <summary>
+        /// Whether a klaw has something to hold: a tank, engine or pod/probe core of 1.25 m or more (as DebrisSweep.Graspable
+        /// in the app). A lone decoupler or nose cone is too small (2026-11-20).
+        /// </summary>
+        internal static bool Graspable(Vessel v)
+        {
+            if (v == null) return false;
+            var infos = v.loaded ? v.parts.Select(p => p.partInfo) : v.protoVessel.protoPartSnapshots.Select(p => p.partInfo);
+            foreach (var info in infos)
+            {
+                var prefab = info?.partPrefab;
+                if (prefab == null) return true;
+                var body = prefab.Modules.OfType<ModuleEngines>().Any() || prefab.CrewCapacity > 0 || prefab.Modules.OfType<ModuleCommand>().Any()
+                           || prefab.Resources.Cast<PartResource>().Any(r => r.maxAmount > 0 && r.resourceName != "ElectricCharge" && r.resourceName != "Ablator");
+                var profiles = (info.bulkheadProfiles ?? "").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+                if (body && (profiles.Count == 0 || profiles.Any(GraspableProfiles.Contains))) return true;
+            }
+            return false;
+        }
+
         // ---------------- Shared sums ----------------
 
         /// <summary>

@@ -42,7 +42,7 @@ public static class RouteReplan
     /// Throws <see cref="ArgumentException"/> when it can't be planned at all from here, or no way fits the fuel.
     /// </summary>
     public static RouteTrip? Plan(CelestialBody shipBody, OrbitalElements ship, string shipName, CelestialBody targetBody, RendezvousTarget target,
-        IReadOnlyCollection<CelestialBody> bodies, double now, double leadS, out string? wait, string? way = null, double? deltaVLeft = null)
+        IReadOnlyCollection<CelestialBody> bodies, double now, double leadS, out string? wait, string? way = null, double? deltaVLeft = null, bool margin = true)
     {
         wait = null;
         if (target.Orbit.Eccentricity >= 1) throw new ArgumentException($"{target.Name} isn't on a closed orbit round {targetBody.Name}.");
@@ -67,31 +67,33 @@ public static class RouteReplan
         }
         else ways = [Around(shipBody, ship, shipName, targetBody, target, now, leadS, escaping)];
 
-        return Pick(ways, shipName, way, deltaVLeft);
+        return Pick(ways, shipName, way, deltaVLeft, margin);
     }
 
     /// <summary>
     /// The way named (matched by its first word, so "Meets soonest" finds "Balanced · meets soonest" too) if it fits the
-    /// fuel, else the cheapest that fits, with a note saying why. Throws when none fits.
+    /// fuel (with the margin, unless <paramref name="margin"/> is false: a relay's spacing trip), else the cheapest that
+    /// fits, with a note saying why. Throws when none fits.
     /// </summary>
-    private static RouteTrip Pick(List<RouteTrip> ways, string shipName, string? way, double? deltaVLeft)
+    private static RouteTrip Pick(List<RouteTrip> ways, string shipName, string? way, double? deltaVLeft, bool margin)
     {
         var asked = string.IsNullOrWhiteSpace(way) ? null
             : ways.FirstOrDefault(w => w.Way == way) ?? ways.FirstOrDefault(w => w.Way.Contains(way!.Split(' ')[^1], StringComparison.OrdinalIgnoreCase));
-        bool Fits(RouteTrip t) => deltaVLeft is not { } left || WithMargin(t.DeltaV) <= left;
+        double Need(RouteTrip t) => margin ? WithMargin(t.DeltaV) : t.DeltaV;
+        bool Fits(RouteTrip t) => deltaVLeft is not { } left || Need(t) <= left;
         if (asked is not null && Fits(asked)) return asked;
         var cheapest = ways.Where(Fits).OrderBy(t => t.DeltaV).FirstOrDefault();
         var c = CultureInfo.InvariantCulture;
         if (cheapest is null)
         {
             var least = ways.MinBy(t => t.DeltaV)!;
-            throw new ArgumentException($"{shipName} has {deltaVLeft!.Value.ToString("N0", c)} m/s of fuel; the cheapest way needs {least.DeltaV.ToString("N0", c)} m/s " +
-                                        $"({WithMargin(least.DeltaV).ToString("N0", c)} with the margin).");
+            throw new ArgumentException($"{shipName} has {deltaVLeft!.Value.ToString("N0", c)} m/s of fuel; the cheapest way needs {least.DeltaV.ToString("N0", c)} m/s" +
+                                        (margin ? $" ({Need(least).ToString("N0", c)} with the margin)." : "."));
         }
         if (asked is null || asked == cheapest) return cheapest;
         return cheapest with
         {
-            Note = $"{asked.Way} needs {WithMargin(asked.DeltaV).ToString("N0", c)} m/s with the margin and {shipName} has {deltaVLeft!.Value.ToString("N0", c)}: " +
+            Note = $"{asked.Way} needs {Need(asked).ToString("N0", c)} m/s{(margin ? " with the margin" : "")} and {shipName} has {deltaVLeft!.Value.ToString("N0", c)}: " +
                    $"took {(cheapest.Way.Length > 0 ? cheapest.Way : "the cheapest")} ({cheapest.DeltaV.ToString("N0", c)} m/s).",
         };
     }

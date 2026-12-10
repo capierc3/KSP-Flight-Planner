@@ -40,7 +40,7 @@ namespace KspFlightPlanner.Traffic
             // A small miss: a course correction puts it back on the plan, keeping its schedule, rather than a whole new plan.
             if (meeting.Problem == null && meeting.GapM < CorrectUnderM && Correct(route, ship, to, fromUt, when + ": would " + (route.EndsInOrbit ? "reach its orbit " : "meet ") + meeting + " off"))
                 return true;
-            GoOffCourse(route, ship, when + ": " + (meeting.Problem ?? "would " + Meets(route) + " " + meeting + " off"), expected);
+            GoOffCourse(route, ship, when + ": " + (meeting.Problem ?? (route.EndsInOrbit ? "would reach the planned " + route.GoalBody + " orbit " : "would meet " + route.TargetName + " ") + meeting + " off"), expected);
             return false;
         }
 
@@ -90,7 +90,11 @@ namespace KspFlightPlanner.Traffic
             var insert = !intoNextBurn && (next == null || next.Ut > now + 2 * CorrectLeadS);
             if (intoNextBurn && next == null) return false;
             var fix = insert ? new RouteBurn { Ut = now + CorrectLeadS, Title = "Course correction" } : next;
-            if (fix.Ut >= route.MeetUt - 60) return false;
+            if (fix.Ut >= route.MeetUt - 60)
+            {
+                TrafficScenario.Note(route, "No course correction: too close to " + (route.EndsInOrbit ? "the last burn" : "the meeting") + ".", false);
+                return false;
+            }
             var start = new Vector3d(fix.Prograde, fix.Normal, fix.Radial);
             var burns = insert ? middle.Concat(new[] { fix }).ToList() : middle;
 
@@ -128,6 +132,9 @@ namespace KspFlightPlanner.Traffic
             if (!ok || (x - start).magnitude > CorrectMaxMs)
             {
                 Miss(start);
+                // Said on the log, so a failed correction can be told apart from one never tried (the test of 2026-11-20).
+                TrafficScenario.Note(route, "No course correction: " + (ok ? "it would need " + (x - start).magnitude.ToString("0") + " m/s" : "the solution didn't settle") +
+                                            (intoNextBurn ? " (folded into the next burn)" : "") + ".", false);
                 return false;
             }
             // Too small to fly as a burn of its own (a burn stops when under 0.05 m/s is left, so a few hundredths never
@@ -157,9 +164,13 @@ namespace KspFlightPlanner.Traffic
 
             // Fuel for the rest, with the margin, or it's not worth fixing this way.
             var need = (insert ? middle.Concat(new[] { fix }) : middle).Sum(b => b.DeltaV) + (match?.DeltaV ?? 0);
-            if (Ships.DeltaVLeft(ship, out _) < need * 1.05 + 30)
+            // A spacing trip has only what was planned, on RCS too, with no margin (docs/RELAY-KEEPING.md).
+            var spacing = route.SpacingJob.Length > 0;
+            var have = spacing ? RelayCraft.TotalDeltaV(ship) : Ships.DeltaVLeft(ship, out _);
+            if (have < (spacing ? need : need * 1.05 + 30))
             {
                 Miss(start);
+                TrafficScenario.Note(route, "No course correction: it would need " + need.ToString("0.0") + " m/s for the rest and has " + have.ToString("0.0") + ".", false);
                 if (match != null)
                 {
                     match.Prograde = oldMatch.x;
@@ -216,13 +227,8 @@ namespace KspFlightPlanner.Traffic
         /// <summary>Pauses the route (no more burns, no parking) and stops time warp, so the planner can plan it again in time.</summary>
         private static void GoOffCourse(Route route, Vessel ship, string why, bool expected = false)
         {
-            // A trip to an orbit isn't planned again by the planner (yet): it stops where it is, to be planned from there.
-            if (route.EndsInOrbit)
-            {
-                StopWarp();
-                TrafficScenario.Stop(route, "off course (" + why + "): plan the trip again from where it is (From here › Go to) and send it again.");
-                return;
-            }
+            // A trip to an orbit is planned again as a meeting with its slot on the planned orbit, as a craft trip is
+            // (PlannerTraffic.ReplanRequests, ReplanOrbitTrip), the 2026-11-20 test: it used to stop and wait for the player.
             route.State = RouteState.OffCourse;
             route.ReplanNote = null;
             route.OffCourseSince = Time.realtimeSinceStartup;
