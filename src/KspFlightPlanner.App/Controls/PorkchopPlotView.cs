@@ -24,6 +24,23 @@ public sealed class PorkchopPlotView : FrameworkElement
         nameof(Selected), typeof(IPorkchopPoint), typeof(PorkchopPlotView),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty MarksProperty = DependencyProperty.Register(
+        nameof(Marks), typeof(IReadOnlyList<IPorkchopPoint>), typeof(PorkchopPlotView),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Other transfers to mark with a dot (the Leave soon trips); clicking near one picks it exactly.</summary>
+    public IReadOnlyList<IPorkchopPoint>? Marks { get => (IReadOnlyList<IPorkchopPoint>?)GetValue(MarksProperty); set => SetValue(MarksProperty, value); }
+
+    /// <summary>The colour ramp left to right (cheap → <see cref="ScaleMultiple"/>×), for a legend.</summary>
+    // Built on first use: Ramp is declared further down, so a field initializer here would see it null.
+    public static LinearGradientBrush LegendBrush => _legend ??= Frozen(new LinearGradientBrush(
+        new GradientStopCollection(Ramp.Select(r => new GradientStop(r.Color, r.At))), 0));
+
+    private static LinearGradientBrush? _legend;
+
+    private static readonly Brush MarkFill = Frozen(new SolidColorBrush(Colors.White));
+    private const double MarkSnapPx = 9;
+
     public PorkchopPlot? Plot { get => (PorkchopPlot?)GetValue(PlotProperty); set => SetValue(PlotProperty, value); }
     public IPorkchopPoint? Selected { get => (IPorkchopPoint?)GetValue(SelectedProperty); set => SetValue(SelectedProperty, value); }
 
@@ -59,11 +76,19 @@ public sealed class PorkchopPlotView : FrameworkElement
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         dc.DrawImage(_bitmap, rect);
 
+        foreach (var mark in Marks ?? [])
+            if (ToScreen(plot, mark) is { } m)
+            {
+                dc.DrawEllipse(null, MarkerShadow, m, 4, 4);
+                dc.DrawEllipse(MarkFill, null, m, 3, 3);
+            }
+
         if (Selected is { } w)
         {
-            var x = (w.DepartureUt - plot.DepartureStartUt) / (plot.DepartureEndUt - plot.DepartureStartUt) * rect.Width;
-            var y = rect.Height - (w.FlightTimeS - plot.FlightTimeMinS) / (plot.FlightTimeMaxS - plot.FlightTimeMinS) * rect.Height;
-            var p = new Point(x, y);
+            var p = new Point(
+                (w.DepartureUt - plot.DepartureStartUt) / (plot.DepartureEndUt - plot.DepartureStartUt) * rect.Width,
+                rect.Height - (w.FlightTimeS - plot.FlightTimeMinS) / (plot.FlightTimeMaxS - plot.FlightTimeMinS) * rect.Height);
+            var (x, y) = (p.X, p.Y);
             foreach (var pen in new[] { MarkerShadow, MarkerPen })
             {
                 dc.DrawLine(pen, new Point(x - 12, y), new Point(x - 4, y));
@@ -88,9 +113,25 @@ public sealed class PorkchopPlotView : FrameworkElement
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) => ReleaseMouseCapture();
 
+    /// <summary>Where a transfer sits on the plot, or null if it's off it.</summary>
+    private Point? ToScreen(PorkchopPlot plot, IPorkchopPoint point)
+    {
+        var fx = (point.DepartureUt - plot.DepartureStartUt) / (plot.DepartureEndUt - plot.DepartureStartUt);
+        var fy = (point.FlightTimeS - plot.FlightTimeMinS) / (plot.FlightTimeMaxS - plot.FlightTimeMinS);
+        if (fx is < 0 or > 1 || fy is < 0 or > 1 || !double.IsFinite(fx) || !double.IsFinite(fy)) return null;
+        return new Point(fx * ActualWidth, (1 - fy) * ActualHeight);
+    }
+
     private void Pick(Point p)
     {
         if (Plot is not { } plot || ActualWidth <= 0 || ActualHeight <= 0) return;
+        // Near a mark: pick it exactly.
+        foreach (var mark in Marks ?? [])
+            if (ToScreen(plot, mark) is { } m && (m - p).Length <= MarkSnapPx)
+            {
+                PointPicked?.Invoke(this, (mark.DepartureUt, mark.FlightTimeS));
+                return;
+            }
         var fx = Math.Clamp(p.X / ActualWidth, 0, 1);
         var fy = Math.Clamp(1 - p.Y / ActualHeight, 0, 1);
         PointPicked?.Invoke(this, (

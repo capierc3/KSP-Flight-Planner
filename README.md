@@ -44,7 +44,8 @@ Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
 - **Math guide** — every formula the app uses with sources and worked examples, in [docs/MATH.md](docs/MATH.md)
   and on the in-app Math Guide pane (same file, embedded at build time).
 - **Transfer planner** — best launch window between two bodies (porkchop plot via Lambert solver),
-  ejection/capture Δv, ejection burn angle, ideal Hohmann reference, optional return trip, and a mission Δv budget.
+  ejection/capture Δv, ejection burn angle, ideal Hohmann reference, optional return trip, and a mission Δv budget. A *Leave soon* list
+  shows the trips leaving within a few days, cheapest to fastest, with the Δv each needs (Fly's Go to has it as an option too).
   Its inputs (bodies, orbits, earliest departure…) sit in the Calculators pane, which shows the inputs of whichever
   calculator (Transfer Planner, Rendezvous, Resonant Orbits) you looked at last, so the documents are all results.
   Opened from a mission leg it chooses that leg's window; on its own it's a free calculator.

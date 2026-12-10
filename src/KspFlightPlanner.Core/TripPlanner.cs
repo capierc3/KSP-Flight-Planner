@@ -74,6 +74,17 @@ public static class TripPlanner
     /// <summary>A "faster" window may cost up to this much more than the cheapest (porkchop Δv).</summary>
     public const double FasterCostRatio = 1.25;
 
+    /// <summary>The "Leave soon" option leaves within this long: two Kerbin days.</summary>
+    public const double LeaveSoonS = 2 * 6 * 3600;
+
+    /// <summary>Without the craft's Δv, "Leave soon" spends up to this many times the cheapest transfer leaving soon.</summary>
+    public const double LeaveSoonCostRatio = 1.5;
+
+    /// <summary>The share of the craft's Δv "Leave soon" keeps back.</summary>
+    public const double LeaveSoonMargin = 0.1;
+
+    public const string LeaveSoonLabel = "Leave soon, arrive soonest";
+
     /// <summary>The hops from <paramref name="from"/> to <paramref name="to"/>. Throws when there's no way (the star, the same body).</summary>
     public static IReadOnlyList<Hop> Route(CelestialBody from, CelestialBody to, IReadOnlyCollection<CelestialBody> bodies)
     {
@@ -116,8 +127,9 @@ public static class TripPlanner
     /// <param name="inclinationDeg">The inclination of the orbit there to <paramref name="to"/>'s equator (90° polar), set
     /// on the way by the last hop; null for however the trip arrives.</param>
     /// <param name="aim">Instead of <paramref name="inclinationDeg"/>: arrive in a target's orbital plane there.</param>
+    /// <param name="deltaVLeft">The craft's Δv, when known: the "Leave soon" option spends up to 90% of it.</param>
     public static IReadOnlyList<TripOption> Options(CelestialBody from, CelestialBody to, OrbitalElements craft, double earliestUt, double altitudeM,
-        IReadOnlyCollection<CelestialBody> bodies, double? inclinationDeg = null, ArrivalAim? aim = null)
+        IReadOnlyCollection<CelestialBody> bodies, double? inclinationDeg = null, ArrivalAim? aim = null, double? deltaVLeft = null)
     {
         var hops = Route(from, to, bodies);
         double Height(int i) => i == hops.Count - 1 ? altitudeM : hops[i].To.DefaultParkingAltitudeM;
@@ -150,12 +162,14 @@ public static class TripPlanner
 
         var options = new List<TripOption>();
         string? problem = null;
-        foreach (var (_, dep, tof) in Windows(hop, startOrbit, startUt, Height(across)))
+        var beforeDv = before.Legs.Sum(l => l.Plan.Burns.Sum(b => b.DeltaV));
+        var budget = deltaVLeft is { } left ? left * (1 - LeaveSoonMargin) - beforeDv : (double?)null;
+        foreach (var (label, dep, tof) in Windows(hop, startOrbit, startUt, Height(across), budget))
         {
             try
             {
                 var rest = Legs(hops, across, startOrbit, startUt, Height, Tilt, soonest: false, window: (dep, tof), bodies);
-                options.Add(new TripOption("", [.. before.Legs, .. rest.Legs]));
+                options.Add(new TripOption(label == LeaveSoonLabel ? label : "", [.. before.Legs, .. rest.Legs]));
             }
             catch (ArgumentException ex) { problem ??= ex.Message; }
         }
@@ -204,10 +218,11 @@ public static class TripPlanner
                     o == leaves ? "leaves soonest" : null,
                 }.OfType<string>().ToList();
                 var label = string.Join(" · ", bests);
+                if (o.Label.Length > 0) label = label.Length == 0 ? o.Label : o.Label + " · " + label; // "Leave soon" keeps its name
                 return o with { Label = label.Length == 0 ? "" : char.ToUpperInvariant(label[0]) + label[1..] };
             })
             .Where(o => o.Label.Length > 0).OrderBy(o => o.DeltaV).ToList();
-        return named.Count == 1 ? [named[0] with { Label = "" }] : named;
+        return named.Count == 1 && named[0].Label != LeaveSoonLabel ? [named[0] with { Label = "" }] : named;
     }
 
     /// <summary>Plans <paramref name="hops"/> from index <paramref name="start"/> on, each from where the last leaves the craft.</summary>
@@ -262,8 +277,10 @@ public static class TripPlanner
     /// <paramref name="earliestUt"/>: the cheapest; the fastest costing at most <see cref="FasterCostRatio"/> times as much;
     /// and the cheapest leaving at the first chance. Near-duplicates are dropped.
     /// </summary>
+    /// <param name="leaveSoonDv">Δv the "Leave soon" option may spend on this hop; null for <see cref="LeaveSoonCostRatio"/> times
+    /// the cheapest transfer leaving soon.</param>
     public static IReadOnlyList<(string Label, double DepartureUt, double FlightTimeS)> Windows(Hop hop, OrbitalElements craft, double earliestUt,
-        double arrivalAltitudeM)
+        double arrivalAltitudeM, double? leaveSoonDv = null)
     {
         var parking = Math.Max(0, craft.SemiMajorAxisM - hop.From.EquatorialRadiusM);
         var request = new TransferRequest(hop.From, hop.To, hop.Parent, parking, arrivalAltitudeM, earliestUt);
@@ -296,6 +313,15 @@ public static class TripPlanner
                 windows.Add(("Leave at the first chance", earliestUt, tof));
             }
         }
+
+        // Leave soon, arrive soonest (docs/MATH.md §3.11): leaving within LeaveSoonS, the soonest arrival the Δv allows.
+        var leaveBy = earliestUt + LeaveSoonS;
+        // With too little Δv for any of them, it's still shown (at the default budget) so the fuel note says how short it is.
+        var soon = leaveSoonDv is > 0 ? TransferPlanner.Soonest(request, leaveBy, leaveSoonDv.Value) : null;
+        if (soon is null && TransferPlanner.LeaveSoonOptions(request, leaveBy, 1).FirstOrDefault() is { } cheapestSoon)
+            soon = TransferPlanner.Soonest(request, leaveBy, cheapestSoon.TotalDv * LeaveSoonCostRatio) ?? cheapestSoon;
+        if (soon is not null)
+            windows.Add((LeaveSoonLabel, soon.DepartureUt, soon.FlightTimeS));
         return windows;
     }
 }

@@ -817,13 +817,14 @@ public sealed partial class FromHereViewModel : ObservableObject
         try
         {
             var bodies = _sync.StockBodies().Values.ToList();
+            var dvLeft = ActiveReport() is { DeltaVVacuum: > 0 } report ? report.DeltaVVacuum : (double?)null;
             IReadOnlyList<TripOption> options;
             if (double.IsNaN(height))
             {
                 // Aerobraking there (docs/MATH.md §9.5): plan to a first guess in the air, take the path it arrives on, let
                 // the aim pick the periapsis for the first pass, and plan again to that.
                 var guess = TransferFlights.AerobrakeFraction * to.AtmosphereHeightM;
-                options = await Task.Run(() => TripPlanner.Options(from, to, orbit, after, guess, bodies, inclination));
+                options = await Task.Run(() => TripPlanner.Options(from, to, orbit, after, guess, bodies, inclination, deltaVLeft: dvLeft));
                 Status = $"Working out the periapsis to aerobrake at {to.Name}…";
                 var (step, problem) = await Aerobrake.StepFromAsync(to, AerobrakeOrbit.FromPath(to, options[0].Arrival.Path));
                 if (step is null) { Status = problem; return; }
@@ -835,12 +836,12 @@ public sealed partial class FromHereViewModel : ObservableObject
                 }
                 height = step.PeriapsisM;
                 if (Math.Abs(options[0].Arrival.PeriapsisAltitudeM - height) > AerobrakeLive.CloseEnoughM)
-                    options = await Task.Run(() => TripPlanner.Options(from, to, orbit, after, height, bodies, inclination));
+                    options = await Task.Run(() => TripPlanner.Options(from, to, orbit, after, height, bodies, inclination, deltaVLeft: dvLeft));
                 _aerobrakeNote = $"Aerobrakes at {to.Name}: periapsis {Km(height)} for the first pass. {step.Why} " +
                                  $"Hold {Aerobrake.Attitude.Name.Split(" (")[0].ToLowerInvariant()} through it, engines off. Once inside " +
                                  $"{to.Name}'s sphere of influence, switch to Aerobrake to follow the passes and plan the next.";
             }
-            else options = await Task.Run(() => TripPlanner.Options(from, to, orbit, after, height, bodies, inclination));
+            else options = await Task.Run(() => TripPlanner.Options(from, to, orbit, after, height, bodies, inclination, deltaVLeft: dvLeft));
             (_plannedBody, _plannedFrom, _plannedUt, _plannedTo, _plannedHeight, _plannedInclination) = (from, orbit, now, to, height, inclination);
             foreach (var option in options) TripOptions.Add(new TripOptionRow(option.Label, OptionText(option, now), option));
             OnPropertyChanged(nameof(HasTripOptions));

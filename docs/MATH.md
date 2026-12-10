@@ -10,7 +10,7 @@ Each section has the formulas, a worked example, the code that implements them a
 
 - **1. Foundations** — 1.1 Constants and body data; 1.2 Circular orbits: speed and period; 1.3 Vis-viva: speed anywhere on an orbit; 1.4 Where things are at a given time: Kepler's equation; 1.5 Orbital elements from position and velocity; 1.6 Sphere of influence; 1.7 Atmosphere; 1.8 Maneuver-node axes; 1.9 Surface positions: latitude, longitude and distance
 - **2. Changing your orbit around one body** — 2.1 Hohmann transfer: changing circular orbit altitude; 2.2 Elliptical orbits; 2.3 Plane changes; 2.4 Synchronous (stationary) orbit; 2.5 Deorbiting; 2.6 Landing at a chosen spot; 2.7 Launching into an inclined orbit; 2.8 Quick burns from where you are; 2.9 Landing at a spot from where you are; 2.10 Changing the inclination from where you are
-- **3. Going to another planet** — 3.1 Escaping a body and arriving at another (hyperbolic burns); 3.2 Interplanetary Hohmann: phase angle, timing, v∞; 3.3 Ejection angle: where in your parking orbit to burn; 3.4 Real launch windows: Lambert's problem and porkchop plots; 3.5 Orbits around the Sun (Kerbol); 3.6 Transfers to custom locations; 3.7 Between a planet and its moons: transfer, course correction and capture; 3.8 Trips anywhere: routes, launch windows and options; 3.9 Arriving in a chosen inclination (a polar orbit at the Mun); 3.10 The next window to every planet
+- **3. Going to another planet** — 3.1 Escaping a body and arriving at another (hyperbolic burns); 3.2 Interplanetary Hohmann: phase angle, timing, v∞; 3.3 Ejection angle: where in your parking orbit to burn; 3.4 Real launch windows: Lambert's problem and porkchop plots; 3.5 Orbits around the Sun (Kerbol); 3.6 Transfers to custom locations; 3.7 Between a planet and its moons: transfer, course correction and capture; 3.8 Trips anywhere: routes, launch windows and options; 3.9 Arriving in a chosen inclination (a polar orbit at the Mun); 3.10 The next window to every planet; 3.11 Leave soon, arrive as soon as the Δv allows
 - **4. Meeting a craft in orbit (rendezvous)** — 4.1 How a rendezvous is planned; 4.2 Matching planes; 4.3 Phase angle, waiting, and phasing orbits; 4.4 The intercept: Lambert's problem again; 4.5 When and where to launch; 4.6 Starting from a craft around another body; 4.7 Meeting from an orbit still on its way in; 4.8 Sweeping debris: the cheapest a meeting can be, deorbit and climb back
 - **5. Deploying a satellite constellation** — 5.1 Resonant orbits for satellite constellations; 5.2 Burn times and node values; 5.3 Respacing satellites in one orbit
 - **6. Budgeting a mission** — 6.1 The Δv map and mission budgets; 6.2 Transfer legs: a chosen launch window; 6.3 Deploy steps: a constellation released at a stop; 6.4 Rendezvous legs: meeting a placed craft
@@ -29,6 +29,7 @@ Each section has the formulas, a worked example, the code that implements them a
 - A polar (or any inclined) orbit around another body, set on the way there: §3.9; turning the orbit you're in: §2.10
 - A trip to another planet, and its launch window: §3.2, §3.4
 - Which planet has the next launch window: §3.10
+- Leaving now (not waiting for a window) and getting there fast: how much Δv it takes: §3.11
 - Burns from your orbit to a moon (Mun, Minmus) and into orbit there, or back to the planet: §3.7
 - Burns from where you are to anywhere else (Duna, Mun → Minmus, Mun → Duna), with a choice of windows: §3.8
 - Landing at a crater, flag or waypoint: §2.6, §1.9; flying it from your real orbit: §2.9
@@ -823,7 +824,8 @@ Moon to moon (Mun → Minmus) and planet to planet are hops *across*: §3.8.
 
 - the **cheapest** window;
 - the **fastest** flight among cells costing at most 1.25 × the cheapest;
-- the cheapest flight **leaving at the first chance**. It's left out when the cheapest window is already near (within 5 % of a synodic period).
+- the cheapest flight **leaving at the first chance**. It's left out when the cheapest window is already near (within 5 % of a synodic period);
+- **leave soon, arrive soonest** (§3.11): leaving within two Kerbin days, the soonest arrival for 90 % of the craft's Δv (less the legs before the hop across), or 1.5 × the cheapest leaving soon when the save doesn't know the craft's Δv. It keeps its name whatever else it's best at. When the craft's Δv doesn't stretch to leaving that soon, it's planned at the 1.5 × budget anyway, and the fuel note says how short the craft is.
 
 Each is planned in full. Then each is named for what it's best at, by its planned burns: *cheapest*, *arrives soonest*, *shortest flight* (time in space) or *leaves soonest*. One that's best at nothing is dropped. A trip down to a tilted moon (§3.7) offers its cheapest window and leaving at once in the same way. Each option shows its total split three ways, summed over the trip's legs: **to leave** (each leg's first burn, or its course correction when already on the way), **on the way** (aim and mid-course burns, §3.9) and **to capture** (none where the air brakes). From a round 80 km Kerbin orbit to a 30 km Mun orbit that's 1,114 m/s: **853 to leave + 262 to capture**. The total people quote for "a Mun transfer" (about 860) is only the first part.
 
@@ -936,6 +938,39 @@ Duna's matches the Transfer Planner's best window from UT 0. Once it has gone, t
 
 - Code: `TransferWindows.All`, `TransferWindows.Next`; the pane: `TransferWindowsViewModel`; tested in `TransferWindowsTests`
 - Source: as §3.4 (porkchop plots); the synodic period from §3.2
+
+### 3.11 Leave soon, arrive as soon as the Δv allows
+
+A launch window is the cheapest time to go, but it can be a year off. Leaving *now* (within a day or two) works too, only it costs more: the planets aren't lined up, so the transfer has to cut across. And with Δv to spare, any trip can be faster by flying a hotter orbit than the cheapest one. Both are the same search: over departures in the next few days, which transfer arrives first for a given Δv?
+
+It uses the same Lambert solutions as the porkchop plot (§3.4), on a different grid: departures from the earliest date to the leave-by date (13 steps), flight times from 10 % to 200 % of Hohmann's (§3.2, 240 steps). Each cell's cost is the ejection plus capture Δv from the parking orbits (§3.1).
+
+```
+soonest(B) = the (t_dep, T) with t_dep in [t0, t0 + slack] and Δv_eject + Δv_capture ≤ B   that has the least t_dep + T
+```
+
+The grid gives a first answer. Then, for nine departures around it (four rounds, each four times finer), the shortest flight time within budget is found by stepping down from the last answer until it no longer fits, then bisecting between the two (30 halvings). Near the shortest flight that fits, cost falls as flight time grows, so that edge is clean.
+
+**How much Δv do I need?** The Transfer Planner (Plan) lists the trade: the cheapest transfer leaving soon (the grid's cheapest, narrowed as `TransferPlanner.Plan` does, keeping the departure in the leave-by span), then `soonest(B)` for B = 1.1, 1.25, 1.5, 1.75, 2, 2.5 and 3 × that. A row that gains less than 3 % of the last one's flight time is dropped. Pick a row and it becomes the outbound window, so the mission Δv budget (launch, transfer, landing) shows the whole craft's need. Type the Δv you'll have and the soonest trip it affords is added. In Fly, Go to adds the same search as one more trip option (§3.8).
+
+The Δv is the ideal Oberth burn from a round parking orbit, like every porkchop figure. Aerobraking or flying by needs no capture Δv, but a fast trip arrives fast, so those rows show the arrival speed (v∞): an aerobrake that's fine at 3 km/s may not be at 9.
+
+Worked example — Kerbin (80 km) to a 200 km orbit around Jool, from UT 0, leaving within 2 days (`TransferPlannerTests.Leave_soon_options_trade_dv_for_time_and_leave_in_time`). Jool's best window is about 200 days off (§3.10), so leaving now already costs over twice as much:
+
+| Leaves after | Flight | Leave + capture | Total |
+|---|---|---|---|
+| 12.0 h | 709 d | 8,364 + 3,308 | **11,672 m/s** (cheapest leaving soon) |
+| 7.3 h | 495 d | 8,866 + 3,973 | 12,839 m/s |
+| 1.3 h | 406 d | 9,805 + 4,785 | 14,590 m/s |
+| 2.7 h | 327 d | 11,338 + 6,170 | 17,508 m/s |
+| 0 | 279 d | 12,860 + 7,566 | 20,426 m/s |
+| 0 | 246 d | 14,358 + 8,985 | 23,343 m/s |
+| 0 | 201 d | 17,321 + 11,858 | 29,179 m/s |
+
+Each extra 1,000 m/s buys less time: the capture grows along with the ejection, since arriving faster costs as much as leaving faster. For a satellite to Jool *now* that means 11.7 km/s past low Kerbin orbit the slow way, and about 14.6 km/s to get there in about 400 days. (A probe that aerobrakes or flies by drops the capture column but arrives at Jool much faster.)
+
+- Code: `TransferPlanner.Soonest`, `TransferPlanner.LeaveSoonOptions`; in Fly: `TripPlanner.Windows` (option *Leave soon, arrive soonest*); in Plan: the Transfer Planner's *Leave soon* list (`TransferPlannerViewModel.RecalculateSoon`); tested in `TransferPlannerTests` and `TripPlannerTests.Going_to_another_planet_offers_leaving_soon_within_the_craft_dv`
+- Source: as §3.4 (Lambert's problem; Curtis, *Orbital Mechanics for Engineering Students*, ch. 5 and 8); the soonest arrival for a budget is a constrained search over the same solutions
 
 ## 4. Meeting a craft in orbit (rendezvous)
 

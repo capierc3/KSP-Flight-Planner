@@ -199,6 +199,134 @@ public static class TransferPlanner
         return new TransferPlan(h, window, null);
     }
 
+    /// <summary>
+    /// Leave soon, arrive as soon as the Δv allows: the transfer leaving between the earliest date and
+    /// <paramref name="leaveByUt"/> that arrives first while costing at most <paramref name="maxDv"/> (leaving plus
+    /// capture). Null when no transfer leaving in time fits the budget. See docs/MATH.md §3.11.
+    /// </summary>
+    public static TransferWindow? Soonest(TransferRequest request, double leaveByUt, double maxDv)
+    {
+        Validate(request);
+        var grid = LeaveSoonGrid(request, leaveByUt);
+        var fits = grid.Points.Where(p => p.Cost <= maxDv).ToList();
+        if (fits.Count == 0) return null;
+        var start = fits.MinBy(p => p.Dep + p.Tof);
+
+        // Refine: for departures around the best grid point, bisect for the shortest flight time within budget.
+        var (bestDep, bestTof) = (start.Dep, start.Tof);
+        for (var round = 0; round < 4; round++)
+        {
+            var depStep = grid.DepStep / Math.Pow(4, round);
+            double centre = bestDep;
+            for (var i = -4; i <= 4; i++)
+            {
+                var dep = Math.Clamp(centre + i * depStep / 4, request.EarliestDepartureUt, Math.Max(request.EarliestDepartureUt, leaveByUt));
+                if (ShortestWithin(request, dep, bestTof + bestDep - dep, grid.TofStep, maxDv) is { } tof && dep + tof < bestDep + bestTof - 1e-6)
+                    (bestDep, bestTof) = (dep, tof);
+            }
+        }
+        return Evaluate(request, bestDep, bestTof);
+    }
+
+    /// <summary>
+    /// The trade between flight time and Δv when leaving soon: the cheapest transfer leaving between the earliest date
+    /// and <paramref name="leaveByUt"/>, then faster ones for more Δv (each the soonest arrival for its budget), cheapest
+    /// first. Stops at <paramref name="maxCostRatio"/> times the cheapest. See docs/MATH.md §3.11.
+    /// </summary>
+    public static IReadOnlyList<TransferWindow> LeaveSoonOptions(TransferRequest request, double leaveByUt, double maxCostRatio = 3)
+    {
+        Validate(request);
+        var grid = LeaveSoonGrid(request, leaveByUt);
+        if (grid.Points.Count == 0) return [];
+        var cheapestPoint = grid.Points.MinBy(p => p.Cost);
+
+        // Narrow the cheapest down like Plan does, keeping the departure inside the leave-by span.
+        var (bestDep, bestTof, bestCost) = (cheapestPoint.Dep, cheapestPoint.Tof, cheapestPoint.Cost);
+        double depStep = grid.DepStep, tofStep = grid.TofStep;
+        var leaveBy = Math.Max(request.EarliestDepartureUt, leaveByUt);
+        for (var iteration = 0; iteration < 6; iteration++, depStep /= 3, tofStep /= 3)
+        {
+            double centreDep = bestDep, centreTof = bestTof;
+            for (var i = -3; i <= 3; i++)
+            for (var j = -3; j <= 3; j++)
+            {
+                var dep = Math.Clamp(centreDep + i * depStep / 3, request.EarliestDepartureUt, leaveBy);
+                var tof = Math.Max(60, centreTof + j * tofStep / 3);
+                var cost = Cost(request, StateOf(request.Origin, request.Parent, dep), dep, tof);
+                if (cost < bestCost) (bestCost, bestDep, bestTof) = (cost, dep, tof);
+            }
+        }
+        if (Evaluate(request, bestDep, bestTof) is not { } cheapest) return [];
+
+        var options = new List<TransferWindow> { cheapest };
+        foreach (var ratio in new[] { 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0 }.Where(r => r <= maxCostRatio + 1e-9))
+        {
+            if (Soonest(request, leaveByUt, cheapest.TotalDv * ratio) is not { } w) continue;
+            // Keep only a real gain in time over the last one (at least 3% of its flight).
+            if (w.ArrivalUt < options[^1].ArrivalUt - 0.03 * options[^1].FlightTimeS) options.Add(w);
+        }
+        return options;
+    }
+
+    private sealed record GridPoint(double Dep, double Tof, double Cost);
+
+    private sealed record SoonGrid(List<GridPoint> Points, double DepStep, double TofStep);
+
+    /// <summary>Δv over departures from the earliest date to the leave-by date and flight times from 10% to 200% of Hohmann's.</summary>
+    private static SoonGrid LeaveSoonGrid(TransferRequest request, double leaveByUt)
+    {
+        const int departures = 13, flightTimes = 240;
+        var hohmann = Hohmann(request).TransferTimeS;
+        var depStart = request.EarliestDepartureUt;
+        var span = Math.Max(0, leaveByUt - depStart);
+        double tofMin = hohmann * 0.1, tofMax = hohmann * 2.0;
+        var depCount = span > 0 ? departures : 1;
+        var depStep = span > 0 ? span / (departures - 1) : 0;
+        var tofStep = (tofMax - tofMin) / (flightTimes - 1);
+        var cells = new GridPoint?[depCount * flightTimes];
+        Parallel.For(0, depCount, c =>
+        {
+            var dep = depStart + depStep * c;
+            var origin = StateOf(request.Origin, request.Parent, dep);
+            for (var r = 0; r < flightTimes; r++)
+            {
+                var tof = tofMin + tofStep * r;
+                var cost = Cost(request, origin, dep, tof);
+                if (double.IsFinite(cost)) cells[c * flightTimes + r] = new GridPoint(dep, tof, cost);
+            }
+        });
+        return new SoonGrid(cells.OfType<GridPoint>().ToList(), depStep, tofStep);
+    }
+
+    /// <summary>
+    /// The shortest flight time leaving at <paramref name="dep"/> costing at most <paramref name="maxDv"/>: walks down from
+    /// <paramref name="guessTof"/> (or up, if it doesn't fit) to bracket the edge, then bisects. Null if nothing near fits.
+    /// </summary>
+    private static double? ShortestWithin(TransferRequest request, double dep, double guessTof, double step, double maxDv)
+    {
+        var origin = StateOf(request.Origin, request.Parent, dep);
+        bool Fits(double tof) => tof > 60 && Cost(request, origin, dep, tof) <= maxDv;
+        double fit = guessTof, miss;
+        if (!Fits(fit))
+        {
+            var k = 1;
+            while (k <= 8 && !Fits(guessTof + k * step)) k++;
+            if (k > 8) return null;
+            (miss, fit) = (guessTof + (k - 1) * step, guessTof + k * step);
+        }
+        else
+        {
+            miss = fit - step;
+            while (Fits(miss)) (fit, miss) = (miss, miss - step);
+        }
+        for (var i = 0; i < 30; i++)
+        {
+            var mid = (fit + miss) / 2;
+            if (Fits(mid)) fit = mid; else miss = mid;
+        }
+        return fit;
+    }
+
     /// <summary>Full transfer details for a specific departure time and flight time.</summary>
     public static TransferWindow? Evaluate(TransferRequest request, double departureUt, double flightTimeS)
     {

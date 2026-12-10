@@ -317,4 +317,23 @@ public sealed class TripPlannerTests : IDisposable
         Assert.Contains(polar.Legs[0].Plan.Departure, b => b.Title.EndsWith("inclined 90°"));
         Assert.InRange(polar.DeltaV - flat.DeltaV, -5, 60);
     }
+
+    [Fact]
+    public void Going_to_another_planet_offers_leaving_soon_within_the_craft_dv()
+    {
+        var now = 1_000_000.0;
+        var options = TripPlanner.Options(Body("Kerbin"), Body("Duna"), Circular("Kerbin", 100_000), now + 120, 100_000, _bodies, deltaVLeft: 5000);
+        var soon = Assert.Single(options, o => o.Label.StartsWith(TripPlanner.LeaveSoonLabel));
+        Assert.InRange(soon.DepartureUt, now, now + 120 + TripPlanner.LeaveSoonS + 3600);
+        Assert.True(soon.DeltaV <= 5000 * (1 - TripPlanner.LeaveSoonMargin) + 50, $"{soon.DeltaV:0} m/s");
+        Assert.True(soon.ArrivalUt <= options.Where(o => o.DepartureUt < now + TripPlanner.LeaveSoonS + 3600).Min(o => o.ArrivalUt) + 1);
+    }
+
+    [Fact]
+    public void Leaving_soon_is_offered_even_when_the_craft_is_short()
+    {
+        var now = 1_000_000.0;
+        var options = TripPlanner.Options(Body("Kerbin"), Body("Duna"), Circular("Kerbin", 100_000), now + 120, 100_000, _bodies, deltaVLeft: 900);
+        Assert.Single(options, o => o.Label.StartsWith(TripPlanner.LeaveSoonLabel));
+    }
 }

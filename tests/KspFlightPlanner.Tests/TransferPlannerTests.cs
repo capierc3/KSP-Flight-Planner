@@ -154,4 +154,48 @@ public sealed class TransferPlannerTests : IDisposable
         Assert.Equal("Year 2, Day 1, 0:00:00", cal.FormatDate(426 * 6 * 3600));
         Assert.Equal(235 * 21600 + 3 * 3600, cal.ToUniversalTime(1, 236, 3));
     }
+
+    private TransferRequest KerbinToJool() => new(
+        _stock["Kerbin"], _stock["Jool"], _stock["Kerbol"],
+        ParkingAltitudeM: 80_000, ArrivalAltitudeM: 200_000, EarliestDepartureUt: 0);
+
+    private const double TwoDays = 2 * 6 * 3600;
+
+    [Fact]
+    public void Leave_soon_options_trade_dv_for_time_and_leave_in_time()
+    {
+        var request = KerbinToJool();
+        var options = TransferPlanner.LeaveSoonOptions(request, TwoDays);
+        foreach (var w in options)
+            _output.WriteLine($"leave {w.DepartureUt / 3600:0.0} h · {w.FlightTimeS / 21600:0} d · {w.EjectionDv:0} + {w.CaptureDv:0} = {w.TotalDv:0} m/s");
+
+        Assert.True(options.Count >= 3);
+        Assert.All(options, w => Assert.InRange(w.DepartureUt, 0, TwoDays));
+        for (var i = 1; i < options.Count; i++)
+        {
+            Assert.True(options[i].ArrivalUt < options[i - 1].ArrivalUt);
+            Assert.True(options[i].TotalDv > options[i - 1].TotalDv);
+        }
+        // Leaving now (Jool's window is ~200 days off) costs more than the best window.
+        Assert.True(options[0].TotalDv >= TransferPlanner.Plan(request).BestWindow.TotalDv - 1);
+    }
+
+    [Fact]
+    public void Soonest_stays_within_the_budget_and_beats_the_cheapest_on_time()
+    {
+        var request = KerbinToJool();
+        var cheapest = TransferPlanner.LeaveSoonOptions(request, TwoDays)[0];
+        var budget = cheapest.TotalDv * 1.5;
+        var soonest = TransferPlanner.Soonest(request, TwoDays, budget)!;
+        Assert.True(soonest.TotalDv <= budget + 1);
+        Assert.True(soonest.TotalDv > budget * 0.97, "uses most of the budget");
+        Assert.True(soonest.ArrivalUt < cheapest.ArrivalUt);
+        Assert.InRange(soonest.DepartureUt, 0, TwoDays);
+    }
+
+    [Fact]
+    public void Soonest_is_null_when_the_budget_is_too_small()
+    {
+        Assert.Null(TransferPlanner.Soonest(KerbinToJool(), TwoDays, 500));
+    }
 }
