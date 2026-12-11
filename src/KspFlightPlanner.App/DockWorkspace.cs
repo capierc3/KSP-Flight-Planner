@@ -2,39 +2,45 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using AvalonDock;
+using AvalonDock.Controls;
 using AvalonDock.Layout;
 using AvalonDock.Layout.Serialization;
 
 namespace KspFlightPlanner.App;
 
 /// <summary>
-/// The docking layout for one <see cref="WorkMode"/>: which panes are open, where, and how big. It is saved when the window
-/// closes and restored at the next start; Reset puts back the default arrangement.
+/// The docking layout for one <see cref="Workspace"/>: which panes are open, where (floating windows and their screens
+/// included), and how big. It is saved when the window closes and restored at the next start; Reset puts back the
+/// designed default, and named layouts can be saved and applied (Window › Layouts).
 /// </summary>
 public sealed class DockWorkspace
 {
-    // Bump when the default layout changes enough that old saved layouts should be dropped.
-    private const int LayoutVersion = 5;
+    // Bump when the default layouts change enough that old saved layouts should be dropped.
+    private const int LayoutVersion = 2;
 
     private readonly DockingManager _dock;
-    private readonly WorkMode _mode;
     private readonly MainViewModel _viewModel;
     private readonly string _file;
+    private readonly string _namedFolder;
     private readonly Dictionary<string, FrameworkElement> _views = [];
 
-    public DockWorkspace(DockingManager dock, WorkMode mode, MainViewModel viewModel, string folder)
+    public DockWorkspace(DockingManager dock, Workspace workspace, MainViewModel viewModel, string folder)
     {
         _dock = dock;
-        _mode = mode;
+        Workspace = workspace;
         _viewModel = viewModel;
-        _file = Path.Combine(folder, $"layout-{mode.ToString().ToLowerInvariant()}.v{LayoutVersion}.xml");
+        _file = Path.Combine(folder, $"layout-{workspace.FileName()}.v{LayoutVersion}.xml");
+        _namedFolder = Path.Combine(folder, "layouts", workspace.FileName());
         _dock.ActiveContentChanged += (_, _) => ReportActiveDocument();
     }
+
+    public Workspace Workspace { get; }
 
     /// <summary>The document pane in front changed (its id); tool panes taking focus don't count.</summary>
     public event Action<string>? ActiveDocumentChanged;
 
-    private void ReportActiveDocument()
+    /// <summary>Says which document is in front (on switching to this workspace, its documents are the ones that count).</summary>
+    public void ReportActiveDocument()
     {
         // Focus on a document pane (wherever it's docked) makes it the active one; with nothing focused yet (just loaded),
         // the tab in front in the middle is.
@@ -47,27 +53,8 @@ public sealed class DockWorkspace
     /// <summary>Restores the saved layout, or sets up the default one if there is none (or it can't be read).</summary>
     public void Load()
     {
-        if (File.Exists(_file))
-        {
-            try
-            {
-                var serializer = new XmlLayoutSerializer(_dock);
-                serializer.LayoutSerializationCallback += (_, e) =>
-                {
-                    // Panes that no longer exist (or moved to the other mode) are dropped.
-                    if (Panes.Find(e.Model.ContentId) is { } info && info.Modes.Contains(_mode)) e.Content = View(info);
-                    else e.Cancel = true;
-                };
-                serializer.Deserialize(_file);
-                ReportActiveDocument();
-                return;
-            }
-            catch (Exception)
-            {
-                // A layout from another version or a damaged file: fall back to the default.
-            }
-        }
-        Reset();
+        if (!TryLoad(_file)) Reset();
+        DeleteOldLayouts();
     }
 
     public void Save()
@@ -75,9 +62,6 @@ public sealed class DockWorkspace
         try
         {
             new XmlLayoutSerializer(_dock).Serialize(_file);
-            // Layouts from older versions are never read again.
-            foreach (var old in Directory.EnumerateFiles(Path.GetDirectoryName(_file)!, $"layout-{_mode.ToString().ToLowerInvariant()}.v*.xml"))
-                if (!string.Equals(old, _file, StringComparison.OrdinalIgnoreCase)) File.Delete(old);
         }
         catch (IOException)
         {
@@ -85,27 +69,165 @@ public sealed class DockWorkspace
         }
     }
 
-    /// <summary>The default arrangement: tools on the left, documents in the middle, the rocket on the right.</summary>
+    // Layouts from older versions (and the old Plan / Fly ones) are never read again.
+    private void DeleteOldLayouts()
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(_file)!;
+            var old = Directory.EnumerateFiles(folder, $"layout-{Workspace.FileName()}.v*.xml")
+                .Concat(Directory.EnumerateFiles(folder, "layout-plan.v*.xml"))
+                .Concat(Directory.EnumerateFiles(folder, "layout-fly.v*.xml"));
+            foreach (var file in old)
+                if (!string.Equals(file, _file, StringComparison.OrdinalIgnoreCase)) File.Delete(file);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private bool TryLoad(string file)
+    {
+        if (!File.Exists(file)) return false;
+        var released = ReleaseViews();
+        try
+        {
+            var serializer = new XmlLayoutSerializer(_dock);
+            // Panes that no longer exist are dropped.
+            serializer.LayoutSerializationCallback += (_, e) =>
+            {
+                if (Panes.Find(e.Model.ContentId) is { } info) e.Content = View(info);
+                else e.Cancel = true;
+            };
+            serializer.Deserialize(file);
+            ReportActiveDocument();
+            // Floating windows are placed once they exist; one saved on a screen that isn't there now comes back onto this one.
+            _dock.Dispatcher.BeginInvoke(KeepFloatingWindowsOnScreen, System.Windows.Threading.DispatcherPriority.Loaded);
+            return true;
+        }
+        catch (Exception)
+        {
+            // A layout from another version or a damaged file: the caller falls back to the default, or keeps this one.
+            foreach (var (content, view) in released) content.Content = view;
+            return false;
+        }
+    }
+
+    /// <summary>The names of the layouts saved for this workspace, A–Z.</summary>
+    public IReadOnlyList<string> NamedLayouts() =>
+        Directory.Exists(_namedFolder)
+            ? Directory.EnumerateFiles(_namedFolder, "*.xml").Select(f => Path.GetFileNameWithoutExtension(f)!)
+                .Order(StringComparer.CurrentCultureIgnoreCase).ToList()
+            : [];
+
+    /// <summary>Saves the layout as it is now under <paramref name="name"/> (replacing one of that name).</summary>
+    public void SaveAs(string name)
+    {
+        Directory.CreateDirectory(_namedFolder);
+        new XmlLayoutSerializer(_dock).Serialize(NamedFile(name));
+    }
+
+    /// <summary>Puts a saved layout in place; false if it couldn't be read (the layout stays as it was).</summary>
+    public bool Apply(string name) => TryLoad(NamedFile(name));
+
+    public void Delete(string name)
+    {
+        var file = NamedFile(name);
+        if (File.Exists(file)) File.Delete(file);
+    }
+
+    private string NamedFile(string name) => Path.Combine(_namedFolder, SafeName(name) + ".xml");
+
+    /// <summary>A layout name made safe as a file name.</summary>
+    public static string SafeName(string name)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        return new string(name.Trim().Select(c => bad.Contains(c) ? '_' : c).ToArray());
+    }
+
+    /// <summary>Shows or hides this workspace's floating windows along with it.</summary>
+    public void SetFloatingVisible(bool visible)
+    {
+        foreach (var window in _dock.FloatingWindows)
+        {
+            if (visible && window.Model is ILayoutElement { } model && !HasVisibleContent(model)) continue;
+            window.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
+        }
+    }
+
+    private static bool HasVisibleContent(ILayoutElement model) =>
+        model is ILayoutContainer container && container.Descendents().OfType<LayoutContent>().Any(c => c is not LayoutAnchorable { IsHidden: true });
+
+    // A floating window whose middle isn't on any screen now (saved with a second monitor that's gone) moves onto the
+    // main screen's working area, keeping its size where it fits.
+    private void KeepFloatingWindowsOnScreen()
+    {
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var work = SystemParameters.WorkArea;
+        foreach (var window in _dock.FloatingWindows)
+        {
+            var middle = new Point(window.Left + window.Width / 2, window.Top + window.Height / 2);
+            if (double.IsNaN(middle.X) || screen.Contains(middle)) continue;
+            window.Width = Math.Min(window.Width, work.Width);
+            window.Height = Math.Min(window.Height, work.Height);
+            window.Left = work.Left + (work.Width - window.Width) / 2;
+            window.Top = work.Top + (work.Height - window.Height) / 2;
+        }
+    }
+
+    /// <summary>The designed default arrangement for this workspace.</summary>
     public void Reset()
     {
         var panel = new LayoutPanel { Orientation = Orientation.Horizontal };
         var root = new LayoutRoot { RootPanel = panel }; // replaces the empty document pane a new root starts with
 
-        if (_mode == WorkMode.Plan)
+        ReleaseViews();
+        switch (Workspace)
         {
-            panel.Children.Add(SideColumn(320, [Panes.Mission, Panes.Calculators, Panes.Missions], [Panes.Locations, Panes.Vessels]));
-            panel.Children.Add(Documents(Panes.Legs, Panes.DvMap, Panes.Transfer, Panes.Rendezvous, Panes.Resonant));
-            panel.Children.Add(SideColumn(300, [Panes.Rocket], [Panes.Notes, Panes.Windows]));
-        }
-        else
-        {
-            panel.Children.Add(SideColumn(320, [Panes.Flights], [Panes.Vessels]));
-            panel.Children.Add(Documents(Panes.Flight));
-            panel.Children.Add(SideColumn(340, [Panes.FromHere], [Panes.Windows]));
+            case Workspace.MissionControl:
+                panel.Children.Add(SideColumn(320, [Panes.Vessels, Panes.Locations]));
+                panel.Children.Add(Documents(Panes.Vessel, Panes.Location, Panes.RelayGroups, Panes.Survey, Panes.Science, Panes.FlightReport, Panes.FlightCompare));
+                panel.Children.Add(SideColumn(320, [Panes.FlightLog], [Panes.Windows]));
+                break;
+            case Workspace.Engineering:
+                panel.Children.Add(SideColumn(320, [Panes.Rocket, Panes.Parts]));
+                panel.Children.Add(Documents(Panes.Engineering, Panes.EngineChart, Panes.CommNet, Panes.PowerBudget, Panes.TechTree));
+                panel.Children.Add(SideColumn(320, [Panes.Calculators], [Panes.Part]));
+                break;
+            case Workspace.MissionPlanning:
+                panel.Children.Add(SideColumn(320, [Panes.Mission, Panes.Calculators, Panes.Missions], [Panes.Locations, Panes.Vessels]));
+                panel.Children.Add(Documents(Panes.Legs, Panes.DvMap, Panes.Transfer, Panes.Rendezvous, Panes.Resonant, Panes.Aerobraking));
+                panel.Children.Add(SideColumn(300, [Panes.Rocket], [Panes.Notes, Panes.Windows]));
+                break;
+            default:
+                panel.Children.Add(SideColumn(320, [Panes.Flights], [Panes.Vessels]));
+                panel.Children.Add(Documents(Panes.Flight));
+                panel.Children.Add(SideColumn(340, [Panes.FromHere], [Panes.Windows]));
+                break;
         }
         _dock.Layout = root;
         ReportActiveDocument();
     }
+
+    // The kept views are reused by the next layout: take them out of the current one first, so none is still another
+    // pane's child when the new layout puts it in place.
+    private List<(LayoutContent Content, object View)> ReleaseViews()
+    {
+        var released = new List<(LayoutContent, object)>();
+        if (_dock.Layout is not { } layout) return released;
+        foreach (var content in layout.Descendents().OfType<LayoutContent>().Concat(layout.Hidden).Distinct().ToList())
+        {
+            if (content.Content is not { } view) continue;
+            released.Add((content, view));
+            content.Content = null;
+        }
+        return released;
+    }
+
+    /// <summary>Whether the pane is open in this layout (not closed).</summary>
+    public bool IsOpen(string id) =>
+        _dock.Layout.Descendents().OfType<LayoutContent>().Any(c => c.ContentId == id && c is not LayoutAnchorable { IsHidden: true });
 
     /// <summary>Brings a pane into view, opening it (or reopening a closed/hidden one) if needed.</summary>
     /// <param name="activate">Also move keyboard focus to it; false just makes it the visible tab.</param>
@@ -174,7 +296,8 @@ public sealed class DockWorkspace
     private LayoutAnchorable Anchorable(PaneInfo info) =>
         new() { ContentId = info.Id, Title = info.Title, Content = View(info), CanClose = false, CanHide = true };
 
-    // One view per pane per mode, kept for the life of the window so closing and reopening a pane keeps its scroll position etc.
+    // One view per pane per workspace, kept for the life of the window so closing and reopening a pane keeps its scroll
+    // position etc. A pane open in two workspaces has a view in each, both on the same view model.
     private FrameworkElement View(PaneInfo info)
     {
         if (!_views.TryGetValue(info.Id, out var view)) _views[info.Id] = view = info.Create(_viewModel);

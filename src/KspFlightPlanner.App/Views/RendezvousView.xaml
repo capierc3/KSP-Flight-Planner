@@ -107,9 +107,9 @@
                 <TextBlock DockPanel.Dock="Top" Text="{Binding ErrorText}" Foreground="#EF5350" TextWrapping="Wrap" Margin="0,0,18,8" />
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,18,4">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <RadioButton Content="By feel" IsChecked="{Binding ShowFeel}" GroupName="Mode" Margin="0,0,12,0"
+                        <RadioButton Content="By feel" IsChecked="{Binding ShowFeel}" Margin="0,0,12,0"
                                      ToolTip="What to look for and which way to burn" />
-                        <RadioButton Content="Exact nodes" IsChecked="{Binding ShowExact}" GroupName="Mode"
+                        <RadioButton Content="Exact nodes" IsChecked="{Binding ShowExact}"
                                      ToolTip="Time and prograde / normal / radial values to type into a maneuver node" />
                     </StackPanel>
                     <TextBlock Text="Flight plan" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
@@ -285,9 +285,9 @@
                     <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding PlotLegs}" SelectedItem="{Binding SelectedPlotLeg}" DisplayMemberPath="Title"
                               MinWidth="160" Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <RadioButton Content="Orbits" IsChecked="{Binding ShowDiagram}" GroupName="RightPanel" Margin="0,0,12,0"
+                        <RadioButton Content="Orbits" IsChecked="{Binding ShowDiagram}" Margin="0,0,12,0"
                                      ToolTip="The leg seen from above: orbits, transfer and numbered burns" />
-                        <RadioButton Content="Transfer options" IsChecked="{Binding ShowPorkchop}" GroupName="RightPanel"
+                        <RadioButton Content="Transfer options" IsChecked="{Binding ShowPorkchop}"
                                      ToolTip="Porkchop plot: pick another burn time and flight time" />
                     </StackPanel>
                 </DockPanel>

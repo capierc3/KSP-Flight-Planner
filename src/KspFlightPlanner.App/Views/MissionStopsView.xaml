@@ -31,7 +31,7 @@
                     <Button Content="Reverse" Command="{Binding ReverseStopsCommand}" Style="{StaticResource SmallButton}"
                             ToolTip="Flip the route (e.g. plan the trip home)" />
                     <Button Content="Fly this mission" Command="{Binding FlyMissionCommand}" Style="{StaticResource SmallButton}" Margin="6,0,0,0"
-                            ToolTip="Fly it in Fly mode, stop by stop: each step is planned from your craft's real orbit when it gets there, and the steps after it from where it leaves you" />
+                            ToolTip="Fly it in the Flight workspace, stop by stop: each step is planned from your craft's real orbit when it gets there, and the steps after it from where it leaves you" />
                 </StackPanel>
                 <TextBlock Text="Stops" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
             </DockPanel>
@@ -208,7 +208,7 @@
                                             <TextBlock Text="{Binding LandingText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                             <Button Content="Fly this landing" HorizontalAlignment="Left" Padding="10,1" Margin="0,6,0,0" FontSize="12"
                                                     Command="{Binding DataContext.FlyLandingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
-                                                    ToolTip="Make it a flight in Fly mode: the deorbit, track and braking burns are planned from your lander's real orbit, timed to the body's rotation" />
+                                                    ToolTip="Make it a flight in the Flight workspace: the deorbit, track and braking burns are planned from your lander's real orbit, timed to the body's rotation" />
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>

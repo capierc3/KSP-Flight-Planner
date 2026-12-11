@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using KspFlightPlanner.App.Services;
@@ -13,7 +14,7 @@ namespace KspFlightPlanner.App;
 
 public sealed class MainViewModel : ObservableObject
 {
-    private WorkMode _mode;
+    private Workspace _workspace = Workspace.MissionPlanning;
     private string? _activeCalculator;
     private string? _activeDocument;
 
@@ -31,6 +32,7 @@ public sealed class MainViewModel : ObservableObject
         Flight = flight;
         FromHere = fromHere;
         Events = events;
+        Clock = new MissionClockViewModel(sync, flight);
         events.OpenFlightRequested += _ => RequestPane(Panes.Flight);
 
         WireLegTool(Transfer, Panes.Transfer, h => mission.TransferRequested += h, h => mission.AddTransferRequested += h);
@@ -100,7 +102,7 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Every flight recorded while connected, and the recorder.</summary>
     public required FlightLogViewModel FlightLog { get; init; }
 
-    /// <summary>The Plan document in front (a <see cref="Panes"/> id).</summary>
+    /// <summary>The document in front in the current workspace (a <see cref="Panes"/> id).</summary>
     public string? ActiveDocument
     {
         get => _activeDocument;
@@ -119,32 +121,29 @@ public sealed class MainViewModel : ObservableObject
 
     public PlannerEvents Events { get; }
 
+    /// <summary>Game time, the next event and the vessel being flown, for the strip under the menu.</summary>
+    public MissionClockViewModel Clock { get; }
+
     /// <summary>Makes the view model for a KSP › Bake Surface Data window.</summary>
     public Func<SurfaceBakeViewModel>? NewSurfaceBake { get; init; }
 
-    /// <summary>Planning or flying; each has its own window layout.</summary>
-    public WorkMode Mode
+    /// <summary>The workspace on screen; each has its own window layout.</summary>
+    public Workspace Workspace
     {
-        get => _mode;
+        get => _workspace;
         set
         {
-            if (!SetProperty(ref _mode, value)) return;
-            OnPropertyChanged(nameof(IsPlanning));
-            OnPropertyChanged(nameof(IsFlying));
+            if (!SetProperty(ref _workspace, value)) return;
+            foreach (var name in new[] { nameof(IsMissionControl), nameof(IsEngineering), nameof(IsMissionPlanning), nameof(IsFlight) })
+                OnPropertyChanged(name);
         }
     }
 
-    public bool IsPlanning
-    {
-        get => Mode == WorkMode.Plan;
-        set { if (value) Mode = WorkMode.Plan; }
-    }
-
-    public bool IsFlying
-    {
-        get => Mode == WorkMode.Fly;
-        set { if (value) Mode = WorkMode.Fly; }
-    }
+    // For the workspace buttons (two-way) and the Window menu ticks.
+    public bool IsMissionControl { get => Workspace == Workspace.MissionControl; set { if (value) Workspace = Workspace.MissionControl; } }
+    public bool IsEngineering { get => Workspace == Workspace.Engineering; set { if (value) Workspace = Workspace.Engineering; } }
+    public bool IsMissionPlanning { get => Workspace == Workspace.MissionPlanning; set { if (value) Workspace = Workspace.MissionPlanning; } }
+    public bool IsFlight { get => Workspace == Workspace.Flight; set { if (value) Workspace = Workspace.Flight; } }
 
     /// <summary>
     /// The calculator whose inputs the Calculators pane shows (a <see cref="Panes"/> id): the last calculator document to take
@@ -184,7 +183,7 @@ public sealed class MainViewModel : ObservableObject
         RequestPane(Panes.Calculators);
     }
 
-    /// <summary>A Plan document took focus (or is in front after loading the layout).</summary>
+    /// <summary>A document took focus (or is in front after loading the layout or switching workspace).</summary>
     public void DocumentFocused(string id)
     {
         ActiveDocument = id;
@@ -197,7 +196,7 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>A screen asked for a pane to be brought into view (the window switches mode if it has to).</summary>
+    /// <summary>A screen asked for a pane to be brought into view (the window switches workspace if it has to).</summary>
     /// <remarks>The second argument: also move keyboard focus to it (false just brings it into view).</remarks>
     public event Action<string, bool>? PaneRequested;
 
@@ -220,17 +219,21 @@ public static class MainCommands
     /// <summary>Bring a pane into view; the parameter is its id from <see cref="Panes"/>.</summary>
     public static readonly RoutedUICommand ShowPane = new("Show Pane", nameof(ShowPane), typeof(MainCommands));
 
-    /// <summary>Switch to Plan or Fly; the parameter is the <see cref="WorkMode"/> name.</summary>
-    public static readonly RoutedUICommand SetMode = new("Set Mode", nameof(SetMode), typeof(MainCommands));
-    public static readonly RoutedUICommand ResetLayout = new("Reset Window Layout", nameof(ResetLayout), typeof(MainCommands));
+    /// <summary>Open a pane in the workspace on screen, whatever its home (the Window menu); the parameter is its id.</summary>
+    public static readonly RoutedUICommand ShowPaneHere = new("Show Pane Here", nameof(ShowPaneHere), typeof(MainCommands));
+
+    /// <summary>Switch workspace; the parameter is the <see cref="Workspace"/> name.</summary>
+    public static readonly RoutedUICommand SetWorkspace = new("Set Workspace", nameof(SetWorkspace), typeof(MainCommands));
+    public static readonly RoutedUICommand ResetLayout = new("Reset This Workspace", nameof(ResetLayout), typeof(MainCommands));
+    public static readonly RoutedUICommand SaveLayoutAs = new("Save Layout As…", nameof(SaveLayoutAs), typeof(MainCommands));
     public static readonly RoutedUICommand About = new("About", nameof(About), typeof(MainCommands));
 }
 
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
-    private readonly DockWorkspace _plan;
-    private readonly DockWorkspace _fly;
+    private readonly Dictionary<Workspace, DockWorkspace> _workspaces = [];
+    private readonly string _workspaceFile;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -238,14 +241,22 @@ public partial class MainWindow : Window
         DataContext = _viewModel = viewModel;
 
         var folder = Path.GetDirectoryName(PlannerDatabase.DefaultPath())!;
-        _plan = new DockWorkspace(PlanDock, WorkMode.Plan, viewModel, folder);
-        _plan.ActiveDocumentChanged += viewModel.DocumentFocused;
-        _fly = new DockWorkspace(FlyDock, WorkMode.Fly, viewModel, folder);
+        _workspaceFile = Path.Combine(folder, "workspace.txt");
+        viewModel.Workspace = LastWorkspace();
+        foreach (var (workspace, dock) in Docks())
+        {
+            var space = new DockWorkspace(dock, workspace, viewModel, folder);
+            // Only the workspace on screen says which document is in front (the Rocket pane and Calculators follow it).
+            space.ActiveDocumentChanged += id => { if (_viewModel.Workspace == workspace) _viewModel.DocumentFocused(id); };
+            _workspaces[workspace] = space;
+        }
         ApplyDockTheme();
-        _plan.Load();
-        _fly.Load();
+        foreach (var space in _workspaces.Values) space.Load();
+        BuildPaneMenus();
+        Loaded += (_, _) => WorkspaceChanged();
 
         viewModel.PaneRequested += (id, activate) => ShowPane(id, activate);
+        viewModel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Workspace)) WorkspaceChanged(); };
         SystemEvents.UserPreferenceChanged += UserPreferenceChanged;
         viewModel.Mission.AskToSave = message => MessageBox.Show(this, message, "KSP Flight Planner",
             MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
@@ -267,8 +278,9 @@ public partial class MainWindow : Window
                 e.Cancel = true;
                 return;
             }
-            _plan.Save();
-            _fly.Save();
+            foreach (var space in _workspaces.Values) space.Save();
+            try { File.WriteAllText(_workspaceFile, _viewModel.Workspace.ToString()); }
+            catch (IOException) { }
         };
         Closed += (_, _) =>
         {
@@ -279,20 +291,154 @@ public partial class MainWindow : Window
         };
     }
 
-    private DockWorkspace Current => _viewModel.Mode == WorkMode.Fly ? _fly : _plan;
+    private IEnumerable<(Workspace, AvalonDock.DockingManager)> Docks() =>
+    [
+        (Workspace.MissionControl, ControlDock),
+        (Workspace.Engineering, EngineeringDock),
+        (Workspace.MissionPlanning, PlanningDock),
+        (Workspace.Flight, FlightDock),
+    ];
 
-    /// <summary>Shows a pane, switching to Plan or Fly first if it only lives in the other mode.</summary>
-    private void ShowPane(string id, bool activate = true)
+    private DockWorkspace Current => _workspaces[_viewModel.Workspace];
+
+    // The app opens in the workspace it was closed in.
+    private Workspace LastWorkspace()
+    {
+        try
+        {
+            if (File.Exists(_workspaceFile) && Enum.TryParse<Workspace>(File.ReadAllText(_workspaceFile).Trim(), out var last)) return last;
+        }
+        catch (IOException) { }
+        return Workspace.MissionPlanning;
+    }
+
+    // Each workspace's floating windows show only with it; its front document becomes the one that counts.
+    private void WorkspaceChanged()
+    {
+        foreach (var space in _workspaces.Values) space.SetFloatingVisible(space.Workspace == _viewModel.Workspace);
+        Current.ReportActiveDocument();
+    }
+
+    /// <summary>
+    /// Shows a pane where you are when it's open here, used everywhere (<see cref="PaneInfo.Shared"/>) or at home here;
+    /// otherwise switches to its home workspace first. <paramref name="here"/> always opens it in this workspace.
+    /// </summary>
+    private void ShowPane(string id, bool activate = true, bool here = false)
     {
         if (Panes.Find(id) is not { } info) return;
-        if (!info.Modes.Contains(_viewModel.Mode)) _viewModel.Mode = info.Modes[0];
+        if (!here && !info.Shared && info.Home != _viewModel.Workspace && !Current.IsOpen(id)) _viewModel.Workspace = info.Home;
         Current.Show(id, activate);
+    }
+
+    // Window menu: one submenu of panes per workspace (listed under their home), opened in the workspace on screen.
+    private void BuildPaneMenus()
+    {
+        var at = WindowMenu.Items.IndexOf(PaneMenusStart) + 1;
+        foreach (var workspace in Workspaces.All)
+        {
+            var sub = new MenuItem { Header = workspace.Title() + " panes" };
+            foreach (var pane in Panes.All.Where(p => p.Home == workspace).OrderBy(p => p.IsDocument).ThenBy(p => p.Title, StringComparer.CurrentCulture))
+            {
+                sub.Items.Add(new MenuItem
+                {
+                    Header = pane.Title.Replace("_", "__"),
+                    Command = MainCommands.ShowPaneHere,
+                    CommandParameter = pane.Id,
+                    ToolTip = pane.Hint,
+                });
+            }
+            WindowMenu.Items.Insert(at++, sub);
+        }
+    }
+
+    // Window › Layouts: the saved layouts of the workspace on screen, to apply or delete.
+    private void LayoutsMenu_SubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource != LayoutsMenu) return;
+        while (LayoutsMenu.Items.Count > 2) LayoutsMenu.Items.RemoveAt(2); // keeps "Save layout as…" and its separator
+        var names = Current.NamedLayouts();
+        if (names.Count == 0)
+        {
+            LayoutsMenu.Items.Add(new MenuItem { Header = $"No saved layouts for {_viewModel.Workspace.Title()}", IsEnabled = false });
+            return;
+        }
+        foreach (var name in names)
+        {
+            var item = new MenuItem { Header = name.Replace("_", "__"), ToolTip = $"Put the panes of {_viewModel.Workspace.Title()} as they were saved" };
+            item.Click += (_, _) =>
+            {
+                if (!Current.Apply(name))
+                    MessageBox.Show(this, $"The layout \"{name}\" couldn't be read.", "KSP Flight Planner", MessageBoxButton.OK, MessageBoxImage.Warning);
+            };
+            LayoutsMenu.Items.Add(item);
+        }
+        LayoutsMenu.Items.Add(new Separator());
+        var delete = new MenuItem { Header = "_Delete" };
+        foreach (var name in names)
+        {
+            var item = new MenuItem { Header = name.Replace("_", "__") };
+            item.Click += (_, _) =>
+            {
+                if (MessageBox.Show(this, $"Delete the saved layout \"{name}\"?", "KSP Flight Planner", MessageBoxButton.YesNo, MessageBoxImage.Question) ==
+                    MessageBoxResult.Yes) Current.Delete(name);
+            };
+            delete.Items.Add(item);
+        }
+        LayoutsMenu.Items.Add(delete);
+    }
+
+    private void SaveLayoutAs_Executed(object sender, ExecutedRoutedEventArgs e)
+    {
+        var name = AskLayoutName();
+        if (string.IsNullOrWhiteSpace(name) || DockWorkspace.SafeName(name).Length == 0) return;
+        if (Current.NamedLayouts().Contains(DockWorkspace.SafeName(name), StringComparer.OrdinalIgnoreCase) &&
+            MessageBox.Show(this, $"Replace the saved layout \"{name}\"?", "KSP Flight Planner", MessageBoxButton.YesNo, MessageBoxImage.Question) !=
+            MessageBoxResult.Yes) return;
+        try
+        {
+            Current.SaveAs(name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, $"The layout couldn't be saved: {ex.Message}", "KSP Flight Planner", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // A small name prompt (WPF has none of its own).
+    private string? AskLayoutName()
+    {
+        var box = new TextBox { MinWidth = 280, Margin = new Thickness(0, 6, 0, 12) };
+        var ok = new Button { Content = "Save", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } };
+        var panel = new StackPanel
+        {
+            Margin = new Thickness(16),
+            Children =
+            {
+                new TextBlock { Text = $"Name for this {_viewModel.Workspace.Title()} layout (floating windows and their screens are kept):", TextWrapping = TextWrapping.Wrap, MaxWidth = 320 },
+                box,
+                buttons,
+            },
+        };
+        var dialog = new Window
+        {
+            Title = "Save layout as",
+            Content = panel,
+            Owner = this,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false,
+        };
+        ok.Click += (_, _) => dialog.DialogResult = true;
+        dialog.Loaded += (_, _) => box.Focus();
+        return dialog.ShowDialog() == true ? box.Text.Trim() : null;
     }
 
     private void ApplyDockTheme()
     {
-        DockTheme.Apply(PlanDock);
-        DockTheme.Apply(FlyDock);
+        foreach (var (_, dock) in Docks()) DockTheme.Apply(dock);
     }
 
     // Windows switched light/dark or the accent colour: Fluent follows by itself, the docking frame needs recolouring.
@@ -407,9 +553,14 @@ public partial class MainWindow : Window
             ShowPane(id, activate: e.OriginalSource is not (Views.LocationListView or Views.VesselListView or Views.FlightListView or Views.PartListView));
     }
 
-    private void SetMode_Executed(object sender, ExecutedRoutedEventArgs e)
+    private void ShowPaneHere_Executed(object sender, ExecutedRoutedEventArgs e)
     {
-        if (Enum.TryParse<WorkMode>(e.Parameter?.ToString(), out var mode)) _viewModel.Mode = mode;
+        if (e.Parameter is string id) ShowPane(id, here: true);
+    }
+
+    private void SetWorkspace_Executed(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (Enum.TryParse<Workspace>(e.Parameter?.ToString(), out var workspace)) _viewModel.Workspace = workspace;
     }
 
     private void ResetLayout_Executed(object sender, ExecutedRoutedEventArgs e) => Current.Reset();

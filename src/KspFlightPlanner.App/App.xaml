@@ -9,6 +9,8 @@
             <ResourceDictionary.MergedDictionaries>
                 <!-- Windows 11 Fluent styling; follows the system light/dark setting. -->
                 <ResourceDictionary Source="pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.xaml" />
+                <!-- The app's own shared styles: pane headers, label/value rows, monospace numbers, status marks, grids, buttons. -->
+                <ResourceDictionary Source="Themes/Workbench.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Denser, more technical sizing than Fluent's defaults (14 px text, 32 px controls). -->
@@ -49,55 +51,6 @@
                 </Setter>
             </Style>
 
-            <!-- Text uses the theme's primary / secondary colours (not opacity), so it stays readable in light and dark. -->
-            <Style x:Key="SectionHeader" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="14" />
-                <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Setter Property="Margin" Value="0,20,0,8" />
-            </Style>
-            <Style x:Key="Label" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Margin" Value="0,6,12,3" />
-            </Style>
-            <Style x:Key="Value" TargetType="TextBlock">
-                <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="HorizontalAlignment" Value="Right" />
-                <Setter Property="Margin" Value="0,4,0,4" />
-            </Style>
-            <Style x:Key="Note" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-                <Setter Property="FontSize" Value="12" />
-                <Setter Property="TextWrapping" Value="Wrap" />
-            </Style>
-
-            <!-- Label/value pairs; values are selectable so they can be copied. -->
-            <DataTemplate x:Key="FactRow" DataType="{x:Type vm:Fact}">
-                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,5">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="FactLabel" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding Label}" Style="{StaticResource Label}" Margin="0,0,16,0" />
-                        <TextBox Grid.Column="1" Text="{Binding Value, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
-                                 FontFamily="Cascadia Mono, Consolas" FontSize="12"
-                                 Padding="0" MinHeight="0" TextWrapping="Wrap" VerticalAlignment="Center" />
-                    </Grid>
-                </Border>
-            </DataTemplate>
-
-            <!-- A bordered area that groups one part of a screen (tree, detail, inputs…). -->
-            <Style x:Key="Panel" TargetType="Border">
-                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="4" />
-                <Setter Property="Padding" Value="14,10" />
-            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

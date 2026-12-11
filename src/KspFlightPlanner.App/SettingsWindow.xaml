@@ -124,7 +124,7 @@
 
                 <CheckBox Content="Record a flight log while flying" IsChecked="{Binding RecordFlights}" Margin="0,16,0,0" />
                 <TextBlock Style="{StaticResource Note}" Margin="28,4,0,0"
-                           Text="While connected, every flight is recorded from launch to landing: altitude, speed, staging and the Δv it used. See View › Flying › Flight log. Nothing is recorded while the planner is closed or disconnected, and little during time warp." />
+                           Text="While connected, every flight is recorded from launch to landing: altitude, speed, staging and the Δv it used. See Window › Mission Control panes › Flight log. Nothing is recorded while the planner is closed or disconnected, and little during time warp." />
             </StackPanel>
           </Grid>
         </ScrollViewer>

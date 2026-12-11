@@ -11,11 +11,31 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
-        <!-- Plan / Fly switch: two toggle buttons side by side -->
-        <Style x:Key="ModeButton" TargetType="RadioButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
-            <Setter Property="Padding" Value="14,2,14,3" />
-            <Setter Property="MinWidth" Value="64" />
-            <Setter Property="GroupName" Value="Mode" />
+        <!-- Workspace switch: four square toggle buttons side by side, the open one underlined in the accent colour -->
+        <Style x:Key="WorkspaceButton" TargetType="RadioButton">
+            <Setter Property="GroupName" Value="Workspace" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2" Padding="12,3,12,3">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#14808080" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#22808080" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.AccentColorBrushKey}}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
@@ -28,14 +48,18 @@
         <CommandBinding Command="{x:Static app:MainCommands.BakeSurface}" Executed="BakeSurface_Executed" />
         <CommandBinding Command="{x:Static app:MainCommands.Settings}" Executed="Settings_Executed" />
         <CommandBinding Command="{x:Static app:MainCommands.ShowPane}" Executed="ShowPane_Executed" />
-        <CommandBinding Command="{x:Static app:MainCommands.SetMode}" Executed="SetMode_Executed" />
+        <CommandBinding Command="{x:Static app:MainCommands.ShowPaneHere}" Executed="ShowPaneHere_Executed" />
+        <CommandBinding Command="{x:Static app:MainCommands.SetWorkspace}" Executed="SetWorkspace_Executed" />
         <CommandBinding Command="{x:Static app:MainCommands.ResetLayout}" Executed="ResetLayout_Executed" />
+        <CommandBinding Command="{x:Static app:MainCommands.SaveLayoutAs}" Executed="SaveLayoutAs_Executed" />
         <CommandBinding Command="{x:Static app:MainCommands.About}" Executed="About_Executed" />
         <CommandBinding Command="{x:Static ApplicationCommands.Close}" Executed="Exit_Executed" />
     </Window.CommandBindings>
     <Window.InputBindings>
-        <KeyBinding Key="D1" Modifiers="Control" Command="{x:Static app:MainCommands.SetMode}" CommandParameter="Plan" />
-        <KeyBinding Key="D2" Modifiers="Control" Command="{x:Static app:MainCommands.SetMode}" CommandParameter="Fly" />
+        <KeyBinding Key="D1" Modifiers="Control" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="MissionControl" />
+        <KeyBinding Key="D2" Modifiers="Control" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="Engineering" />
+        <KeyBinding Key="D3" Modifiers="Control" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="MissionPlanning" />
+        <KeyBinding Key="D4" Modifiers="Control" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="Flight" />
         <KeyBinding Key="F1" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Guide}" />
         <KeyBinding Key="N" Modifiers="Control" Command="{Binding Mission.NewMissionCommand}" />
         <KeyBinding Key="O" Modifiers="Control" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Missions}" />
@@ -45,15 +69,19 @@
 
     <DockPanel>
         <DockPanel DockPanel.Dock="Top">
-            <!-- Plan / Fly: each mode keeps its own arrangement of panes -->
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,4,12,4" VerticalAlignment="Center">
-                <RadioButton Content="Plan" Style="{StaticResource ModeButton}" IsChecked="{Binding IsPlanning}"
-                             ToolTip="Plan missions (Ctrl+1)" />
-                <RadioButton Content="Fly" Style="{StaticResource ModeButton}" IsChecked="{Binding IsFlying}" Margin="4,0,0,0"
-                             ToolTip="Fly a plan against the live game (Ctrl+2)" />
+            <!-- The four workspaces: each keeps its own arrangement of panes -->
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,2,8,2" VerticalAlignment="Center">
+                <RadioButton Content="Mission Control" Style="{StaticResource WorkspaceButton}" IsChecked="{Binding IsMissionControl}"
+                             ToolTip="The fleet, places, the flight log and the agency's standing work (Ctrl+1)" />
+                <RadioButton Content="Engineering" Style="{StaticResource WorkspaceButton}" IsChecked="{Binding IsEngineering}"
+                             ToolTip="Designs taken apart: stages, engines, comms, power, parts and tech (Ctrl+2)" />
+                <RadioButton Content="Mission Planning" Style="{StaticResource WorkspaceButton}" IsChecked="{Binding IsMissionPlanning}"
+                             ToolTip="Missions and their leg planners (Ctrl+3)" />
+                <RadioButton Content="Flight" Style="{StaticResource WorkspaceButton}" IsChecked="{Binding IsFlight}"
+                             ToolTip="Fly a plan against the live game (Ctrl+4)" />
             </StackPanel>
 
-            <!-- File: missions and the planner's own settings. View: mode and panes. Tools: the planners.
+            <!-- File: missions and the planner's own settings. Window: workspaces, panes and layouts.
                  KSP: everything that reads from or talks to the game. -->
             <Menu Padding="4,2">
                 <MenuItem Header="_File">
@@ -71,62 +99,25 @@
                     <Separator />
                     <MenuItem Header="E_xit" Command="{x:Static ApplicationCommands.Close}" InputGestureText="Alt+F4" />
                 </MenuItem>
-                <MenuItem Header="_View">
-                    <MenuItem Header="_Plan" Command="{x:Static app:MainCommands.SetMode}" CommandParameter="Plan" InputGestureText="Ctrl+1"
-                              IsChecked="{Binding IsPlanning, Mode=OneWay}" />
-                    <MenuItem Header="_Fly" Command="{x:Static app:MainCommands.SetMode}" CommandParameter="Fly" InputGestureText="Ctrl+2"
-                              IsChecked="{Binding IsFlying, Mode=OneWay}" />
+                <!-- The pane submenus (one per workspace) are added in code after PaneMenusStart, from Panes.All. -->
+                <MenuItem x:Name="WindowMenu" Header="_Window">
+                    <MenuItem Header="_Mission Control" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="MissionControl"
+                              InputGestureText="Ctrl+1" IsChecked="{Binding IsMissionControl, Mode=OneWay}" />
+                    <MenuItem Header="_Engineering" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="Engineering"
+                              InputGestureText="Ctrl+2" IsChecked="{Binding IsEngineering, Mode=OneWay}" />
+                    <MenuItem Header="Mission _Planning" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="MissionPlanning"
+                              InputGestureText="Ctrl+3" IsChecked="{Binding IsMissionPlanning, Mode=OneWay}" />
+                    <MenuItem Header="_Flight" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="Flight"
+                              InputGestureText="Ctrl+4" IsChecked="{Binding IsFlight, Mode=OneWay}" />
+                    <Separator x:Name="PaneMenusStart" />
                     <Separator />
-                    <MenuItem Header="_Mission">
-                        <MenuItem Header="_Mission" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Mission}" />
-                        <MenuItem Header="_Legs &amp; phases" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Legs}" />
-                        <MenuItem Header="_Δv map" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.DvMap}" />
-                        <MenuItem Header="_Saved missions" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Missions}" />
-                        <MenuItem Header="_Notes" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Notes}" />
+                    <MenuItem x:Name="LayoutsMenu" Header="_Layouts" SubmenuOpened="LayoutsMenu_SubmenuOpened">
+                        <MenuItem Header="_Save Layout As…" Command="{x:Static app:MainCommands.SaveLayoutAs}"
+                                  ToolTip="Keep this workspace's panes as they are now, floating windows and their screens included" />
+                        <Separator />
                     </MenuItem>
-                    <MenuItem Header="C_raft">
-                        <MenuItem Header="_Rocket" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Rocket}" />
-                        <MenuItem Header="_Parts" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Parts}" />
-                        <MenuItem Header="Part _details" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Part}" />
-                    </MenuItem>
-                    <MenuItem Header="Pl_aces">
-                        <MenuItem Header="_Locations" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Locations}" />
-                        <MenuItem Header="_Vessels" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Vessels}" />
-                    </MenuItem>
-                    <MenuItem Header="Fl_ying">
-                        <MenuItem Header="_Flights" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Flights}" />
-                        <MenuItem Header="F_light" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Flight}" />
-                        <MenuItem Header="From _here" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.FromHere}" />
-                        <MenuItem Header="Flight _log" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.FlightLog}" ToolTip="Every flight recorded while connected" />
-                        <MenuItem Header="Flight _report" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.FlightReport}" ToolTip="The flight picked in the Flight log" />
-                        <MenuItem Header="_Compare flights" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.FlightCompare}" ToolTip="One rocket's flights side by side" />
-                    </MenuItem>
-                    <MenuItem Header="_Calculators" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Calculators}" ToolTip="Inputs for the tool you looked at last" />
-                    <Separator />
-                    <MenuItem Header="Reset Window _Layout" Command="{x:Static app:MainCommands.ResetLayout}"
-                              ToolTip="Put the panes of the current mode back where they started" />
-                </MenuItem>
-                <MenuItem Header="_Tools">
-                    <MenuItem Header="_Transfer Planner" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Transfer}" />
-                    <MenuItem Header="Transfer _windows" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Windows}"
-                              ToolTip="The next launch window to each planet, soonest first" />
-                    <MenuItem Header="_Rendezvous" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Rendezvous}" />
-                    <MenuItem Header="Res_onant Orbits" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Resonant}" />
-                    <MenuItem Header="_Aerobraking" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Aerobraking}"
-                              ToolTip="What each pass through a planet's air does to your orbit" />
-                    <Separator />
-                    <MenuItem Header="_Engineering" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Engineering}" ToolTip="A saved design taken apart" />
-                    <MenuItem Header="Engine c_hart" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.EngineChart}" />
-                    <MenuItem Header="Comm_Net planner" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.CommNet}" />
-                    <MenuItem Header="Power _budget" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.PowerBudget}" />
-                    <Separator />
-                    <MenuItem Header="_Ore survey" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Survey}"
-                              ToolTip="A station's engineer maps the ore of the body it orbits" />
-                    <MenuItem Header="_Science" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Science}"
-                              ToolTip="Where each experiment still pays: science left per biome and situation" />
-                    <MenuItem Header="Re_lay groups" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.RelayGroups}"
-                              ToolTip="Relays round a body that should share one orbit, evenly spaced: how far each is off, and its fuel" />
-                    <MenuItem Header="Te_ch tree" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.TechTree}" />
+                    <MenuItem Header="_Reset This Workspace" Command="{x:Static app:MainCommands.ResetLayout}"
+                              ToolTip="Put the panes of the workspace on screen back where they started" />
                 </MenuItem>
                 <MenuItem Header="_KSP">
                     <MenuItem Header="{Binding Link.MenuText}" Command="{x:Static app:MainCommands.ConnectKsp}"
@@ -147,6 +138,22 @@
                 </MenuItem>
             </Menu>
         </DockPanel>
+
+        <!-- Mission clock: game time, the next event and the vessel being flown -->
+        <Border DockPanel.Dock="Top" BorderThickness="0,1,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                Background="{DynamicResource LayerFillColorDefaultBrush}" Padding="10,2" DataContext="{Binding Clock}">
+            <StackPanel Orientation="Horizontal" TextElement.FontFamily="{StaticResource MonoFont}" TextElement.FontSize="12">
+                <TextBlock Text="{Binding TimeText}" ToolTip="Game time (live from KSP, or as the save was written)" />
+                <TextBlock Text="{Binding TimeSource}" Margin="6,0,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="│" Margin="12,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="NEXT " Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="{Binding NextEventText}" ToolTip="The open flight's next burn, or the next node on the craft" />
+                <TextBlock Text="{Binding CountdownText}" Margin="8,0,0,0" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock Text="│" Margin="12,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="ACTIVE " Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="{Binding ActiveVesselText}" ToolTip="The vessel KSP is flying" />
+            </StackPanel>
+        </Border>
 
         <!-- KSP save link: what was read, when, and whether it's being watched. -->
         <StatusBar DockPanel.Dock="Bottom" Padding="8,0">
@@ -169,7 +176,7 @@
             <StatusBarItem HorizontalAlignment="Right">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock FontSize="12" Margin="0,0,16,0" Visibility="{Binding Sync.HasNewVessels, Converter={StaticResource BoolToVisibility}}">
-                        <Hyperlink Command="{x:Static app:MainCommands.ImportVessels}" ToolTip="File › Import Vessels from Save…">
+                        <Hyperlink Command="{x:Static app:MainCommands.ImportVessels}" ToolTip="KSP › Import Vessels from Save…">
                             <Run Text="{Binding Sync.NewVesselsText, Mode=OneWay}" /><Run Text=" to import" />
                         </Hyperlink>
                     </TextBlock>
@@ -198,10 +205,12 @@
             </StatusBarItem>
         </StatusBar>
 
-        <!-- One docking area per mode; panes can be dragged between the sides, split, tabbed together or floated. -->
+        <!-- One docking area per workspace; panes can be dragged between the sides, split, tabbed together or floated. -->
         <Grid>
-            <ad:DockingManager x:Name="PlanDock" Visibility="{Binding IsPlanning, Converter={StaticResource BoolToVisibility}}" />
-            <ad:DockingManager x:Name="FlyDock" Visibility="{Binding IsFlying, Converter={StaticResource BoolToVisibility}}" />
+            <ad:DockingManager x:Name="ControlDock" Visibility="{Binding IsMissionControl, Converter={StaticResource BoolToVisibility}}" />
+            <ad:DockingManager x:Name="EngineeringDock" Visibility="{Binding IsEngineering, Converter={StaticResource BoolToVisibility}}" />
+            <ad:DockingManager x:Name="PlanningDock" Visibility="{Binding IsMissionPlanning, Converter={StaticResource BoolToVisibility}}" />
+            <ad:DockingManager x:Name="FlightDock" Visibility="{Binding IsFlight, Converter={StaticResource BoolToVisibility}}" />
         </Grid>
     </DockPanel>
 </Window>

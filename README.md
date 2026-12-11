@@ -2,11 +2,15 @@
 
 Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
 
-- **Window** — laid out like an IDE: tool panes at the sides (Mission, Calculators, Saved missions, Locations, Vessels, Rocket, Flights), documents in
-  the middle (Legs & phases, Δv map, Transfer Planner, Rendezvous, …). Drag any pane to another side, split a side top
-  and bottom, tab panes together, pin them to the edge or float them; *View* reopens anything closed. Two modes, switched
-  top right or with Ctrl+1 / Ctrl+2: **Plan** and **Fly**, each with its own arrangement, saved when the app closes
-  (*View › Reset Window Layout* puts the current mode back to the default). Docking by
+- **Window** — laid out like an IDE: tool panes at the sides, documents in the middle. Four workspaces, switched top
+  right or with Ctrl+1…4: **Mission Control** (vessels, locations, flight log, relay groups, ore survey, science),
+  **Engineering** (rocket, parts, engineering, engine chart, CommNet, power, tech tree), **Mission Planning** (the
+  mission, its legs and the leg planners) and **Flight** (flights, the flight, From here). Each keeps its own
+  arrangement, saved when the app closes. Drag any pane to another side, split, tab panes together, pin them to the
+  edge or float them onto another monitor; *Window* opens any pane in the workspace you're in, *Window › Layouts*
+  saves named layouts (floating windows and their screens included), and *Window › Reset This Workspace* puts the
+  default back. A strip under the menu shows the game time, the next burn with a T-minus countdown and the vessel
+  being flown. Docking by
   [AvalonDock](https://github.com/Dirkster99/AvalonDock).
 
 - **Saved missions** — the mission is the document the app works on: name it at the top of the Mission pane and
@@ -80,7 +84,7 @@ Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
     tab and linked custom locations follow the game between saves; vessels launched since the last save show up too
   - the Rendezvous pane can start from **the craft you're flying** and add **the craft you've targeted**
   - the Transfer Planner's **Today** button sets the earliest departure to the game's date
-- **Ore survey** — *Tools › Ore survey*: a station with an engineer aboard maps the ore of the body it orbits, a 5° strip
+- **Ore survey** — *Mission Control › Ore survey*: a station with an engineer aboard maps the ore of the body it orbits, a 5° strip
   either side of its ground track each pass, and files reports at the game time it flew over each biome: rough words
   (survey scanner), then the narrow-band's ≈ % estimate, then true values and the best spots once you've analysed the
   biome on the ground. The spots show in *Land at a spot*. It needs the planner's own kRPC add-on for the game's ore map:
@@ -89,8 +93,8 @@ Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
   CKAN); ModuleManager adds Traffic Controller's right-click settings to docking ports and command parts. The same
   build installs all the in-game add-ons together: Surveys, Traffic Controller, Refueler and Kerbin Resources (crew records and flight log) (docs/TRAFFIC-CONTROLLER.md, docs/KERBIN-RESOURCES.md). Rules: docs/SURVEY.md;
   maths: docs/SURVEY.md ("How the numbers are worked out").
-- **Fly mode** — the flying side. *Fly this plan* in the Rendezvous pane (or *Fly this deployment* on Resonant
-  Orbits) switches to Fly and opens the plan in the Flight document: its burns with live countdowns, whether each is on the craft yet, **Send to KSP** (one
+- **Flight** — the flying side. *Fly this plan* in the Rendezvous pane (or *Fly this deployment* on Resonant
+  Orbits) switches to Flight and opens the plan in the Flight document: its burns with live countdowns, whether each is on the craft yet, **Send to KSP** (one
   burn, the next, or all), and how far the craft has drifted from the plan, with **Re-plan from here** to fly the
   rest from its real orbit. Resonant deployments time the carrier's burn and each satellite's circularize burn from
   the carrier's real orbit, climbing (or dropping) to the deployment altitude first if the orbit doesn't reach it;

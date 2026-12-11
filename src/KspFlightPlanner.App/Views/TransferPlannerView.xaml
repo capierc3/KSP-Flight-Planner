@@ -85,8 +85,8 @@
                             <DockPanel Margin="0,0,0,8">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
                                             Visibility="{Binding PlanReturn, Converter={StaticResource BoolToVisibility}}">
-                                    <RadioButton Content="Outbound" IsChecked="{Binding ShowOutboundPlot}" GroupName="CardLeg" MinWidth="0" Margin="0,0,8,0" />
-                                    <RadioButton Content="Return" IsChecked="{Binding ShowReturnPlot}" GroupName="CardLeg" MinWidth="0" />
+                                    <RadioButton Content="Outbound" IsChecked="{Binding ShowOutboundPlot}" MinWidth="0" Margin="0,0,8,0" />
+                                    <RadioButton Content="Return" IsChecked="{Binding ShowReturnPlot}" MinWidth="0" />
                                 </StackPanel>
                                 <TextBlock Text="{Binding ShownLeg.Title, TargetNullValue='—'}" FontWeight="SemiBold" FontSize="14"
                                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -242,8 +242,8 @@
                 <DockPanel Grid.ColumnSpan="2">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
                                 Visibility="{Binding PlanReturn, Converter={StaticResource BoolToVisibility}}">
-                        <RadioButton Content="Outbound" IsChecked="{Binding ShowOutboundPlot}" GroupName="Leg" Margin="0,0,12,0" />
-                        <RadioButton Content="Return" IsChecked="{Binding ShowReturnPlot}" GroupName="Leg" />
+                        <RadioButton Content="Outbound" IsChecked="{Binding ShowOutboundPlot}" Margin="0,0,12,0" />
+                        <RadioButton Content="Return" IsChecked="{Binding ShowReturnPlot}" />
                     </StackPanel>
                     <TextBlock Text="{Binding PlotTitle}" Style="{StaticResource SectionHeader}" Margin="0,0,16,2" TextTrimming="CharacterEllipsis" />
                 </DockPanel>

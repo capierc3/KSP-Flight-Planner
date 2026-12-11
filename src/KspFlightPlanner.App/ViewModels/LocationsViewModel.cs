@@ -368,7 +368,7 @@ public sealed class BodyDetailViewModel
                 .Select(m => new Fact(m.Name, $"{Units.LatLon(m.LatitudeDeg, m.LongitudeDeg)} · {m.Kind}" + (m.Note is { } n ? $" · {n}" : "")))
                 .ToList()));
         else if (body.Landmarks.Count > 0)
-            groups.Add(new FactGroup("Landmarks", [new("None found yet", "Landmarks show once a narrow-band survey has covered them (Tools › Ore survey)")]));
+            groups.Add(new FactGroup("Landmarks", [new("None found yet", "Landmarks show once a narrow-band survey has covered them (Mission Control › Ore survey)")]));
 
         // Sampled from the player's game (KSP › Bake Surface Data)
         groups.Add(new FactGroup("From your game (surface bake)", bake is null

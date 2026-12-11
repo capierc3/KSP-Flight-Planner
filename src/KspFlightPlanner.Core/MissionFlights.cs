@@ -555,7 +555,7 @@ public static class MissionFlights
         }
         return none with
         {
-            Note = $"No landing spot on this stop: land by hand, or pick a spot for it in Plan mode to have the burns planned.",
+            Note = $"No landing spot on this stop: land by hand, or pick a spot for it in Mission Planning to have the burns planned.",
         };
     }
 

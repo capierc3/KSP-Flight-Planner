@@ -207,7 +207,7 @@ public sealed class FlightViewModel : ObservableObject
     public bool HasNoSelection => _selected is null;
 
     public string NoSelectionText => Flights.Count == 0
-        ? "No flights yet. To fly a whole mission, pick a saved one in the Flights pane (or click Fly this mission in Plan mode). For a quick burn or a trip from where you are, use the From here pane (Land at a spot lands). Or plan on the Rendezvous, Resonant Orbits or Transfer Planner tool, then click Fly this plan (or window), or Fly this landing on a mission's landing spot."
+        ? "No flights yet. To fly a whole mission, pick a saved one in the Flights pane (or click Fly this mission in Mission Planning). For a quick burn or a trip from where you are, use the From here pane (Land at a spot lands). Or plan on the Rendezvous, Resonant Orbits or Transfer Planner tool, then click Fly this plan (or window), or Fly this landing on a mission's landing spot."
         : "Pick a flight in the Flights pane to see its burns and send them to KSP.";
 
     // ---------------- The game ----------------

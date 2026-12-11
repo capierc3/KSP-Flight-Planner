@@ -1,7 +1,6 @@
 # UI overhaul: four workspaces, programs and multi-ship missions
 
-Status: **planned, not started** (written 2026-12-11). Work starts after the current `debris-sweep` work is tested
-and merged to `develop`.
+Status: **phase 1 built** on branch `ui-workspaces` (0.3.8), waiting for an in-game test. Plan written 2026-12-11.
 
 Mockups (private design canvas): https://claude.ai/artifact/6n8STMg4hFSxPz5kovKREZ — Mission Control, Mission
 Planning (program + multi-ship mission), Flight (one mission, several vessels), Engineering, Layouts, and
@@ -95,6 +94,23 @@ features work as they do now.
 
 Done when: all four workspaces open with their default layouts, every pane can be reached from the Window
 menu, a two-monitor layout saves and reloads, and nothing that worked before is lost.
+
+As built (2026-12-11):
+- Panes that worked in both Plan and Fly are marked *shared* (`PaneInfo.Shared`): asked for from anywhere, they open
+  where you are. Others switch to their home workspace unless they're already open in this one. The Window menu
+  always opens a pane in the workspace on screen. Calculators is shared too, because the Engineering documents
+  still keep their inputs there until phase 3.
+- The workspace on screen when the app closes is the one it opens in (`workspace.txt`). Named layouts are per
+  workspace, in `layouts/{workspace}/{name}.xml`. A floating window shows and hides with its workspace. One saved on a
+  screen that isn't there any more is moved onto the main screen when the layout loads.
+- The clock strip shows game time, the open flight's next burn (or the next node on the craft) and the active vessel.
+  The **number of operations running** waits for phase 5: the add-on only reports its trips as free text today, so
+  a structured "operations" call comes with the Operations grid.
+- Shared styles are in `Themes/Workbench.xaml` (the old Label / Value / Note / FactRow / Panel styles moved there;
+  Panel now has square corners).
+- A pane can now be open in two workspaces at once (two views on one view model). Radio buttons bound to
+  view-model flags no longer carry a `GroupName`, because WPF shares a group name across the whole window and the two
+  copies fought each other (a stack overflow in the Power budget inputs). Don't add `GroupName` to bound radio buttons.
 
 ### Phase 2: mission data (programs, vessels, done marks)
 

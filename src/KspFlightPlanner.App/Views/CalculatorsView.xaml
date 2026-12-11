@@ -143,14 +143,14 @@
 
                 <TextBlock Text="Start from" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,0,0,4" />
                 <StackPanel IsEnabled="{Binding IsRouteEditable}">
-                <RadioButton Content="Where the mission is" IsChecked="{Binding PickMission}" GroupName="Start"
+                <RadioButton Content="Where the mission is" IsChecked="{Binding PickMission}"
                              Visibility="{Binding HasMission, Converter={StaticResource BoolToVisibility}}"
                              ToolTip="Start where the mission is (its last stop), so the plan can be added to the mission" />
                 <TextBlock Text="{Binding MissionStartText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="28,0,0,4"
                            Visibility="{Binding PickMission, Converter={StaticResource BoolToVisibility}}" />
-                <RadioButton Content="Launch from the ground" IsChecked="{Binding PickLaunch}" GroupName="Start" Margin="0,2,0,0"
+                <RadioButton Content="Launch from the ground" IsChecked="{Binding PickLaunch}" Margin="0,2,0,0"
                              ToolTip="Lift off from the KSC, or from a landed craft, flag or waypoint on any body (a lander on the Mun meeting Mun Station)" />
-                <RadioButton Content="A craft already in orbit" IsChecked="{Binding PickCraft}" GroupName="Start" Margin="0,2,0,0" />
+                <RadioButton Content="A craft already in orbit" IsChecked="{Binding PickCraft}" Margin="0,2,0,0" />
                 </StackPanel>
 
                 <!-- Live game: what's being flown and targeted in KSP. -->
@@ -486,11 +486,11 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="70" />
                     </Grid.ColumnDefinitions>
-                    <RadioButton Content="In orbit at (km)" IsChecked="{Binding InOrbit}" GroupName="PowerWhere" VerticalAlignment="Center" />
+                    <RadioButton Content="In orbit at (km)" IsChecked="{Binding InOrbit}" VerticalAlignment="Center" />
                     <TextBox Grid.Column="2" Text="{Binding AltitudeText, UpdateSourceTrigger=PropertyChanged, Delay=300}" IsEnabled="{Binding InOrbit}"
                              AutomationProperties.Name="Orbit altitude" />
                 </Grid>
-                <RadioButton Content="On the surface" IsChecked="{Binding OnSurface}" GroupName="PowerWhere" Margin="0,4,0,0" />
+                <RadioButton Content="On the surface" IsChecked="{Binding OnSurface}" Margin="0,4,0,0" />
 
                 <TextBlock Text="Switched on" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,14,0,3" />
                 <ItemsControl ItemsSource="{Binding Loads}">

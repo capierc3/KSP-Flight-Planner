@@ -3,21 +3,47 @@ using KspFlightPlanner.App.Views;
 
 namespace KspFlightPlanner.App;
 
-/// <summary>What the window is set up for: planning a mission, or flying one against the live game.</summary>
-public enum WorkMode { Plan, Fly }
+/// <summary>
+/// The four jobs the window is set up for, each with its own arrangement of panes: overseeing the agency, taking craft
+/// apart, planning missions, and flying them.
+/// </summary>
+public enum Workspace { MissionControl, Engineering, MissionPlanning, Flight }
+
+public static class Workspaces
+{
+    /// <summary>In the order of the buttons and Ctrl+1…4.</summary>
+    public static readonly IReadOnlyList<Workspace> All = [Workspace.MissionControl, Workspace.Engineering, Workspace.MissionPlanning, Workspace.Flight];
+
+    public static string Title(this Workspace workspace) => workspace switch
+    {
+        Workspace.MissionControl => "Mission Control",
+        Workspace.Engineering => "Engineering",
+        Workspace.MissionPlanning => "Mission Planning",
+        _ => "Flight",
+    };
+
+    /// <summary>Lower-case name used in file names (layout-missionplanning.v2.xml).</summary>
+    public static string FileName(this Workspace workspace) => workspace.ToString().ToLowerInvariant();
+}
 
 /// <summary>
-/// One dockable piece of the main window. Any pane can be docked anywhere; <paramref name="IsDocument"/> panes start as
-/// tabs in the middle (Legs &amp; phases, Transfer Planner…), the rest at the side (Mission, Calculators, Rocket…).
-/// <paramref name="Modes"/> lists the modes it appears in; the first is its home.
+/// One dockable piece of the main window. Any pane can be docked anywhere, in any workspace; <paramref name="IsDocument"/>
+/// panes start as tabs in the middle (Legs &amp; phases, Transfer Planner…), the rest at the side (Mission, Rocket…).
+/// <paramref name="Home"/> is the workspace it's listed under in the Window menu and opens in when another screen asks for it.
 /// </summary>
-public sealed record PaneInfo(string Id, string Title, bool IsDocument, WorkMode[] Modes, Func<MainViewModel, FrameworkElement> Create)
+public sealed record PaneInfo(string Id, string Title, bool IsDocument, Workspace Home, Func<MainViewModel, FrameworkElement> Create)
 {
     /// <summary>Tool panes open on this side when they aren't in the layout yet.</summary>
     public bool OpensOnRight { get; init; }
 
     /// <summary>A pane to open as a tab next to, when it's in the layout (otherwise <see cref="OpensOnRight"/> decides).</summary>
     public string? OpensBeside { get; init; }
+
+    /// <summary>Used in every workspace: asked for from anywhere, it opens where you are instead of switching to its home.</summary>
+    public bool Shared { get; init; }
+
+    /// <summary>Tooltip in the Window menu.</summary>
+    public string? Hint { get; init; }
 }
 
 /// <summary>Every pane the window can show. The ids are stored in the saved window layouts, so don't rename them.</summary>
@@ -60,46 +86,63 @@ public static class Panes
     public const string Science = "science";
     public const string RelayGroups = "relaygroups";
 
-    private static readonly WorkMode[] Plan = [WorkMode.Plan];
-    private static readonly WorkMode[] Fly = [WorkMode.Fly];
-    private static readonly WorkMode[] Both = [WorkMode.Plan, WorkMode.Fly];
+    private const Workspace Control = Workspace.MissionControl;
+    private const Workspace Build = Workspace.Engineering;
+    private const Workspace Plan = Workspace.MissionPlanning;
+    private const Workspace Fly = Workspace.Flight;
 
     public static readonly IReadOnlyList<PaneInfo> All =
     [
+        // Mission Control: the fleet, places, the flight record and the agency's standing work.
+        new(Vessels, "Vessels", false, Control, vm => new VesselListView { DataContext = vm.Vessels }) { Shared = true },
+        new(Locations, "Locations", false, Control, vm => new LocationListView { DataContext = vm.Locations }) { Shared = true },
+        new(FlightLog, "Flight log", false, Control, vm => new FlightLogListView { DataContext = vm.FlightLog })
+            { Shared = true, OpensOnRight = true, Hint = "Every flight recorded while connected" },
+        new(Vessel, "Vessel", true, Control, vm => new VesselsView { DataContext = vm.Vessels }) { Shared = true },
+        new(Location, "Location", true, Control, vm => new LocationsView { DataContext = vm.Locations }) { Shared = true },
+        new(FlightReport, "Flight report", true, Control, vm => new FlightReportView { DataContext = vm.FlightLog.Report })
+            { Shared = true, Hint = "The flight picked in the Flight log" },
+        new(FlightCompare, "Compare flights", true, Control, vm => new FlightCompareView { DataContext = vm.FlightLog.Compare })
+            { Shared = true, Hint = "One rocket's flights side by side" },
+        new(RelayGroups, "Relay groups", true, Control, vm => new RelayGroupsView { DataContext = vm.RelayGroups })
+            { Shared = true, Hint = "Relays round a body that should share one orbit, evenly spaced: how far each is off, and its fuel" },
+        new(Survey, "Ore survey", true, Control, vm => new SurveyView { DataContext = vm.Survey })
+            { Shared = true, Hint = "A station's engineer maps the ore of the body it orbits" },
+        new(Science, "Science", true, Control, vm => new ScienceView { DataContext = vm.Science })
+            { Shared = true, Hint = "Where each experiment still pays: science left per biome and situation" },
+
+        // Engineering: designs and parts.
+        new(Rocket, "Rocket", false, Build, vm => new RocketPaneView { DataContext = vm }) { OpensOnRight = true },
+        new(Parts, "Parts", false, Build, vm => new PartListView { DataContext = vm.Parts }) { OpensOnRight = true, OpensBeside = Rocket },
+        new(Part, "Part", false, Build, vm => new PartDetailView { DataContext = vm.Parts.Detail }) { OpensOnRight = true, OpensBeside = Notes },
+        new(Engineering, "Engineering", true, Build, vm => new EngineeringView { DataContext = vm.Engineering }) { Hint = "A saved design taken apart" },
+        new(EngineChart, "Engine chart", true, Build, vm => new EngineChartView { DataContext = vm.EngineChart }),
+        new(CommNet, "CommNet", true, Build, vm => new CommNetView { DataContext = vm.CommNet }),
+        new(PowerBudget, "Power budget", true, Build, vm => new PowerBudgetView { DataContext = vm.PowerBudget }),
+        new(TechTree, "Tech tree", true, Build, vm => new TechTreeView { DataContext = vm.TechTree }),
+
+        // Mission Planning: the mission and its leg planners.
         new(Mission, "Mission", false, Plan, vm => new MissionStopsView { DataContext = vm.Mission }),
         new(Missions, "Saved missions", false, Plan, vm => new MissionListView { DataContext = vm.Mission }),
-        new(Calculators, "Calculators", false, Plan, vm => new CalculatorsView { DataContext = vm }),
+        // The engineering documents keep their inputs here too (until phase 3), so it opens wherever it's asked for.
+        new(Calculators, "Calculators", false, Plan, vm => new CalculatorsView { DataContext = vm })
+            { Shared = true, Hint = "Inputs for the tool you looked at last" },
         new(Notes, "Notes", false, Plan, vm => new MissionNotesView { DataContext = vm.Mission }) { OpensOnRight = true },
-        new(Locations, "Locations", false, Both, vm => new LocationListView { DataContext = vm.Locations }),
-        new(Vessels, "Vessels", false, Both, vm => new VesselListView { DataContext = vm.Vessels }),
-        new(Rocket, "Rocket", false, Plan, vm => new RocketPaneView { DataContext = vm }) { OpensOnRight = true },
-        new(Parts, "Parts", false, Plan, vm => new PartListView { DataContext = vm.Parts }) { OpensOnRight = true, OpensBeside = Rocket },
-        new(Part, "Part", false, Plan, vm => new PartDetailView { DataContext = vm.Parts.Detail }) { OpensOnRight = true, OpensBeside = Notes },
-        new(Flights, "Flights", false, Fly, vm => new FlightListView { DataContext = vm.Flight }),
-        new(FromHere, "From here", false, Fly, vm => new FromHereView { DataContext = vm.FromHere }) { OpensOnRight = true },
-        new(Windows, "Transfer windows", false, Both, vm => new TransferWindowsView { DataContext = vm.Windows }) { OpensOnRight = true },
-        new(FlightLog, "Flight log", false, [WorkMode.Fly, WorkMode.Plan], vm => new FlightLogListView { DataContext = vm.FlightLog }),
-
+        new(Windows, "Transfer windows", false, Plan, vm => new TransferWindowsView { DataContext = vm.Windows })
+            { Shared = true, OpensOnRight = true, Hint = "The next launch window to each planet, soonest first" },
         new(Legs, "Legs & phases", true, Plan, vm => new MissionLegsView { DataContext = vm.Mission }),
         new(DvMap, "Δv map", true, Plan, vm => new DvMapView { DataContext = vm.Mission }),
-        new(Location, "Location", true, Both, vm => new LocationsView { DataContext = vm.Locations }),
-        new(Vessel, "Vessel", true, Both, vm => new VesselsView { DataContext = vm.Vessels }),
         new(Transfer, "Transfer Planner", true, Plan, vm => new TransferPlannerView { DataContext = vm.Transfer }),
         new(Rendezvous, "Rendezvous", true, Plan, vm => new RendezvousView { DataContext = vm.Rendezvous }),
         new(Resonant, "Resonant Orbits", true, Plan, vm => new ResonantOrbitView { DataContext = vm.Resonant }),
-        new(TechTree, "Tech tree", true, Plan, vm => new TechTreeView { DataContext = vm.TechTree }),
-        new(Engineering, "Engineering", true, Plan, vm => new EngineeringView { DataContext = vm.Engineering }),
-        new(EngineChart, "Engine chart", true, Plan, vm => new EngineChartView { DataContext = vm.EngineChart }),
-        new(CommNet, "CommNet", true, Plan, vm => new CommNetView { DataContext = vm.CommNet }),
-        new(PowerBudget, "Power budget", true, Plan, vm => new PowerBudgetView { DataContext = vm.PowerBudget }),
-        new(Aerobraking, "Aerobraking", true, Plan, vm => new AerobrakingView { DataContext = vm.Aerobraking }),
+        new(Aerobraking, "Aerobraking", true, Plan, vm => new AerobrakingView { DataContext = vm.Aerobraking })
+            { Hint = "What each pass through a planet's air does to your orbit" },
+        new(Guide, "Math Guide", true, Plan, _ => new GuideView()) { Shared = true },
+
+        // Flight: flying a plan against the live game.
+        new(Flights, "Flights", false, Fly, vm => new FlightListView { DataContext = vm.Flight }),
+        new(FromHere, "From here", false, Fly, vm => new FromHereView { DataContext = vm.FromHere }) { OpensOnRight = true },
         new(Flight, "Flight", true, Fly, vm => new FlightView { DataContext = vm.Flight }),
-        new(FlightReport, "Flight report", true, [WorkMode.Fly, WorkMode.Plan], vm => new FlightReportView { DataContext = vm.FlightLog.Report }),
-        new(FlightCompare, "Compare flights", true, [WorkMode.Plan, WorkMode.Fly], vm => new FlightCompareView { DataContext = vm.FlightLog.Compare }),
-        new(Survey, "Ore survey", true, Both, vm => new SurveyView { DataContext = vm.Survey }),
-        new(Science, "Science", true, Both, vm => new ScienceView { DataContext = vm.Science }),
-        new(RelayGroups, "Relay groups", true, Both, vm => new RelayGroupsView { DataContext = vm.RelayGroups }),
-        new(Guide, "Math Guide", true, Both, _ => new GuideView()),
     ];
 
     public static PaneInfo? Find(string id) => All.FirstOrDefault(p => p.Id == id);
