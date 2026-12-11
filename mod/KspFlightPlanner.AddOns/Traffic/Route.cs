@@ -45,9 +45,10 @@ namespace KspFlightPlanner.Traffic
     /// Waiting = met the target with no free port: parked 3 km behind it on its orbit till one frees up (PortBooking);
     /// InOrbit = a trip to an orbit (no target craft) has made its last burn: done, like Docked;
     /// Held = still docked at its station, waiting for a free Traffic Controller there to clear it to leave (no craft of its
-    /// own yet: VesselId 0, FromId the station). It undocks by itself once one is free (TrafficScenario.WatchHeld).
+    /// own yet: VesselId 0, FromId the station). It undocks by itself once one is free (TrafficScenario.WatchHeld);
+    /// Swept = a debris sweep is done: the debris deorbited and let go, the craft climbed back (docs/DEBRIS-SWEEP.md).
     /// </summary>
-    internal enum RouteState { Flying, Arrived, Docked, Stopped, OffCourse, Approaching, Waiting, InOrbit, Held }
+    internal enum RouteState { Flying, Arrived, Docked, Stopped, OffCourse, Approaching, Waiting, InOrbit, Held, Swept }
 
     /// <summary>
     /// A ship flying a planned trip without anyone at the controls: at each burn's time its orbit is changed as that burn
@@ -72,6 +73,34 @@ namespace KspFlightPlanner.Traffic
 
         /// <summary>The trip ends in an orbit (no meeting, no port, no docking).</summary>
         public bool EndsInOrbit => GoalBody.Length > 0;
+
+        /// <summary>
+        /// A debris sweep (docs/DEBRIS-SWEEP.md): the target is debris, met without a port. At the meeting the craft grabs it with
+        /// its klaw, takes its fuel, drops its periapsis to <see cref="SweepDeorbitPeM"/> (with the debris's own engine when it
+        /// can), lets go and climbs back to <see cref="SweepClimbPeM"/>. On rails all at once (<see cref="SweepFlyer.OnRails"/>),
+        /// near the player flown for real (PhysicsFlyer, "Sweeping").
+        /// </summary>
+        public bool Sweep;
+        public double SweepDeorbitPeM, SweepClimbPeM;
+
+        /// <summary>
+        /// The relay spacing job this trip belongs to (docs/RELAY-KEEPING.md), "" for any other trip. A spacing trip may burn on
+        /// RCS when the relay has no engine fuel for a burn (<see cref="Ships.SpacingEngine"/>).
+        /// </summary>
+        public string SpacingJob = "";
+
+        /// <summary>How far the physics flyer has got with the sweep (<see cref="SweepFlyer.Stage"/>), kept so a new pilot picks it up.</summary>
+        public int SweepStage;
+
+        /// <summary>The klaw part, and the debris part it grabs (part persistent ids; 0 = not picked yet).</summary>
+        public uint SweepKlawPartId, SweepDebrisPartId;
+
+        /// <summary>The craft's own parts when the sweep started (part persistent ids), to tell them from the debris's once they're joined. Not saved.</summary>
+        internal HashSet<uint> SweepOwnParts;
+
+        /// <summary>Swept: the debris let go (vessel persistent id; 0 once it's gone), and its periapsis time, after which it's removed if KSP hasn't.</summary>
+        public uint SweptDebrisId;
+        public double SweptDebrisPeUt;
 
         /// <summary>The planned orbit as a KSP orbit (null when it isn't an orbit trip, or the body isn't in this game).</summary>
         public Orbit GoalOrbit()
@@ -229,8 +258,8 @@ namespace KspFlightPlanner.Traffic
             }
         }
 
-        /// <summary>Finished: docked at its target, or in its orbit.</summary>
-        public bool Finished => State == RouteState.Docked || State == RouteState.InOrbit;
+        /// <summary>Finished: docked at its target, in its orbit, or done sweeping.</summary>
+        public bool Finished => State == RouteState.Docked || State == RouteState.InOrbit || State == RouteState.Swept;
 
         public string Summary()
         {
@@ -238,6 +267,9 @@ namespace KspFlightPlanner.Traffic
             var head = VesselName + " → " + TargetName + ": ";
             switch (State)
             {
+                case RouteState.Arrived when Sweep:
+                    return head + (SweepStage > 0 ? "sweeping it (" + SweepFlyer.StageText(SweepStage) + ")" : "parked beside it: sweeps it on rails once you're away, or with the klaw near you");
+                case RouteState.Swept: return head + "swept: deorbited and let go";
                 case RouteState.Arrived:
                     // Loaded, it's docking now; else it docks on its own once someone's there (nothing for the player to do).
                     return head + (Ships.Find(VesselId) is { loaded: true } ? "docking" : "parked beside it; docks on rails while you're away from both");
@@ -265,6 +297,7 @@ namespace KspFlightPlanner.Traffic
             node.AddValue("targetId", TargetId);
             node.AddValue("targetName", TargetName);
             node.AddValue("meetUt", MeetUt.ToString("R", CultureInfo.InvariantCulture));
+            if (SpacingJob.Length > 0) node.AddValue("spacingJob", SpacingJob);
             if (EndsInOrbit)
             {
                 var goal = node.AddNode("GOAL");
@@ -276,6 +309,17 @@ namespace KspFlightPlanner.Traffic
                 goal.AddValue("argPe", GoalArgPe.ToString("R", CultureInfo.InvariantCulture));
                 goal.AddValue("mEp", GoalMeanAnomaly.ToString("R", CultureInfo.InvariantCulture));
                 goal.AddValue("epoch", GoalEpoch.ToString("R", CultureInfo.InvariantCulture));
+            }
+            if (Sweep)
+            {
+                var sweep = node.AddNode("SWEEP");
+                sweep.AddValue("deorbitPe", SweepDeorbitPeM.ToString("R", CultureInfo.InvariantCulture));
+                sweep.AddValue("climbPe", SweepClimbPeM.ToString("R", CultureInfo.InvariantCulture));
+                sweep.AddValue("stage", SweepStage);
+                sweep.AddValue("klaw", SweepKlawPartId);
+                sweep.AddValue("debrisPart", SweepDebrisPartId);
+                sweep.AddValue("sweptDebris", SweptDebrisId);
+                sweep.AddValue("sweptPeUt", SweptDebrisPeUt.ToString("R", CultureInfo.InvariantCulture));
             }
             node.AddValue("fromId", FromId);
             node.AddValue("fromName", FromName);
@@ -356,6 +400,7 @@ namespace KspFlightPlanner.Traffic
             route.Crew.AddRange(node.GetValues("crew"));
             route.Crew.AddRange(node.GetValues("pilot")); // saves from before Kerbin Resources kept pilots only
             route.StartedUt = double.TryParse(node.GetValue("startedUt"), NumberStyles.Float, CultureInfo.InvariantCulture, out var started) ? started : 0;
+            route.SpacingJob = node.GetValue("spacingJob") ?? "";
             var goal = node.GetNode("GOAL");
             if (goal != null)
             {
@@ -367,6 +412,19 @@ namespace KspFlightPlanner.Traffic
                 route.GoalArgPe = D(goal, "argPe");
                 route.GoalMeanAnomaly = D(goal, "mEp");
                 route.GoalEpoch = D(goal, "epoch");
+            }
+            var sw = node.GetNode("SWEEP");
+            if (sw != null)
+            {
+                uint U(string key) => uint.TryParse(sw.GetValue(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out var u) ? u : 0;
+                route.Sweep = true;
+                route.SweepDeorbitPeM = D(sw, "deorbitPe");
+                route.SweepClimbPeM = D(sw, "climbPe");
+                route.SweepStage = int.TryParse(sw.GetValue("stage"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var stage) ? stage : 0;
+                route.SweepKlawPartId = U("klaw");
+                route.SweepDebrisPartId = U("debrisPart");
+                route.SweptDebrisId = U("sweptDebris");
+                route.SweptDebrisPeUt = double.TryParse(sw.GetValue("sweptPeUt"), NumberStyles.Float, CultureInfo.InvariantCulture, out var peUt) ? peUt : 0;
             }
             foreach (var n in node.GetNodes("BURN"))
                 route.Burns.Add(new RouteBurn
@@ -390,6 +448,9 @@ namespace KspFlightPlanner.Traffic
                 });
             // Saved mid-approach: meet again on load (it parks, or lines up again if the player is there).
             if (route.State == RouteState.Approaching) route.State = RouteState.Flying;
+            // Saved mid-way through a sweep flown for real: the joined craft (or the craft beside it) is swept again from the start
+            // of whatever is left; with the klaw already on, the pilot finds it so and carries on (SweepFlyer.Resume).
+            if (route.Sweep && route.State == RouteState.Arrived && route.SweepStage > 0) route.SweepStage = SweepFlyer.Resume(route.SweepStage);
             var log = node.GetNode("LOG");
             if (log != null) route.Log.AddRange(log.GetValues("line"));
             return route;

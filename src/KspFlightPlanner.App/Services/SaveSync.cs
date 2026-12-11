@@ -72,6 +72,9 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
 
     public AppSettings Settings => _settings;
 
+    /// <summary>Where preferences outside <see cref="Settings"/> are kept (the Flight pane's re-plan limits).</summary>
+    public SettingsRepository SettingsRepository => _settingsRepository;
+
     /// <summary>Part data from the same KSP install; read again when the install or its mods change.</summary>
     public PartData Parts => _parts;
 
@@ -162,6 +165,32 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
     }
 
     private string? _flyAsId;
+
+    /// <summary>
+    /// The save vessel is still in the game, as far as can be told: false only when the live game (in flight) lists its
+    /// vessels and this one isn't among them, as debris that came down or was swept since KSP last wrote the save.
+    /// </summary>
+    public bool InGame(string saveId) => Live?.InGame(saveId) ?? true;
+
+    /// <summary>
+    /// Makes a save vessel KSP's target, found through the live match by save id (not by name, which debris share), so the
+    /// craft you're meeting is the one marked in the game. Returns its name when it's KSP's target now, or null when it
+    /// couldn't be set: not in the live game, the craft being flown, or the game said no.
+    /// </summary>
+    public async Task<string?> SetTargetAsync(string saveId)
+    {
+        if (Live?.SaveIds.FirstOrDefault(p => p.Value == saveId).Key is not { } vessel || vessel.IsActive) return null;
+        if (vessel.IsTarget) return vessel.Name;
+        try
+        {
+            await _link.SetTargetVesselAsync(vessel.KrpcId);
+            return vessel.Name;
+        }
+        catch (Exception ex) when (ex is KRPC.Client.RPCException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The vessel targeted in KSP, or null.</summary>
     public FlightCraft? TargetCraft =>

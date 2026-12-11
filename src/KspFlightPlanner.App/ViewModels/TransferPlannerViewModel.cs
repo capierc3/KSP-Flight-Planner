@@ -24,7 +24,13 @@ public sealed record LegSummary(
     string EjectionDv,
     string CaptureLabel,
     string CaptureDv,
-    string TransferDv);
+    string TransferDv,
+    string DepartureDay = "",
+    string ArrivalDay = "")
+{
+    /// <summary>"Wait from earliest: 23d 4h 59m", under the departure day on the answer card.</summary>
+    public string WaitLine => $"{WaitLabel}: {Wait}";
+}
 
 /// <summary>
 /// A mission leg the Transfer Planner is choosing the window for: the bodies and orbits come from the leg, and every
@@ -37,6 +43,9 @@ public sealed record TransferLegLink(object Owner, string Title, TransferSpan Sp
     /// <summary>When the mission reaches the start of the leg, if known: a new window is searched from then.</summary>
     public double? EarliestUt { get; init; }
 }
+
+/// <summary>A way to leave soon on the Leave soon list: how long it takes and the Δv it needs.</summary>
+public sealed record SoonTripRow(string Title, string Detail, TransferWindow Window, bool Fits = true);
 
 public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
 {
@@ -78,6 +87,11 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
 
     private TransferLeg? _pendingChoice;
 
+    private string _leaveWithinDaysText = "2";
+    private string _haveDvText = "";
+    private int _soonVersion;
+    private SoonTripRow? _selectedSoonTrip;
+
     private TransferRequest? _returnRequest;
     private TransferPlan? _returnPlan;
     private TransferWindow? _returnWindow;
@@ -96,6 +110,11 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
         events.LocationsChanged += _ => ReloadBodies();
         ResetToBestCommand = new RelayCommand(() => SelectedWindow = _plan?.BestWindow, () => IsCustomSelection);
         ResetReturnToBestCommand = new RelayCommand(() => ReturnWindow = _returnPlan?.BestWindow, () => IsCustomReturnSelection);
+        BackToBestCommand = new RelayCommand(
+            () => { if (ShowReturnPlot) ReturnWindow = _returnPlan?.BestWindow; else SelectedWindow = _plan?.BestWindow; }, () => ShownIsCustom);
+        FlyShownCommand = new RelayCommand(
+            () => { if (ShowReturnPlot) FlyReturnCommand.Execute(null); else FlyCommand.Execute(null); },
+            () => ShowReturnPlot ? FlyReturnCommand.CanExecute(null) : FlyCommand.CanExecute(null));
 
         // Only systems with orbital data can plan transfers.
         foreach (var system in bodies.GetSystems())
@@ -475,7 +494,10 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
         private set
         {
             if (!SetProperty(ref _selectedWindow, value)) return;
-            Outbound = value is null ? null : Summarize(_request!, value, IsCustomSelection ? "Selected outbound transfer" : "Best launch window",
+            var soon = SoonTrips.FirstOrDefault(r => r.Window == value);
+            if (soon != _selectedSoonTrip) { _selectedSoonTrip = soon; OnPropertyChanged(nameof(SelectedSoonTrip)); }
+            Outbound = value is null ? null : Summarize(_request!, value,
+                soon is not null ? "Leave soon" : IsCustomSelection ? "Picked on the plot" : "Best window",
                 "Wait from earliest", value.DepartureUt - _request!.EarliestDepartureUt);
             if (value is not null && Leg is not null)
                 Leg.Save(new TransferLeg(_request!.EarliestDepartureUt, value.DepartureUt, value.FlightTimeS));
@@ -499,7 +521,7 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
         {
             if (!SetProperty(ref _returnWindow, value)) return;
             Return = value is null || _selectedWindow is null ? null : Summarize(_returnRequest!, value,
-                IsCustomReturnSelection ? "Selected return transfer" : "Best return window",
+                IsCustomReturnSelection ? "Return picked on the plot" : "Best return window",
                 $"Time at {_returnRequest!.Origin.Name}", value.DepartureUt - _selectedWindow.ArrivalUt);
             OnPropertyChanged(nameof(IsCustomReturnSelection));
             OnPropertyChanged(nameof(CanFlyReturn));
@@ -509,8 +531,25 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
         }
     }
 
-    public LegSummary? Outbound { get; private set { field = value; OnPropertyChanged(); } }
-    public LegSummary? Return { get; private set { field = value; OnPropertyChanged(); } }
+    public LegSummary? Outbound { get; private set { field = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShownLeg)); } }
+    public LegSummary? Return { get; private set { field = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShownLeg)); } }
+
+    // ---------------- The answer card: the leg the Outbound / Return switch shows (the plot shows the same) ----------------
+
+    public LegSummary? ShownLeg => ShowReturnPlot ? Return : Outbound;
+
+    public bool ShownIsCustom => ShowReturnPlot ? IsCustomReturnSelection : IsCustomSelection;
+
+    public string ShownFlyHint => ShowReturnPlot ? FlyReturnHint : FlyHint;
+
+    /// <summary>Back to the best window of the leg shown.</summary>
+    public RelayCommand BackToBestCommand { get; }
+
+    /// <summary>Flies the leg shown.</summary>
+    public RelayCommand FlyShownCommand { get; }
+
+    /// <summary>The Leave soon trips, marked on the outbound plot.</summary>
+    public IReadOnlyList<IPorkchopPoint> SoonMarks => ShowReturnPlot ? [] : SoonTrips.Select(r => (IPorkchopPoint)r.Window).ToList();
 
     public bool IsCustomSelection => _plan is not null && _selectedWindow is not null && _plan.BestWindow != _selectedWindow;
     public bool IsCustomReturnSelection => _returnPlan is not null && _returnWindow is not null && _returnPlan.BestWindow != _returnWindow;
@@ -523,16 +562,139 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
             if (_returnRequest is not null && TransferPlanner.Evaluate(_returnRequest, departureUt, flightTimeS) is { } w)
                 ReturnWindow = w;
         }
+        else if (SoonTrips.FirstOrDefault(r => Math.Abs(r.Window.DepartureUt - departureUt) < 1 && Math.Abs(r.Window.FlightTimeS - flightTimeS) < 1) is { } row)
+        {
+            SelectedSoonTrip = row;
+        }
         else if (_request is not null && TransferPlanner.Evaluate(_request, departureUt, flightTimeS) is { } w)
         {
             SelectedWindow = w;
         }
     }
 
+    // ---------------- Leave soon (docs/MATH.md §3.11) ----------------
+
+    /// <summary>The ways to go leaving within <see cref="LeaveWithinDaysText"/> of the earliest date: cheapest first, then faster for more Δv.</summary>
+    public ObservableCollection<SoonTripRow> SoonTrips { get; } = [];
+
+    public bool HasSoonTrips => SoonTrips.Count > 0;
+
+    public string? SoonNote { get; private set { field = value; OnPropertyChanged(); } }
+
+    /// <summary>How many game days after the earliest date the trip may leave.</summary>
+    public string LeaveWithinDaysText
+    {
+        get => _leaveWithinDaysText;
+        set { if (SetProperty(ref _leaveWithinDaysText, value)) RecalculateSoon(); }
+    }
+
+    /// <summary>Optional: the Δv the craft will have for the transfer (leaving + capture), for the soonest trip it can afford.</summary>
+    public string HaveDvText
+    {
+        get => _haveDvText;
+        set { if (SetProperty(ref _haveDvText, value)) RecalculateSoon(); }
+    }
+
+    /// <summary>Picking a row makes it the outbound window, so the summary and the mission budget show what it needs.</summary>
+    public SoonTripRow? SelectedSoonTrip
+    {
+        get => _selectedSoonTrip;
+        set
+        {
+            if (!SetProperty(ref _selectedSoonTrip, value) || value is null) return;
+            if (value.Window != _selectedWindow) SelectedWindow = value.Window;
+        }
+    }
+
+    private async void RecalculateSoon()
+    {
+        var version = ++_soonVersion;
+        SoonTrips.Clear();
+        _selectedSoonTrip = null;
+        OnPropertyChanged(nameof(SelectedSoonTrip));
+        OnPropertyChanged(nameof(HasSoonTrips));
+        OnPropertyChanged(nameof(SoonMarks));
+        SoonNote = null;
+        if (_request is not { } request || _plan is not { IsAnyTime: false }) return;
+        if (!double.TryParse(LeaveWithinDaysText.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var days) || days < 0)
+        {
+            SoonNote = "Enter how many days it may wait (0 to leave on the earliest day).";
+            return;
+        }
+        double? have = null;
+        var dvText = HaveDvText.Trim().Replace("m/s", "").Trim();
+        if (dvText.Length > 0)
+        {
+            if (!double.TryParse(dvText, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out var dv) || dv <= 0)
+            {
+                SoonNote = "Enter the Δv in m/s, or leave it empty.";
+                return;
+            }
+            have = dv;
+        }
+
+        var leaveBy = request.EarliestDepartureUt + days * _calendar.SecondsPerDay;
+        SetBusy(+1);
+        try
+        {
+            var (options, afford) = await Task.Run(() =>
+            {
+                var o = TransferPlanner.LeaveSoonOptions(request, leaveBy);
+                var a = have is { } h ? TransferPlanner.Soonest(request, leaveBy, h) : null;
+                return (o, a);
+            });
+            if (version != _soonVersion || request != _request) return;
+            if (options.Count == 0) { SoonNote = "No way found leaving that soon."; return; }
+
+            var cheapest = options[0];
+            var best = _plan.BestWindow;
+            foreach (var (w, i) in options.Select((w, i) => (w, i)))
+                SoonTrips.Add(Row(i == 0 ? "Cheapest leaving soon" : $"{w.TotalDv / cheapest.TotalDv:0.##}× the Δv", w, have));
+            if (afford is not null && !options.Any(o => Math.Abs(o.ArrivalUt - afford.ArrivalUt) < 3600))
+                SoonTrips.Add(Row($"Soonest for {Format.Speed0(have!.Value)}", afford, have));
+            var sorted = SoonTrips.OrderBy(r => r.Window.TotalDv).ToList();
+            SoonTrips.Clear();
+            foreach (var r in sorted) SoonTrips.Add(r);
+
+            var waitDays = (best.DepartureUt - request.EarliestDepartureUt) / _calendar.SecondsPerDay;
+            SoonNote = string.Join(" ", new[]
+            {
+                waitDays > days
+                    ? $"Best window in {waitDays:N0} d ({Format.Speed0(best.TotalDv)}); leaving now costs +{Format.Speed0(cheapest.TotalDv - best.TotalDv)}."
+                    : null,
+                have is { } hv && afford is null ? $"{Format.Speed0(hv)} is too little: it needs {Format.Speed0(cheapest.TotalDv)} at least." : null,
+                request.Arrival == ArrivalMode.Aerobrake ? "Fast trips arrive fast: check the aerobrake." : null,
+            }.OfType<string>());
+            _selectedSoonTrip = SoonTrips.FirstOrDefault(r => r.Window == _selectedWindow);
+            OnPropertyChanged(nameof(SelectedSoonTrip));
+            OnPropertyChanged(nameof(SoonMarks));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            if (version == _soonVersion) SoonNote = ex.Message;
+        }
+        finally
+        {
+            SetBusy(-1);
+            OnPropertyChanged(nameof(HasSoonTrips));
+        }
+    }
+
+    private SoonTripRow Row(string title, TransferWindow w, double? have)
+    {
+        var speed = _request!.Arrival == ArrivalMode.Circularize ? "" : $" · arrives at {w.ArrivalVInf / 1000:0.0} km/s";
+        var leaves = w.DepartureUt - _request.EarliestDepartureUt < 3600 ? "leaves on the day" : $"leaves in {ShortDays(w.DepartureUt - _request.EarliestDepartureUt)}";
+        return new SoonTripRow(
+            $"{_calendar.FormatDuration(w.FlightTimeS)} · {Format.Speed0(w.TotalDv)} · {leaves}{speed}",
+            $"{title}: {Format.Speed0(w.EjectionDv)} to leave + {Format.Speed0(w.CaptureDv)} to capture. Arrives {_calendar.FormatDay(w.ArrivalUt)}.",
+            w,
+            have is not { } h || w.TotalDv <= h + 0.5);
+    }
+
     // ---------------- Outputs ----------------
 
     public string BudgetTotalLabel => Return is not null ? "Total (round trip)" : "Total (one way)";
-    public string BudgetTotalText => BudgetLines.Count > 0 ? Format.Speed(MissionBudget.Total(BudgetLines)) : "—";
+    public string BudgetTotalText => BudgetLines.Count > 0 ? Format.Speed0(MissionBudget.Total(BudgetLines)) : "—";
 
     public string HohmannPhaseText => _plan is { } p ? Deg(p.Hohmann.PhaseAngleDeg) : "—";
     public string HohmannTimeText => _plan is { } p ? _calendar.FormatDuration(p.Hohmann.TransferTimeS) : "—";
@@ -549,6 +711,9 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
     public string PorkchopEndLabel => CurrentPlot is { } p ? _calendar.FormatDay(p.DepartureEndUt) : "";
     public string PorkchopMinFlightLabel => CurrentPlot is { } p ? $"{p.FlightTimeMinS / _calendar.SecondsPerDay:0} d" : "";
     public string PorkchopMaxFlightLabel => CurrentPlot is { } p ? $"{p.FlightTimeMaxS / _calendar.SecondsPerDay:0} d" : "";
+    public string LegendMinText => CurrentPlot is { } p ? Format.Speed0(p.TotalDv.Where(double.IsFinite).DefaultIfEmpty(0).Min()) : "";
+    public string LegendMaxText => CurrentPlot is { } p ? Format.Speed0(p.TotalDv.Where(double.IsFinite).DefaultIfEmpty(0).Min() * Controls.PorkchopPlotView.ScaleMultiple) + "+" : "";
+
     public string PorkchopScaleLabel => CurrentPlot is { } p ? $"{Format.Speed(p.TotalDv.Where(double.IsFinite).Min())} → 3×" : "";
 
     // ---------------- Logic ----------------
@@ -623,6 +788,7 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
             _plan = null;
             SelectedWindow = null;
             RefreshHohmannOutputs();
+            RecalculateSoon();
             return;
         }
 
@@ -641,6 +807,7 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
                 : null;
             _pendingChoice = null;
             SelectedWindow = saved ?? plan.BestWindow;
+            RecalculateSoon();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -724,7 +891,9 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
             _ => "Capture Δv",
         },
         CaptureDv: Format.Speed(w.CaptureDv),
-        TransferDv: Format.Speed(w.TotalDv));
+        TransferDv: Format.Speed0(w.TotalDv),
+        DepartureDay: _calendar.FormatDay(w.DepartureUt),
+        ArrivalDay: _calendar.FormatDay(w.ArrivalUt));
 
     private void RefreshBudget()
     {
@@ -764,6 +933,7 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
     [
         nameof(CurrentPlot), nameof(CurrentPlotSelection), nameof(PlotTitle), nameof(AnyTimeNote), nameof(HasPlot), nameof(PorkchopStartLabel),
         nameof(PorkchopEndLabel), nameof(PorkchopMinFlightLabel), nameof(PorkchopMaxFlightLabel), nameof(PorkchopScaleLabel),
+        nameof(ShownLeg), nameof(ShownIsCustom), nameof(ShownFlyHint), nameof(SoonMarks), nameof(LegendMinText), nameof(LegendMaxText),
     ];
 
     private static string Km(double metres) => (metres / 1000).ToString("0.###", CultureInfo.CurrentCulture);
@@ -777,4 +947,8 @@ public sealed class TransferPlannerViewModel : LegToolViewModel<TransferLegLink>
     }
 
     private static string Deg(double deg) => $"{deg:0.0}°";
+
+    private string ShortDays(double seconds) => seconds < _calendar.SecondsPerDay
+        ? $"{seconds / 3600:0} h"
+        : $"{seconds / _calendar.SecondsPerDay:0.#} d";
 }

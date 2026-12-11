@@ -143,7 +143,9 @@ namespace KspFlightPlanner.Traffic
         /// </list>
         /// Whether a controller can actually control (a CommNet link, capacity) is decided when the controller rules are built.
         /// </summary>
-        internal static string JobOf(DutyShift shift)
+        internal static string JobOf(DutyShift shift) => shift == null ? null : Spacing.Titled(shift.Kerbal, BaseJobOf(shift));
+
+        private static string BaseJobOf(DutyShift shift)
         {
             if (shift == null || CrewLog.TraitOf(shift.Kerbal) != "Pilot") return null;
             if (shift.AtKsc) return DutyShift.Ksc + " " + TrafficControllerJob;

@@ -108,7 +108,7 @@ public static class FuelPlan
     /// <paramref name="massT"/> of propellant split the way the craft's engines draw it: each engine's mass flow
     /// F / (Isp·g₀), shared across its propellants by mass (ratio × density).
     /// </summary>
-    private static IEnumerable<FuelAmount> Split(VesselReport report, PartCatalog catalog, double massT)
+    internal static IEnumerable<FuelAmount> Split(VesselReport report, PartCatalog catalog, double massT)
     {
         var share = new Dictionary<string, double>();
         foreach (var e in report.Engines.Where(e => e.CountedForDeltaV && e.IspVacuumS > 0))

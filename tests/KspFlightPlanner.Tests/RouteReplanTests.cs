@@ -192,6 +192,46 @@ public sealed class RouteReplanTests : IDisposable
         throw new InvalidOperationException("No Mun orbit tried gives two ways to the station.");
     }
 
+    /// <summary>A relay's slot on the synchronous ring round Kerbin, and the relay knocked a little off it.</summary>
+    private (RendezvousTarget Slot, OrbitalElements Relay) KnockedOffItsSlot()
+    {
+        var sync = 2_863_334.0;
+        var slot = new RendezvousTarget("the planned Kerbin orbit", Round("Kerbin", sync, 0, 1.0));
+        return (slot, Round("Kerbin", sync - 6_000, 0, 0.98));
+    }
+
+    [Fact]
+    public void A_trip_to_an_orbit_off_course_is_planned_to_meet_its_point_on_the_planned_orbit()
+    {
+        var (slot, relay) = KnockedOffItsSlot();
+        var kerbin = Body("Kerbin");
+
+        var trip = RouteReplan.Plan(kerbin, relay, "KRS-01", kerbin, slot, _bodies, Now, Lead, out var wait);
+
+        Assert.Null(wait);
+        Assert.NotNull(trip);
+        // Flown as planned on Kepler orbits, it ends on the planned orbit, at its point there.
+        var flown = trip!.Burns.OrderBy(b => b.Ut).Aggregate(relay, (o, b) => Rendezvous.OrbitAfter(b.Ut, b.Burn, o, kerbin.Mu));
+        var end = Kepler.StateAt(flown, kerbin.Mu, trip.MeetUt + 1);
+        var goal = Kepler.StateAt(slot.Orbit, kerbin.Mu, trip.MeetUt + 1);
+        _output.WriteLine($"{trip.Burns.Count} burns, {trip.DeltaV:0.00} m/s, meets after {(trip.MeetUt - Now) / 3600:0.0} h; " +
+                          $"{(end.Position - goal.Position).Length:0} m, {(end.Velocity - goal.Velocity).Length:0.000} m/s off");
+        Assert.InRange((end.Position - goal.Position).Length, 0, 1_000);
+        Assert.InRange((end.Velocity - goal.Velocity).Length, 0, 0.5);
+    }
+
+    [Fact]
+    public void A_spacing_trip_is_planned_again_with_the_fuel_it_has_and_no_margin()
+    {
+        var (slot, relay) = KnockedOffItsSlot();
+        var kerbin = Body("Kerbin");
+        var need = RouteReplan.Plan(kerbin, relay, "KRS-01", kerbin, slot, _bodies, Now, Lead, out _)!.DeltaV;
+        var have = need + 1; // enough for the burns, nowhere near the 30 m/s margin
+
+        Assert.Throws<ArgumentException>(() => RouteReplan.Plan(kerbin, relay, "KRS-01", kerbin, slot, _bodies, Now, Lead, out _, deltaVLeft: have));
+        Assert.NotNull(RouteReplan.Plan(kerbin, relay, "KRS-01", kerbin, slot, _bodies, Now, Lead, out _, deltaVLeft: have, margin: false));
+    }
+
     [Fact]
     public void A_pass_through_the_air_cannot_be_planned_from()
     {

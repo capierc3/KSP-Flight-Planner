@@ -40,7 +40,61 @@ public sealed partial class KspLink
             return Traffic<string>(c, "StartOrbitRoute", vessel, body, (IList<double>)numbers, (IList<string>)titles, (IList<double>)elements, way ?? "");
         });
 
+    /// <summary>
+    /// Sends an off-course trip to an orbit its new burns (planned by <see cref="RouteWatch"/>), to the same planned orbit:
+    /// the craft by its persistent id, as relays share names. Throws as <see cref="StartBackgroundTripAsync"/> does.
+    /// </summary>
+    public Task<string> ReplanOrbitTripAsync(string vesselId, IReadOnlyList<(double Ut, NodeBurn Burn, string Title)> burns) =>
+        CallAsync(c =>
+        {
+            var numbers = burns.OrderBy(b => b.Ut).SelectMany(b => new[] { b.Ut, b.Burn.Prograde, b.Burn.Normal, b.Burn.Radial }).ToList();
+            var titles = burns.OrderBy(b => b.Ut).Select(b => b.Title).ToList();
+            return Traffic<string>(c, "ReplanOrbitTrip", vesselId, (IList<double>)numbers, (IList<string>)titles);
+        });
+
+    /// <summary>
+    /// Hands <paramref name="vessel"/> the burns to meet a piece of debris (found by its save id, <paramref name="debrisId"/>:
+    /// debris often share a name), then has it sweep it: grab it with the klaw, take its fuel, drop its periapsis to
+    /// <paramref name="deorbitPeriapsisM"/>, let go and climb back to <paramref name="climbPeriapsisM"/> (docs/DEBRIS-SWEEP.md).
+    /// Throws as <see cref="StartBackgroundTripAsync"/> does.
+    /// </summary>
+    public Task<string> StartBackgroundSweepAsync(string vessel, string debrisId, IReadOnlyList<(double Ut, NodeBurn Burn, string Title)> burns, double meetUt,
+        double deorbitPeriapsisM, double climbPeriapsisM, string way = "") =>
+        CallAsync(c =>
+        {
+            var numbers = burns.OrderBy(b => b.Ut).SelectMany(b => new[] { b.Ut, b.Burn.Prograde, b.Burn.Normal, b.Burn.Radial }).ToList();
+            var titles = burns.OrderBy(b => b.Ut).Select(b => b.Title).ToList();
+            return Traffic<string>(c, "StartSweep", vessel, debrisId, (IList<double>)numbers, (IList<string>)titles, meetUt, deorbitPeriapsisM, climbPeriapsisM, way ?? "");
+        });
+
     /// <summary>One line per background trip in the loaded save.</summary>
+    /// <summary>
+    /// The craft in orbit round <paramref name="bodyName"/> as the add-on sees them (docs/RELAY-KEEPING.md): relay antenna,
+    /// relay power, Δv on rails, orbit. Throws RPCException when the add-on isn't installed or is older than the call.
+    /// </summary>
+    public Task<IReadOnlyList<RelayCraftInfo>> RelayCraftAsync(string bodyName) =>
+        CallAsync<IReadOnlyList<RelayCraftInfo>>(c => Traffic<IList<string>>(c, "RelayCraft", bodyName == "Kerbol" ? "Sun" : bodyName)
+            .Select(RelayCraftInfo.Parse).OfType<RelayCraftInfo>()
+            .Select(r => r with { BodyName = PlannerBodyName(r.BodyName) }).ToList());
+
+    /// <summary>
+    /// Hands the game a relay spacing plan (docs/RELAY-KEEPING.md): each member's trip to its slot under a Traffic Controller
+    /// covering the body, then the lock. Returns the add-on's summary; throws RPCException with its reason.
+    /// </summary>
+    public Task<string> StartSpacingAsync(string jobId, string name, string bodyName, IReadOnlyList<string> lines) =>
+        CallAsync(c => Traffic<string>(c, "StartSpacing", jobId, name, bodyName == "Kerbol" ? "Sun" : bodyName, (IList<string>)lines.ToList()));
+
+    /// <summary>The spacing jobs in the game, with each relay's state.</summary>
+    public Task<IReadOnlyList<RelaySpacingJob>> SpacingJobsAsync() =>
+        CallAsync(c => RelaySpacingJob.Parse(Traffic<IList<string>>(c, "SpacingJobs")));
+
+    /// <summary>Stops a spacing job in the game (trips stop, relays no longer locked).</summary>
+    public Task<bool> CancelSpacingAsync(string jobId) => CallAsync(c => Traffic<bool>(c, "CancelSpacing", jobId));
+
+    /// <summary>The Traffic Controller a spacing job round the body would go to; "" with none on duty there, "-" with controller rules off.</summary>
+    public Task<string> SpacingControllerAsync(string bodyName) =>
+        CallAsync(c => Traffic<string>(c, "SpacingController", bodyName == "Kerbol" ? "Sun" : bodyName));
+
     public Task<IList<string>> BackgroundTripsAsync() => CallAsync(c => Traffic<IList<string>>(c, "Routes"));
 
     /// <summary>What has happened on a ship's background trip, one line per event.</summary>

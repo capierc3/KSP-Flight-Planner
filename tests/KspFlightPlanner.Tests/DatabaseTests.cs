@@ -477,6 +477,44 @@ public sealed class DatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Saves_relay_groups_per_save_with_their_members_in_order()
+    {
+        var repo = new RelayGroupRepository(_db);
+        _db.ActiveSave = "Protogen Hauler Test";
+        var id = repo.Add(new RelayGroup { Name = "Kerbin relays", BodyName = "Kerbin", MemberIds = ["4117", "902", "33"] });
+
+        var saved = Assert.Single(repo.GetAll());
+        Assert.Equal(id, saved.Id);
+        Assert.Equal(["4117", "902", "33"], saved.MemberIds);
+
+        Assert.Equal("WhereTheyAre", saved.Formation.OrbitChoice);
+        Assert.Equal(30, saved.Formation.TimeLimitDays);
+
+        var formation = new RelayFormation
+        {
+            OrbitChoice = "Constellation", ConstellationId = 7, AltitudeM = 2_863_334, TimeLimitDays = 12, RingTurnDeg = 15,
+            Decisions = new Dictionary<string, string> { ["902"] = "LockInPlace", ["33"] = "LeaveOut" },
+        };
+        repo.Update(saved with { Name = "KerbLink", MemberIds = ["902", "33", "5000"], Formation = formation });
+        var updated = Assert.Single(repo.GetAll());
+        Assert.Equal("KerbLink", updated.Name);
+        Assert.Equal(["902", "33", "5000"], updated.MemberIds);
+        Assert.Equal("Constellation", updated.Formation.OrbitChoice);
+        Assert.Equal(7, updated.Formation.ConstellationId);
+        Assert.Equal(12, updated.Formation.TimeLimitDays);
+        Assert.Equal(15, updated.Formation.RingTurnDeg);
+        Assert.Equal("LockInPlace", updated.Formation.Decisions["902"]);
+        Assert.Equal("LeaveOut", updated.Formation.Decisions["33"]);
+
+        _db.ActiveSave = "SandBox";
+        Assert.Empty(repo.GetAll());
+
+        _db.ActiveSave = "Protogen Hauler Test";
+        repo.Delete(id);
+        Assert.Empty(repo.GetAll());
+    }
+
+    [Fact]
     public void Planner_data_belongs_to_the_save_it_was_made_in()
     {
         var bodies = new BodyRepository(_db);

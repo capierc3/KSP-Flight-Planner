@@ -101,12 +101,18 @@ public sealed record Flight
     public double StayS { get; init; }
     public double? DeorbitPeriapsisAltitudeM { get; init; }
 
+    /// <summary>Debris sweep: after the deorbit burn, let go and climb back to this periapsis (null: stay docked).</summary>
+    public double? ClimbPeriapsisAltitudeM { get; init; }
+
     // Transfer inputs (DestinationName is also a From here trip's): the window (leaving OriginName at TransferDepartureUt, TransferFlightTimeS long) and the arrival.
     // BodyName is the body the burns were last planned around: the origin, then its parent on the way.
     public string? OriginName { get; init; }
     public string? DestinationName { get; init; }
     public double TransferDepartureUt { get; init; }
     public double TransferFlightTimeS { get; init; }
+
+    /// <summary>When the burns as last planned reach the destination (its periapsis there); null if not known.</summary>
+    public double? PlannedArrivalUt { get; init; }
     public ArrivalMode Arrival { get; init; } = ArrivalMode.Circularize;
 
     /// <summary>A From here trip's inclination at the destination (90° polar); null for however it arrives.</summary>
@@ -272,7 +278,8 @@ public static class TransferFlights
     /// the craft's orbit around <paramref name="around"/> at <paramref name="now"/>, none sooner than
     /// <paramref name="leadS"/> from then. Throws <see cref="ArgumentException"/> when it can't be planned from there.
     /// </summary>
-    public static Flight Plan(Flight flight, IReadOnlyCollection<CelestialBody> bodies, CelestialBody around, OrbitalElements orbit, double now, double leadS)
+    public static Flight Plan(Flight flight, IReadOnlyCollection<CelestialBody> bodies, CelestialBody around, OrbitalElements orbit, double now, double leadS,
+        CorrectionGoal? correction = null)
     {
         CelestialBody Named(string? name) => bodies.FirstOrDefault(b => b.Name == name) ?? throw new ArgumentException($"{name} isn't in the planner's bodies.");
         var origin = Named(flight.OriginName);
@@ -289,11 +296,12 @@ public static class TransferFlights
             if (now > flight.TransferDepartureUt + LateFraction * flight.TransferFlightTimeS)
                 throw new ArgumentException($"This window left {origin.Name} {GameCalendar.Kerbin.FormatDuration(now - flight.TransferDepartureUt)} ago: " +
                                             $"pick another on the Transfer Planner, or use Go to {destination.Name} in the From here pane.");
-            plan = Hops.Across(origin, destination, parent, orbit, earliest, height, flight.TransferDepartureUt, flight.TransferFlightTimeS, bodies: bodies);
+            plan = Hops.Across(origin, destination, parent, orbit, earliest, height, flight.TransferDepartureUt, flight.TransferFlightTimeS, bodies: bodies,
+                correction: correction);
         }
         else if (around.Id == parent.Id)
         {
-            plan = Hops.Down(parent, destination, orbit, earliest, height, bodies: bodies);
+            plan = Hops.Down(parent, destination, orbit, earliest, height, bodies: bodies, correction: correction);
         }
         else if (around.Id == destination.Id)
         {
@@ -325,6 +333,7 @@ public static class TransferFlights
             StartOrbit = orbit,
             Burns = plan.Burns,
             PlannedUt = now,
+            PlannedArrivalUt = plan.Arrival.PeriapsisUt,
             Note = notes.Count > 0 ? string.Join(" ", notes) : null,
         };
     }
@@ -339,7 +348,15 @@ public static class RendezvousFlights
         var burns = (plan.Trip?.Burns ?? []).ToList();
         burns.AddRange(plan.Legs.SelectMany(l => l.Maneuvers.Select(m => new FlightBurn($"{Title(m)}: {l.Target.Name}", m.Ut, m.Burn) { Kind = m.Kind })));
         if (plan.Deorbit is { } d)
-            burns.Add(new FlightBurn($"Deorbit {plan.Legs[^1].Target.Name}", d.Ut, d.Burn) { Note = "Docked with the target.", Kind = ManeuverKind.Deorbit });
+            burns.Add(plan.Climb is null
+                ? new FlightBurn($"Deorbit {plan.Legs[^1].Target.Name}", d.Ut, d.Burn) { Note = "Docked with the target.", Kind = ManeuverKind.Deorbit }
+                : new FlightBurn($"Deorbit {plan.Legs[^1].Target.Name}", d.Ut, d.Burn)
+                {
+                    Note = "Klaw on, fuel taken. Burn slowly (low thrust keeps the klaw steady), with the debris's own engine if it has fuel.",
+                    Kind = ManeuverKind.Deorbit,
+                });
+        if (plan.Climb is { } c)
+            burns.Add(new FlightBurn("Let go and climb back", c.Ut, c.Burn) { Note = $"Release the klaw, drift clear and burn straight away (waiting costs more): raise your periapsis to {c.PeriapsisAltitudeM / 1000:0} km.", Kind = ManeuverKind.ClimbBack });
         return burns;
     }
 
@@ -351,6 +368,7 @@ public static class RendezvousFlights
         ManeuverKind.Transfer => "Transfer burn",
         ManeuverKind.MatchVelocity => "Match velocity",
         ManeuverKind.Deorbit => "Deorbit",
+        ManeuverKind.ClimbBack => "Climb back",
         _ => m.Kind.ToString(),
     };
 }

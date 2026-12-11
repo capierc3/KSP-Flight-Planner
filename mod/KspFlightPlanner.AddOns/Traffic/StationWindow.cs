@@ -249,7 +249,7 @@ namespace KspFlightPlanner.Traffic
                 GUILayout.EndHorizontal();
             }
             else DrawDetails();
-            if (GUILayout.Button("Close")) Close();
+            if (PanelWindow.CloseButton()) Close();
             PanelWindow.Grip(_window, ref _resizing);
             GUI.DragWindow();
         }

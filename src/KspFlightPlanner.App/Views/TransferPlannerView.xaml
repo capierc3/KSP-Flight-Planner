@@ -48,75 +48,140 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <!-- Results -->
+        <!-- Results: the answer first, details folded away -->
         <Border Grid.Column="0" Style="{StaticResource Panel}" Padding="16,12,8,12">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="0,0,18,0">
-                    <!-- Choosing the window for a mission leg: the trip comes from the leg -->
-                    <Border Visibility="{Binding IsEditingLeg, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,10" Padding="10,8"
-                            CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
-                        <StackPanel>
-                            <TextBlock Text="Transfer window for the mission leg" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding LegTitle}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                            <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,6"
-                                       Text="The window shown is saved with the mission: change the earliest date in Calculators or click the porkchop plot to pick another." />
-                            <Button Content="Stop editing the leg" Command="{Binding StopEditingLegCommand}" HorizontalAlignment="Left" Padding="8,1"
-                                    ToolTip="Use the planner on its own again; the mission keeps this window" />
-                        </StackPanel>
+                    <!-- The trip: a mission leg being edited, or the planner on its own -->
+                    <Border Visibility="{Binding IsEditingLeg, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8" Padding="8,5"
+                            CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                            ToolTip="The window shown is saved with the mission leg. Change the earliest date in Calculators, click the porkchop plot or pick a Leave soon trip to choose another.">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Stop" Command="{Binding StopEditingLegCommand}" Padding="8,1" Margin="6,0,0,0"
+                                    VerticalAlignment="Center" ToolTip="Use the planner on its own again; the mission keeps this window" />
+                            <TextBlock TextWrapping="Wrap" VerticalAlignment="Center">
+                                <Run Text="Editing leg" FontWeight="SemiBold" /><Run Text=" · " /><Run Text="{Binding LegTitle, Mode=OneWay}" />
+                            </TextBlock>
+                        </DockPanel>
                     </Border>
-
-                    <!-- The trip being planned; its inputs live in the Calculators pane -->
-                    <DockPanel Margin="0,0,0,10">
+                    <DockPanel Margin="0,0,0,6">
                         <Button DockPanel.Dock="Right" Content="Change…" Padding="8,1" VerticalAlignment="Center"
                                 Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Calculators}"
                                 ToolTip="Edit the trip in the Calculators pane" />
                         <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0">
                             <Run Text="{Binding SelectedOrigin.Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" → " /><Run
-                                 Text="{Binding SelectedDestination.Name, Mode=OneWay}" FontWeight="SemiBold" /><LineBreak /><Run
+                                 Text="{Binding SelectedDestination.Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run
                                  Text="{Binding SelectedArrivalMode, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </TextBlock>
                     </DockPanel>
-                    <TextBlock Text="{Binding ErrorText}" Foreground="#EF5350" TextWrapping="Wrap" Margin="0,0,0,8" />
-
+                    <TextBlock Text="{Binding ErrorText}" Foreground="#EF5350" TextWrapping="Wrap" Margin="0,0,0,6" />
                     <ProgressBar IsIndeterminate="True" Height="3" Margin="0,0,0,4"
                                  Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
 
-                    <DockPanel Margin="0,0,0,6">
-                        <Button DockPanel.Dock="Right" Content="Fly this window" Command="{Binding FlyCommand}" Padding="12,2" Margin="6,0,0,0"
-                                ToolTip="{Binding FlyHint}" ToolTipService.ShowOnDisabled="True" />
-                        <Button DockPanel.Dock="Right" Content="Back to best" Command="{Binding ResetToBestCommand}"
-                                Visibility="{Binding IsCustomSelection, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock Text="{Binding Outbound.Title}" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <ContentControl Content="{Binding Outbound}" ContentTemplate="{StaticResource LegTemplate}" />
+                    <!-- Answer card: when, how long, how much -->
+                    <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                            BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                                            Visibility="{Binding PlanReturn, Converter={StaticResource BoolToVisibility}}">
+                                    <RadioButton Content="Outbound" IsChecked="{Binding ShowOutboundPlot}" GroupName="CardLeg" MinWidth="0" Margin="0,0,8,0" />
+                                    <RadioButton Content="Return" IsChecked="{Binding ShowReturnPlot}" GroupName="CardLeg" MinWidth="0" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding ShownLeg.Title, TargetNullValue='—'}" FontWeight="SemiBold" FontSize="14"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,8,0" ToolTip="{Binding ShownLeg.Departure}">
+                                    <TextBlock Text="Leaves" Style="{StaticResource Note}" />
+                                    <TextBlock Text="{Binding ShownLeg.DepartureDay, TargetNullValue='—'}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ShownLeg.WaitLine}" Style="{StaticResource Note}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="0,0,8,0" ToolTip="{Binding ShownLeg.Arrival}">
+                                    <TextBlock Text="Flight" Style="{StaticResource Note}" />
+                                    <TextBlock Text="{Binding ShownLeg.FlightTime, TargetNullValue='—'}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource Note}"><Run Text="arrives " /><Run Text="{Binding ShownLeg.ArrivalDay, Mode=OneWay}" /></TextBlock>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" ToolTip="The whole mission's Δv (launch, transfer, landing, return): the budget below">
+                                    <TextBlock Text="Mission Δv" Style="{StaticResource Note}" />
+                                    <TextBlock Text="{Binding BudgetTotalText}" FontSize="15" FontWeight="SemiBold" />
+                                    <TextBlock Style="{StaticResource Note}"><Run Text="transfer " /><Run Text="{Binding ShownLeg.TransferDv, Mode=OneWay}" /></TextBlock>
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                                <Button Content="Back to best" Command="{Binding BackToBestCommand}" Padding="10,2" Margin="0,0,6,0"
+                                        Visibility="{Binding ShownIsCustom, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Content="Fly this window" Command="{Binding FlyShownCommand}" Padding="12,2"
+                                        ToolTip="{Binding ShownFlyHint}" ToolTipService.ShowOnDisabled="True" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
 
-                    <StackPanel Visibility="{Binding PlanReturn, Converter={StaticResource BoolToVisibility}}">
-                        <DockPanel Margin="0,14,0,6">
-                            <Button DockPanel.Dock="Right" Content="Fly this window" Command="{Binding FlyReturnCommand}" Padding="12,2" Margin="6,0,0,0"
-                                    ToolTip="{Binding FlyReturnHint}" ToolTipService.ShowOnDisabled="True" />
-                            <Button DockPanel.Dock="Right" Content="Back to best" Command="{Binding ResetReturnToBestCommand}"
-                                    Visibility="{Binding IsCustomReturnSelection, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock Text="{Binding Return.Title, TargetNullValue='Return window'}" Style="{StaticResource SectionHeader}"
-                                       Margin="0" VerticalAlignment="Center" />
-                        </DockPanel>
-                        <ContentControl Content="{Binding Return}" ContentTemplate="{StaticResource LegTemplate}" />
+                    <Expander Header="Burn details (for flying by hand)" Margin="0,8,0,0">
+                        <ContentControl Content="{Binding ShownLeg}" ContentTemplate="{StaticResource LegTemplate}" Margin="0,4,0,0" />
+                    </Expander>
+
+                    <!-- Leave soon: the fastest trips leaving within a few days, and the Δv each needs (docs/MATH.md §3.11) -->
+                    <TextBlock Text="Leave soon" Style="{StaticResource SectionHeader}" Margin="0,16,0,6"
+                               ToolTip="Trips leaving within the days set, cheapest first, then faster ones for more Δv. Pick one (or its dot on the plot) to make it the outbound window." />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="Leave within" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox Text="{Binding LeaveWithinDaysText, UpdateSourceTrigger=PropertyChanged, Delay=400}" Width="44"
+                                 ToolTip="Game days after the earliest date (Use game date = today)" />
+                        <TextBlock Text="d" VerticalAlignment="Center" Margin="4,0,12,0" />
+                        <TextBlock Text="Δv I'll have" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox Text="{Binding HaveDvText, UpdateSourceTrigger=PropertyChanged, Delay=600}" Width="70"
+                                 ToolTip="Optional: Δv for the transfer (leaving + capture), in m/s. Adds the soonest trip it can afford." />
                     </StackPanel>
+                    <TextBlock Text="{Binding SoonNote}" Style="{StaticResource Note}" Margin="0,0,0,4" />
+                    <ListBox ItemsSource="{Binding SoonTrips}" SelectedItem="{Binding SelectedSoonTrip}"
+                             Visibility="{Binding HasSoonTrips, Converter={StaticResource BoolToVisibility}}">
+                        <ListBox.Template>
+                            <!-- No scroller of its own: the column scrolls -->
+                            <ControlTemplate TargetType="ListBox">
+                                <ItemsPresenter />
+                            </ControlTemplate>
+                        </ListBox.Template>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="Padding" Value="10,4" />
+                                <Setter Property="MinHeight" Value="0" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock x:Name="Row" Text="{Binding Title}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Fits}" Value="False">
+                                        <Setter TargetName="Row" Property="Opacity" Value="0.5" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
 
-                    <TextBlock Text="Mission Δv budget" Style="{StaticResource SectionHeader}" />
+                    <!-- Mission budget: the total in the heading, notes in tooltips -->
+                    <DockPanel Margin="0,16,0,4">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding BudgetTotalText}" Style="{StaticResource Value}" FontWeight="Bold" FontSize="14" />
+                        <TextBlock Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center">
+                            <Run Text="Mission Δv" /><Run Text=" · " Foreground="{DynamicResource TextFillColorSecondaryBrush}" /><Run
+                                 Text="{Binding BudgetTotalLabel, Mode=OneWay}" FontWeight="Normal" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </TextBlock>
+                    </DockPanel>
                     <ItemsControl ItemsSource="{Binding BudgetLines}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel x:Name="Line" Margin="0,3">
-                                    <DockPanel>
-                                        <TextBlock x:Name="Amount" DockPanel.Dock="Right" Style="{StaticResource Value}"
-                                                   Text="{Binding DeltaV, StringFormat='{}{0:N0} m/s', TargetNullValue='—'}" />
-                                        <TextBlock x:Name="StageText" Text="{Binding Stage}" TextWrapping="Wrap" Margin="0,0,12,0" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                    <TextBlock x:Name="NoteText" Text="{Binding Note}" Style="{StaticResource Note}" />
-                                </StackPanel>
+                                <DockPanel x:Name="Line" Margin="0,2" ToolTip="{Binding Note}" Background="Transparent">
+                                    <TextBlock x:Name="Amount" DockPanel.Dock="Right" Style="{StaticResource Value}" Margin="0,1"
+                                               Text="{Binding DeltaV, StringFormat='{}{0:N0} m/s', TargetNullValue='—'}" />
+                                    <TextBlock x:Name="StageText" Text="{Binding Stage}" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                </DockPanel>
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
-                                        <Setter TargetName="NoteText" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="Line" Property="ToolTip" Value="{x:Null}" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding IsHeader}" Value="True">
                                         <Setter TargetName="Amount" Property="Visibility" Value="Collapsed" />
@@ -128,36 +193,34 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Separator Margin="0,6" />
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding BudgetTotalText}" Style="{StaticResource Value}" FontWeight="Bold" FontSize="15" />
-                        <TextBlock Text="{Binding BudgetTotalLabel}" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" />
-                    </DockPanel>
 
-                    <TextBlock Text="Ideal Hohmann transfer (outbound)" Style="{StaticResource SectionHeader}" />
-                    <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
-                               Text="Textbook estimate assuming circular, flat orbits. Useful as a rule of thumb; the windows above use the real orbits." />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Text="Phase angle" Style="{StaticResource Label}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding HohmannPhaseText}" Style="{StaticResource Value}" />
-                        <TextBlock Grid.Row="1" Text="Transfer time" Style="{StaticResource Label}" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding HohmannTimeText}" Style="{StaticResource Value}" />
-                        <TextBlock Grid.Row="2" Text="Ejection Δv" Style="{StaticResource Label}" />
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding HohmannEjectionText}" Style="{StaticResource Value}" />
-                        <TextBlock Grid.Row="3" Text="Ejection burn point" Style="{StaticResource Label}" />
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding HohmannEjectionAngleText}" Style="{StaticResource Value}" />
-                        <TextBlock Grid.Row="4" Text="Capture Δv" Style="{StaticResource Label}" />
-                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding HohmannCaptureText}" Style="{StaticResource Value}" />
-                        <TextBlock Grid.Row="5" Text="Windows repeat every" Style="{StaticResource Label}" />
-                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SynodicText}" Style="{StaticResource Value}" />
-                    </Grid>
+                    <Expander Header="Textbook Hohmann (rule of thumb)" Margin="0,14,0,0">
+                        <StackPanel Margin="0,4,0,0">
+                            <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
+                                       Text="Assumes circular, flat orbits. The windows above use the real orbits." />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="Phase angle" Style="{StaticResource Label}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding HohmannPhaseText}" Style="{StaticResource Value}" />
+                                <TextBlock Grid.Row="1" Text="Transfer time" Style="{StaticResource Label}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding HohmannTimeText}" Style="{StaticResource Value}" />
+                                <TextBlock Grid.Row="2" Text="Ejection Δv" Style="{StaticResource Label}" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding HohmannEjectionText}" Style="{StaticResource Value}" />
+                                <TextBlock Grid.Row="3" Text="Ejection burn point" Style="{StaticResource Label}" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding HohmannEjectionAngleText}" Style="{StaticResource Value}" />
+                                <TextBlock Grid.Row="4" Text="Capture Δv" Style="{StaticResource Label}" />
+                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding HohmannCaptureText}" Style="{StaticResource Value}" />
+                                <TextBlock Grid.Row="5" Text="Windows repeat every" Style="{StaticResource Label}" />
+                                <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SynodicText}" Style="{StaticResource Value}" />
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </ScrollViewer>
         </Border>
@@ -184,12 +247,16 @@
                     </StackPanel>
                     <TextBlock Text="{Binding PlotTitle}" Style="{StaticResource SectionHeader}" Margin="0,0,16,2" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
-                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource Note}" Margin="0,0,0,8"
-                           Visibility="{Binding HasPlot, Converter={StaticResource BoolToVisibility}}">
-                    Total transfer Δv by departure date (→) and flight time (↑). Blue is cheap, red is expensive
-                    (<Run Text="{Binding PorkchopScaleLabel, Mode=OneWay}" />). Click or drag to inspect another departure.
-                    The dotted ridge marks exact 180° transfers, which need a large plane change.
-                </TextBlock>
+                <!-- Legend: the colour scale, with how to read the plot in a tooltip -->
+                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,0,0,8"
+                            Visibility="{Binding HasPlot, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{Binding LegendMinText}" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                    <Border Width="160" Height="10" CornerRadius="2" Margin="6,0" VerticalAlignment="Center"
+                            Background="{x:Static controls:PorkchopPlotView.LegendBrush}" />
+                    <TextBlock Text="{Binding LegendMaxText}" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                    <TextBlock Text="ⓘ How to read it" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="16,0,0,0" Cursor="Help"
+                               ToolTip="Total transfer Δv by departure date (→) and flight time (↑): blue is cheap, red three times the cheapest or more. Click or drag to pick another departure. White dots are the Leave soon trips. The dotted ridge marks exact 180° transfers, which need a large plane change." />
+                </StackPanel>
 
                 <Grid Grid.Row="2" Margin="0,0,6,0">
                     <TextBlock Text="{Binding PorkchopMaxFlightLabel}" VerticalAlignment="Top" Style="{StaticResource Note}" />
@@ -201,7 +268,7 @@
 
                 <Border Grid.Row="2" Grid.Column="1" CornerRadius="4" ClipToBounds="True">
                     <Grid>
-                        <controls:PorkchopPlotView x:Name="Porkchop" Plot="{Binding CurrentPlot}" Selected="{Binding CurrentPlotSelection}"
+                        <controls:PorkchopPlotView x:Name="Porkchop" Plot="{Binding CurrentPlot}" Selected="{Binding CurrentPlotSelection}" Marks="{Binding SoonMarks}"
                                                    Cursor="Cross" />
                         <TextBlock Text="{Binding AnyTimeNote}" Foreground="#E6E9F0" TextWrapping="Wrap" FontSize="14" Margin="40"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" TextAlignment="Center" />

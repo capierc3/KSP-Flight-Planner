@@ -13,7 +13,7 @@ namespace KspFlightPlanner.Traffic
     /// it flies, the rails flyer waits; the course check runs once the ship is back on rails, and absorbs the small error
     /// a real burn leaves.
     /// </summary>
-    internal static class PhysicsFlyer
+    internal static partial class PhysicsFlyer
     {
         private static readonly Dictionary<uint, Pilot> Pilots = new Dictionary<uint, Pilot>();
 
@@ -100,6 +100,13 @@ namespace KspFlightPlanner.Traffic
         /// <summary>Takes up or lets go of the route's ship, every frame in flight.</summary>
         internal static void Tick(Route route)
         {
+            // Sweeping: the klaw's vessel is the craft. Joined to the debris, KSP may have kept the debris's vessel (and given
+            // the joined craft its id); let go, the craft may come back with a new one. The pilot moves with it.
+            if (route.Sweep && route.SweepKlawPartId != 0 && Ships.VesselOfPart(route.SweepKlawPartId) is Vessel holder && holder.persistentId != route.VesselId)
+            {
+                if (Pilots.TryGetValue(route.VesselId, out var moving)) moving.Adopt(holder);
+                else route.VesselId = holder.persistentId;
+            }
             var ship = Ships.Find(route.VesselId);
             // Switched off to fly it by hand: back on once the player has left it and it's on rails again.
             if (!route.Autopilot && ship != null && ship != FlightGlobals.ActiveVessel && !CourseCheck.OffRails(ship))
@@ -128,11 +135,12 @@ namespace KspFlightPlanner.Traffic
             }
             var docking = route.State == RouteState.Arrived && ship != null && ship.loaded && HasRcs(ship);
             // Docking near the player: no time warp till it's docked (warp would freeze it mid-move, and it drifts).
-            if (docking && route.Autopilot && route.DockingPortId != 0 && !(Pilots.TryGetValue(route.VesselId, out var dp) && dp.GaveUp) &&
+            if (docking && route.Autopilot && (route.DockingPortId != 0 || route.Sweep && route.SweepStage > 0) && !(Pilots.TryGetValue(route.VesselId, out var dp) && dp.GaveUp) &&
                 TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0 && TimeWarp.WarpMode == TimeWarp.Modes.HIGH)
             {
                 CourseCheck.StopWarp();
-                ScreenMessages.PostScreenMessage(route.VesselName + " is docking: no time warp till it's docked", 3f, ScreenMessageStyle.UPPER_CENTER);
+                ScreenMessages.PostScreenMessage(route.VesselName + (route.Sweep ? " is sweeping: no time warp till it's done" : " is docking: no time warp till it's docked"), 3f,
+                    ScreenMessageStyle.UPPER_CENTER);
             }
             var active = route.State == RouteState.Flying || route.State == RouteState.Approaching || docking;
             if (active && ship != null) Ships.RaisePhysicsRange(ship, PhysicsRangeM);
@@ -194,6 +202,14 @@ namespace KspFlightPlanner.Traffic
         {
             var stack = Ships.VesselOfPart(portPartId);
             return DockedQuiet.Quiet(Ships.FindPort(stack, portPartId));
+        }
+
+        /// <summary>Lets go of one route's ship (its route was cancelled): controls and engines handed back as they are.</summary>
+        internal static void Release(Route route)
+        {
+            if (!Pilots.TryGetValue(route.VesselId, out var pilot)) return;
+            pilot.Release();
+            Pilots.Remove(route.VesselId);
         }
 
         /// <summary>Lets go of every ship (leaving the scene).</summary>
@@ -306,7 +322,7 @@ namespace KspFlightPlanner.Traffic
         internal const double RcsBurnMaxMs = 1;
 
         /// <summary>One ship being flown: what it aims for (set each frame), and the controls written each physics tick.</summary>
-        private sealed class Pilot
+        private sealed partial class Pilot
         {
             /// <summary>A burn is done when less than this is left (m/s).</summary>
             private const double DoneMs = 0.05;
@@ -314,7 +330,7 @@ namespace KspFlightPlanner.Traffic
             /// <summary>The engines only fire with the ship pointed within this of the Δv still to go.</summary>
             private const float FireWithinDeg = 5f;
 
-            internal readonly Vessel Vessel;
+            internal Vessel Vessel; // changes when the klaw joins it to debris and lets go again (PhysicsFlyer.Sweep.cs)
             private readonly Route _route;
             private readonly Attitude _attitude = new Attitude();
             private Vector3d _aim; // world direction the engines should push; zero = just hold still
@@ -391,7 +407,8 @@ namespace KspFlightPlanner.Traffic
                 if (SafetyStop()) return;
                 if (_route.State == RouteState.Arrived)
                 {
-                    Dock();
+                    if (_route.Sweep) SweepStep(now);
+                    else Dock();
                     return;
                 }
                 if (_route.BackingOff && _route.State == RouteState.Flying)
@@ -753,14 +770,15 @@ namespace KspFlightPlanner.Traffic
                 }
                 // Its booked port (docs/TRAFFIC-CONTROLLER.md, "Booking a port, and waiting for one"), booked now if it has none yet; with none free, it waits out at the zone's edge.
                 if (Time.time >= _route.NextBookTry) PortBooking.Try(_route, Vessel, station);
-                var noPort = _route.BookedPortId == 0;
+                var noPort = _route.BookedPortId == 0 && !_route.Sweep; // debris: the klaw takes hold anywhere
                 if (!noPort && _route.ApproachPortId != _route.BookedPortId) _route.ApproachPortId = _route.BookedPortId;
 
                 // It comes in to a hold point near the station (both ships' sizes plus 15 m out, 50 m at least), and stops
                 // there; docking then takes it round to the port on RCS. With traffic control, the hold point is in the
                 // arrival lane, straight below the station (towards the body); without, on the side it arrives from.
                 var centre = station.GetWorldPos3D();
-                var controlled = Controlled(station);
+                var controlled = !_route.Sweep && Controlled(station);
+                if (_route.Sweep) _toldNoControl = true; // debris: nobody to direct traffic, nothing to say
                 if (_route.ApproachHoldDir == Vector3d.zero) _route.ApproachHoldDir = (Vessel.CoMD - centre).normalized;
                 if (controlled) _route.ApproachHoldDir = -Up(station); // follows the station round its orbit
                 else if (!_toldNoControl)
@@ -772,7 +790,7 @@ namespace KspFlightPlanner.Traffic
                 // Not cleared in yet (another route craft leaving, docking or ahead of it): it waits at the keep-out zone's edge
                 // in the arrival lane, each one in the queue a further 60 m down it.
                 // Then, first in line with a port, it holds at the zone's edge for the controller's docking clearance.
-                var way = GiveWayTo(_route, station) ?? (noPort ? "no free port yet" : null) ?? DockingClearance(station, controlled);
+                var way = _route.Sweep ? null : GiveWayTo(_route, station) ?? (noPort ? "no free port yet" : null) ?? DockingClearance(station, controlled);
                 var holdM = way != null
                     ? ZoneRadius(station, Vessel) + QueueGapM * QueuePlace(_route, station)
                     : Math.Max(HoldM, Ships.Size(station) + Ships.Size(Vessel) + 15);
@@ -1181,7 +1199,8 @@ namespace KspFlightPlanner.Traffic
             private bool SafetyStop()
             {
                 var leaving = _route.BackingOff && _route.State == RouteState.Flying;
-                if (!leaving && _route.State != RouteState.Approaching && _route.State != RouteState.Arrived)
+                // Sweeping with the klaw on (or just let go), the debris is meant to be this close.
+                if (!leaving && _route.State != RouteState.Approaching && _route.State != RouteState.Arrived || _route.Sweep && _route.SweepStage >= SweepFlyer.Grabbed)
                 {
                     _stopFor = null;
                     return false;
@@ -1680,7 +1699,8 @@ namespace KspFlightPlanner.Traffic
                 if (GaveUp) return;
                 GaveUp = true;
                 _throttle = 0;
-                var fallback = _route.State == RouteState.Arrived ? "it jumps to the port and docks the old way"
+                var fallback = _route.State == RouteState.Arrived && _route.Sweep ? "it waits beside the debris: grab it by hand, or leave and it's swept on rails"
+                    : _route.State == RouteState.Arrived ? "it jumps to the port and docks the old way"
                     : _route.State == RouteState.Approaching ? "it's parked beside the station instead"
                     : "the burns are made the old way, in one jump";
                 TrafficScenario.Note(_route, "Autopilot gave up (" + why + "): " + fallback + ".", true);
@@ -1720,6 +1740,10 @@ namespace KspFlightPlanner.Traffic
                 Quaternion target;
                 if (_myPort != null && _theirPort != null && _station != null)
                     target = DockingAttitude(reference);
+                else if (KlawAiming)
+                    target = KlawAttitude(reference);
+                else if (_klawPoint != Vector3d.zero && _klaw != null)
+                    target = Quaternion.FromToRotation(_klaw.nodeTransform.forward, (Vector3)_klawPoint) * reference.rotation; // the debris trailing behind, before letting go
                 else
                     target = _aim == Vector3d.zero
                         ? reference.rotation

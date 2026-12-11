@@ -25,6 +25,7 @@ namespace KspFlightPlanner.Traffic
         private bool _resizing;
 
         private string _rcsNote;
+        private Route _confirmCancel; // the route whose Cancel was clicked once, asking to be sure
 
         private void Start()
         {
@@ -64,6 +65,13 @@ namespace KspFlightPlanner.Traffic
             }
             else
             {
+                var done = scenario.Routes.Count(Over);
+                if (done > 0 && GUILayout.Button("Clear finished and stopped (" + done + ")"))
+                {
+                    scenario.Routes.RemoveAll(Over);
+                    _confirmCancel = null;
+                }
+                Route remove = null;
                 _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.ExpandHeight(true));
                 foreach (var route in scenario.Routes)
                 {
@@ -99,15 +107,47 @@ namespace KspFlightPlanner.Traffic
                         else if (near && !route.Autopilot)
                             GUILayout.Label("You're flying it. Once you leave, it's checked (planned again if you moved it) and the autopilot comes back on.");
                     }
+                    if (DrawCancel(route)) remove = route;
                     GUILayout.EndVertical();
                 }
                 GUILayout.EndScrollView();
+                if (remove != null)
+                {
+                    PhysicsFlyer.Release(remove);
+                    scenario.Routes.Remove(remove);
+                    ScreenMessages.PostScreenMessage(remove.VesselName + ": route " + (Over(remove) ? "removed" : "cancelled, it stays on the orbit it's on"), 5f,
+                        ScreenMessageStyle.UPPER_CENTER);
+                }
             }
             DrawControllers();
             if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel is Vessel active) DrawRcs(active);
-            if (GUILayout.Button("Close")) _button?.SetFalse();
+            if (PanelWindow.CloseButton()) _button?.SetFalse();
             PanelWindow.Grip(_window, ref _resizing);
             GUI.DragWindow();
+        }
+
+        /// <summary>A route that's done with: finished, or stopped.</summary>
+        private static bool Over(Route route) => route.Finished || route.State == RouteState.Stopped;
+
+        /// <summary>
+        /// Remove (a route that's over), or Cancel (one still going), which asks once more first: the ship stays on the orbit
+        /// it's on, its burns are forgotten and its port booking and controller slots are freed. True to remove it now.
+        /// </summary>
+        private bool DrawCancel(Route route)
+        {
+            if (Over(route)) return GUILayout.Button("Remove");
+            if (_confirmCancel != route)
+            {
+                if (GUILayout.Button("Cancel this route")) _confirmCancel = route;
+                return false;
+            }
+            GUILayout.Label("Cancel " + route.VesselName + "'s route? It stays on the orbit it's on and its next burns aren't made.");
+            GUILayout.BeginHorizontal();
+            var yes = GUILayout.Button("Yes, cancel it");
+            if (GUILayout.Button("Keep it")) _confirmCancel = null;
+            GUILayout.EndHorizontal();
+            if (yes) _confirmCancel = null;
+            return yes;
         }
 
         /// <summary>

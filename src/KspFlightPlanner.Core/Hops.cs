@@ -262,7 +262,8 @@ public static class Hops
     /// <param name="bodies">The planner's bodies: the transfer keeps clear of the parent's other moons (no passing through
     /// the Mun on the way to Minmus). Null ignores them.</param>
     public static HopPlan Down(CelestialBody parent, CelestialBody moon, OrbitalElements craft, double earliestUt, double periapsisAltitudeM,
-        bool soonest = false, double? inclinationDeg = null, ArrivalAim? aim = null, IReadOnlyCollection<CelestialBody>? bodies = null)
+        bool soonest = false, double? inclinationDeg = null, ArrivalAim? aim = null, IReadOnlyCollection<CelestialBody>? bodies = null,
+        CorrectionGoal? correction = null)
     {
         var goal = aim ?? ArrivalAim.Inclined(inclinationDeg);
         if (moon.Orbit is not { } moonOrbit || moon.ParentId != parent.Id) throw new ArgumentException($"{moon.Name} doesn't orbit {parent.Name}.");
@@ -276,20 +277,24 @@ public static class Hops
         var meetUt = FollowDown(parent, moon, craft, earliestUt, inTheWay)?.PeriapsisUt ?? NearMiss(craft, moonOrbit, moon.SoiRadiusM, mu, earliestUt, moonPeriod);
         if (meetUt is { } meet)
         {
-            // Now, or a quarter or half of the way there (a plane fix is cheaper later), whichever costs least.
-            var fixes = new[] { 0, 0.25, 0.5 }.Select(f => earliestUt + f * Math.Max(0, meet - earliestUt)).Distinct().Select(ut =>
+            // Aimed at the natural meeting and, when there's a plan, at its arrival too.
+            var aims = new[] { meet }.Concat(correction?.PlannedArrivalUt is { } planned && planned > earliestUt ? [planned] : Array.Empty<double>()).Distinct();
+            // Now, or a quarter or half of the way there (a plane fix is cheaper later), whichever suits the goal best.
+            var fixes = aims.SelectMany(meetAt => new[] { 0, 0.25, 0.5 }.Select(f => earliestUt + f * Math.Max(0, meet - earliestUt)).Distinct().Select(ut =>
             {
                 try
                 {
                     return (Ut: ut, Result: goal is { } g
-                        ? CorrectTilted(parent, moon, craft, ut, meet, periapsisAltitudeM, g, inTheWay)
-                        : Correct(parent, moon, craft, ut, meet, periapsisAltitudeM, inTheWay));
+                        ? CorrectTilted(parent, moon, craft, ut, meetAt, periapsisAltitudeM, g, inTheWay, correction)
+                        : Correct(parent, moon, craft, ut, meetAt, periapsisAltitudeM, inTheWay, correction));
                 }
                 catch (ArgumentException) { return (Ut: ut, Result: ((NodeBurn?, SoiArrival)?)null); }
-            }).Where(c => c.Result is not null).ToList();
+            })).Where(c => c.Result is not null).ToList();
             if (fixes.Count > 0)
             {
-                var (ut, (fix, arrival)) = (fixes.MinBy(c => c.Result!.Value.Item1?.Total ?? 0) is var c ? (c.Ut, c.Result!.Value) : default);
+                var corrected = CorrectionGoal.Pick(fixes, c => (c.Result!.Value.Item1?.Total ?? 0) + CaptureDv(moon, c.Result!.Value.Item2),
+                    c => c.Result!.Value.Item2.PeriapsisUt, correction);
+                var (ut, (fix, arrival)) = (corrected.Ut, corrected.Result!.Value);
                 return Finish(fix is { } f ? [new FlightBurn($"Course correction to {moon.Name}", ut, f)] : [], arrival, moon, note) with { IsCorrection = true };
             }
             if (craft.Eccentricity >= 1) throw new ArgumentException($"Couldn't find a course correction that passes {moon.Name} at {Km(periapsisAltitudeM)}.");
@@ -428,7 +433,7 @@ public static class Hops
     /// is cheapest. No burn when the path already passes within <see cref="OnCourseM"/>.
     /// </summary>
     private static (NodeBurn? Burn, SoiArrival Arrival) Correct(CelestialBody parent, CelestialBody moon, OrbitalElements path, double ut, double arriveUt,
-        double periapsisAltitudeM, IReadOnlyList<CelestialBody> inTheWay)
+        double periapsisAltitudeM, IReadOnlyList<CelestialBody> inTheWay, CorrectionGoal? goal = null)
     {
         var aim = new Aim(path, parent.Mu, ut, moon, periapsisAltitudeM, (p, from) => FollowDown(parent, moon, p, from, inTheWay));
         if (aim.ArrivalAfter(Vector3d.Zero) is { } now && OnCourse(now, periapsisAltitudeM)) return (null, now);
@@ -436,12 +441,35 @@ public static class Hops
         var at = aim.At;
         var seeds = new List<Vector3d> { Vector3d.Zero };
         var closest = ClosestApproachUt(path, moon.Orbit!, parent.Mu, ut, ut + 2 * Math.Max(arriveUt - ut, 0) + 1);
-        foreach (var t in new[] { closest, arriveUt }.Where(t => t > ut + 60))
+        // Arriving a little sooner or later than planned can make the correction plus the capture much cheaper (after an
+        // ejection that went off, the planned arrival time can need a fast, costly arrival): try a few around it.
+        var left = Math.Max(arriveUt - ut, 0);
+        var shifts = goal?.Kind == ReplanGoal.Soonest ? SoonerShifts : ArrivalShifts;
+        var times = new[] { closest, arriveUt }.Concat(shifts.Select(f => arriveUt + f * left));
+        foreach (var t in times.Where(t => t > ut + 60))
             if (Lambert.Solve(at.Position, Kepler.StateAt(moon.Orbit!, parent.Mu, t).Position, t - ut, parent.Mu, Vector3d.Cross(at.Position, at.Velocity)) is { } s)
                 seeds.Add(s.DepartureVelocity - at.Velocity);
-        var dv = seeds.Select(seed => aim.Tune(seed, at.Velocity.Normalized)).OfType<Vector3d>().OrderBy(v => v.Length).Cast<Vector3d?>().FirstOrDefault()
-                 ?? throw new ArgumentException($"Couldn't find a course correction that passes {moon.Name} at {Km(periapsisAltitudeM)}.");
-        return (NodeBurn.From(at, dv), aim.ArrivalAfter(dv)!);
+        var best = seeds.Select(seed => aim.Tune(seed, at.Velocity.Normalized)).OfType<Vector3d>()
+            .Select(v => (Dv: v, Arrival: aim.ArrivalAfter(v)))
+            .Where(x => x.Arrival is not null)
+            .Select(x => (x.Dv, Arrival: x.Arrival!, Cost: x.Dv.Length + CaptureDv(moon, x.Arrival!)))
+            .ToList() is { Count: > 0 } found ? CorrectionGoal.Pick(found, x => x.Cost, x => x.Arrival.PeriapsisUt, goal) : default;
+        if (best.Arrival is null) throw new ArgumentException($"Couldn't find a course correction that passes {moon.Name} at {Km(periapsisAltitudeM)}.");
+        return (NodeBurn.From(at, best.Dv), best.Arrival);
+    }
+
+    /// <summary>Shifts of the arrival time (as shares of the time left) tried by a course correction.</summary>
+    private static readonly double[] ArrivalShifts = [-0.2, -0.1, -0.05, 0.05, 0.1, 0.2];
+
+    /// <summary>The same, reaching further for sooner arrivals (for <see cref="ReplanGoal.Soonest"/>).</summary>
+    private static readonly double[] SoonerShifts = [-0.5, -0.4, -0.3, -0.2, -0.1, -0.05, 0.05, 0.1];
+
+    /// <summary>The capture burn into a circular orbit at the arrival's periapsis (none in the atmosphere), as <see cref="Finish"/> plans it.</summary>
+    internal static double CaptureDv(CelestialBody destination, SoiArrival arrival)
+    {
+        if (arrival.PeriapsisAltitudeM < destination.AtmosphereHeightM) return 0;
+        var rp = destination.EquatorialRadiusM + arrival.PeriapsisAltitudeM;
+        return Math.Abs(OrbitMath.CircularVelocity(destination.Mu, rp) - OrbitMath.VisViva(destination.Mu, rp, arrival.Path.SemiMajorAxisM));
     }
 
     /// <summary>When a craft on <paramref name="path"/> comes closest to a body on <paramref name="target"/> between the two times.</summary>
@@ -591,7 +619,7 @@ public static class Hops
     /// </summary>
     public static HopPlan Across(CelestialBody origin, CelestialBody destination, CelestialBody parent, OrbitalElements craft, double earliestUt,
         double periapsisAltitudeM, double departureUt, double flightTimeS, double? inclinationDeg = null, ArrivalAim? aim = null,
-        IReadOnlyCollection<CelestialBody>? bodies = null)
+        IReadOnlyCollection<CelestialBody>? bodies = null, CorrectionGoal? correction = null)
     {
         var goal = aim ?? ArrivalAim.Inclined(inclinationDeg);
         if (origin.Orbit is null || destination.Orbit is null || origin.ParentId != parent.Id || destination.ParentId != parent.Id)
@@ -608,7 +636,7 @@ public static class Hops
         SoiArrival leaving; // out of the origin's sphere: the path around the parent the course correction is on
         if (coasting is not null)
         {
-            var (fix, a) = Correct(parent, destination, coasting.Path, correctAt(coasting), arriveUt, periapsisAltitudeM, inTheWay);
+            var (fix, a) = Correct(parent, destination, coasting.Path, correctAt(coasting), arriveUt, periapsisAltitudeM, inTheWay, correction);
             if (fix is { } f) burns.Add(new FlightBurn($"Course correction to {destination.Name}", correctAt(coasting), f));
             arrival = a;
             leaving = coasting;
@@ -671,7 +699,7 @@ public static class Hops
             // The course correction (or one where there was none) takes the tilt as well.
             var ut = correctAt(leaving);
             burns.RemoveAll(b => b.Title == $"Course correction to {destination.Name}");
-            var (fix, a) = CorrectTilted(parent, destination, leaving.Path, ut, arriveUt, periapsisAltitudeM, tilt, inTheWay);
+            var (fix, a) = CorrectTilted(parent, destination, leaving.Path, ut, arriveUt, periapsisAltitudeM, tilt, inTheWay, coasting is not null ? correction : null);
             if (fix is { } f) burns.Add(new FlightBurn($"Course correction to {destination.Name}, {tilt.Short}", ut, f));
             arrival = a;
         }
@@ -810,7 +838,7 @@ public static class Hops
     /// equator; no burn when it already does. Starts from the plain correction (<see cref="Correct"/>), then from no burn.
     /// </summary>
     private static (NodeBurn? Burn, SoiArrival Arrival) CorrectTilted(CelestialBody parent, CelestialBody destination, OrbitalElements path, double ut,
-        double arriveUt, double altitudeM, ArrivalAim inclinationDeg, IReadOnlyList<CelestialBody> inTheWay)
+        double arriveUt, double altitudeM, ArrivalAim inclinationDeg, IReadOnlyList<CelestialBody> inTheWay, CorrectionGoal? goal = null)
     {
         SoiArrival? Follow(OrbitalElements p, double from) => FollowDown(parent, destination, p, from, inTheWay);
         if (Follow(path, ut) is { } now && Math.Abs(now.PeriapsisAltitudeM - altitudeM) < OnCourseM && inclinationDeg.Met(now)) return (null, now);
@@ -818,7 +846,7 @@ public static class Hops
         var seeds = new List<Vector3d>();
         try
         {
-            if (Correct(parent, destination, path, ut, arriveUt, altitudeM, inTheWay).Burn is { } plain) seeds.Add(ToVector(at, plain));
+            if (Correct(parent, destination, path, ut, arriveUt, altitudeM, inTheWay, goal).Burn is { } plain) seeds.Add(ToVector(at, plain));
         }
         catch (ArgumentException) { }
         seeds.Add(Vector3d.Zero);

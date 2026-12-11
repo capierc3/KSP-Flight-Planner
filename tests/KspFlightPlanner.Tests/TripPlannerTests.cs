@@ -142,7 +142,33 @@ public sealed class TripPlannerTests : IDisposable
 
         Assert.Equal(["Course correction to Moho", "Capture at Moho (10 km)"], again.Burns.Select(b => b.Title));
         Assert.Equal(10_000, again.Arrival.PeriapsisAltitudeM, 500.0);
-        Assert.InRange(again.DeltaV, soonest.DeltaV - soonest.LeaveDv, soonest.DeltaV); // no second ejection
+        // No second ejection; a correction that arrives a little sooner or later can make the capture cheaper than planned.
+        Assert.InRange(again.DeltaV, 0.8 * (soonest.DeltaV - soonest.LeaveDv), soonest.DeltaV);
+    }
+
+    [Fact]
+    public void Re_plan_goals_keep_the_arrival_or_trade_it_for_dv()
+    {
+        var now = 4_810_000.0;
+        var (kerbin, moho) = (Body("Kerbin"), Body("Moho"));
+        var lko = new OrbitalElements(kerbin.EquatorialRadiusM + 80_000, 0, 0, 0, 0, 0.3, now);
+        var plan = TripPlanner.Options(kerbin, moho, lko, now + 120, 10_000, _bodies).MinBy(o => o.DepartureUt)!;
+        var leave = plan.Legs[0].Plan.Burns[0];
+
+        // Flown 40 m/s hot: well off the plan.
+        var escaping = Rendezvous.OrbitAfter(leave.Ut, leave.Burn with { Prograde = leave.Burn.Prograde + 40 }, lko, kerbin.Mu);
+        TripOption Again(CorrectionGoal goal) => TripPlanner.Options(kerbin, moho, escaping, leave.Ut + 600, 10_000, _bodies, correction: goal)[0];
+        var keep = Again(CorrectionGoal.Keep(plan.ArrivalUt));
+        var cheapest = Again(CorrectionGoal.Cheapest(plan.ArrivalUt));
+        var soonest = Again(CorrectionGoal.Soonest(null, plan.ArrivalUt));
+        Show(keep, now);
+        Show(cheapest, now);
+        Show(soonest, now);
+
+        Assert.True(cheapest.DeltaV <= keep.DeltaV + 1);
+        Assert.True(cheapest.DeltaV <= soonest.DeltaV + 1);
+        Assert.True(soonest.ArrivalUt <= cheapest.ArrivalUt + 1);
+        Assert.True(Math.Abs(keep.ArrivalUt - plan.ArrivalUt) <= Math.Abs(cheapest.ArrivalUt - plan.ArrivalUt) + 3600);
     }
 
     [Fact]
@@ -316,5 +342,24 @@ public sealed class TripPlannerTests : IDisposable
         Assert.Equal(100_000, polar.Arrival.PeriapsisAltitudeM, 500.0);
         Assert.Contains(polar.Legs[0].Plan.Departure, b => b.Title.EndsWith("inclined 90°"));
         Assert.InRange(polar.DeltaV - flat.DeltaV, -5, 60);
+    }
+
+    [Fact]
+    public void Going_to_another_planet_offers_leaving_soon_within_the_craft_dv()
+    {
+        var now = 1_000_000.0;
+        var options = TripPlanner.Options(Body("Kerbin"), Body("Duna"), Circular("Kerbin", 100_000), now + 120, 100_000, _bodies, deltaVLeft: 5000);
+        var soon = Assert.Single(options, o => o.Label.StartsWith(TripPlanner.LeaveSoonLabel));
+        Assert.InRange(soon.DepartureUt, now, now + 120 + TripPlanner.LeaveSoonS + 3600);
+        Assert.True(soon.DeltaV <= 5000 * (1 - TripPlanner.LeaveSoonMargin) + 50, $"{soon.DeltaV:0} m/s");
+        Assert.True(soon.ArrivalUt <= options.Where(o => o.DepartureUt < now + TripPlanner.LeaveSoonS + 3600).Min(o => o.ArrivalUt) + 1);
+    }
+
+    [Fact]
+    public void Leaving_soon_is_offered_even_when_the_craft_is_short()
+    {
+        var now = 1_000_000.0;
+        var options = TripPlanner.Options(Body("Kerbin"), Body("Duna"), Circular("Kerbin", 100_000), now + 120, 100_000, _bodies, deltaVLeft: 900);
+        Assert.Single(options, o => o.Label.StartsWith(TripPlanner.LeaveSoonLabel));
     }
 }

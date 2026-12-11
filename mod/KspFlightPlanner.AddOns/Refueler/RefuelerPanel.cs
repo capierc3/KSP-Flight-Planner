@@ -66,7 +66,7 @@ namespace KspFlightPlanner.Refueler
             if (stack == null) GUILayout.Label("Not flying a vessel.");
             else _view.Draw(stack.persistentId);
             GUILayout.EndScrollView();
-            if (GUILayout.Button("Close")) _button?.SetFalse();
+            if (PanelWindow.CloseButton()) _button?.SetFalse();
             PanelWindow.Grip(_window, ref _resizing);
             GUI.DragWindow();
         }

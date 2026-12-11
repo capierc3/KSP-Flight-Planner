@@ -106,6 +106,27 @@ public sealed class SettingsRepository(PlannerDatabase database)
     public void SaveLastMissionId(long? id) => Write(LastMissionKeyForSave, id?.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
+    /// How much a re-plan may change a flight (Δv in m/s, time in hours) before the Flight pane asks which version to
+    /// use; null for each not set. Kept apart from <see cref="AppSettings"/>: the Flight pane edits it, not the Settings window.
+    /// </summary>
+    public (double? DeltaV, double? Hours) LoadReplanLimits()
+    {
+        var values = ReadAll();
+        static double? Number(string? text) =>
+            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : null;
+        return (Number(values.GetValueOrDefault(ReplanDvKey)), Number(values.GetValueOrDefault(ReplanHoursKey)));
+    }
+
+    public void SaveReplanLimits(double deltaV, double hours)
+    {
+        Write(ReplanDvKey, deltaV.ToString(CultureInfo.InvariantCulture));
+        Write(ReplanHoursKey, hours.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private const string ReplanDvKey = "flight.replan_dv";
+    private const string ReplanHoursKey = "flight.replan_hours";
+
+    /// <summary>
     /// The player's say on vessels docked into others, by the docked vessel's name: true counts it as a craft of its own,
     /// false as part of the stack it's docked in. Missing names take the default rule. One set per save.
     /// </summary>

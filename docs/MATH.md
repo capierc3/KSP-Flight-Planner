@@ -10,12 +10,12 @@ Each section has the formulas, a worked example, the code that implements them a
 
 - **1. Foundations** — 1.1 Constants and body data; 1.2 Circular orbits: speed and period; 1.3 Vis-viva: speed anywhere on an orbit; 1.4 Where things are at a given time: Kepler's equation; 1.5 Orbital elements from position and velocity; 1.6 Sphere of influence; 1.7 Atmosphere; 1.8 Maneuver-node axes; 1.9 Surface positions: latitude, longitude and distance
 - **2. Changing your orbit around one body** — 2.1 Hohmann transfer: changing circular orbit altitude; 2.2 Elliptical orbits; 2.3 Plane changes; 2.4 Synchronous (stationary) orbit; 2.5 Deorbiting; 2.6 Landing at a chosen spot; 2.7 Launching into an inclined orbit; 2.8 Quick burns from where you are; 2.9 Landing at a spot from where you are; 2.10 Changing the inclination from where you are
-- **3. Going to another planet** — 3.1 Escaping a body and arriving at another (hyperbolic burns); 3.2 Interplanetary Hohmann: phase angle, timing, v∞; 3.3 Ejection angle: where in your parking orbit to burn; 3.4 Real launch windows: Lambert's problem and porkchop plots; 3.5 Orbits around the Sun (Kerbol); 3.6 Transfers to custom locations; 3.7 Between a planet and its moons: transfer, course correction and capture; 3.8 Trips anywhere: routes, launch windows and options; 3.9 Arriving in a chosen inclination (a polar orbit at the Mun); 3.10 The next window to every planet
-- **4. Meeting a craft in orbit (rendezvous)** — 4.1 How a rendezvous is planned; 4.2 Matching planes; 4.3 Phase angle, waiting, and phasing orbits; 4.4 The intercept: Lambert's problem again; 4.5 When and where to launch; 4.6 Starting from a craft around another body; 4.7 Meeting from an orbit still on its way in
-- **5. Deploying a satellite constellation** — 5.1 Resonant orbits for satellite constellations; 5.2 Burn times and node values
+- **3. Going to another planet** — 3.1 Escaping a body and arriving at another (hyperbolic burns); 3.2 Interplanetary Hohmann: phase angle, timing, v∞; 3.3 Ejection angle: where in your parking orbit to burn; 3.4 Real launch windows: Lambert's problem and porkchop plots; 3.5 Orbits around the Sun (Kerbol); 3.6 Transfers to custom locations; 3.7 Between a planet and its moons: transfer, course correction and capture; 3.8 Trips anywhere: routes, launch windows and options; 3.9 Arriving in a chosen inclination (a polar orbit at the Mun); 3.10 The next window to every planet; 3.11 Leave soon, arrive as soon as the Δv allows; 3.12 Long escape burns: periapsis kicks
+- **4. Meeting a craft in orbit (rendezvous)** — 4.1 How a rendezvous is planned; 4.2 Matching planes; 4.3 Phase angle, waiting, and phasing orbits; 4.4 The intercept: Lambert's problem again; 4.5 When and where to launch; 4.6 Starting from a craft around another body; 4.7 Meeting from an orbit still on its way in; 4.8 Sweeping debris: the cheapest a meeting can be, deorbit and climb back
+- **5. Deploying a satellite constellation** — 5.1 Resonant orbits for satellite constellations; 5.2 Burn times and node values; 5.3 Respacing satellites in one orbit
 - **6. Budgeting a mission** — 6.1 The Δv map and mission budgets; 6.2 Transfer legs: a chosen launch window; 6.3 Deploy steps: a constellation released at a stop; 6.4 Rendezvous legs: meeting a placed craft
 - **7. Your rocket: Δv and TWR** — 7.1 A vessel's remaining Δv (rocket equation); 7.2 TWR at every landing and lift-off; 7.3 Which engine for a stage? (engine chart); 7.4 Δv as fuel: what each phase burns, and refuelling a craft
-- **8. Flights: following a plan and looking back** — 8.1 Flying a plan: how far off it you are; 8.2 Re-planning a rendezvous; 8.3 The flight log: Δv a flight used; 8.4 The flight report: ascent losses, burns and touchdowns; 8.5 Filling a warp from the orbit; 8.6 The flight map; 8.7 Ascent coach: what the climb did; 8.8 Ascent coach: the best climb for this rocket
+- **8. Flights: following a plan and looking back** — 8.1 Flying a plan: how far off it you are; 8.2 Re-planning a rendezvous; 8.3 The flight log: Δv a flight used; 8.4 The flight report: ascent losses, burns and touchdowns; 8.5 Filling a warp from the orbit; 8.6 The flight map; 8.7 Ascent coach: what the climb did; 8.8 Ascent coach: the best climb for this rocket; 8.9 Re-planning a trip: keep, cheapest or soonest
 - **9. Aerobraking** — 9.1 Air density and temperature with height; 9.2 Pass by pass; 9.3 Choosing the periapsis; 9.4 Flying it: following a pass and measuring the drag; 9.5 Aerobraking at the end of a trip
 - **10. Background trips** — 10.1 Flying a burn without flying the craft; 10.2 The fuel a background burn uses; 10.3 Staying on course, and planning again; 10.4 Trips that end in an orbit
 - **11. Day and night** — 11.1 Night on the surface, and the next sunset; 11.2 Night in orbit
@@ -29,6 +29,8 @@ Each section has the formulas, a worked example, the code that implements them a
 - A polar (or any inclined) orbit around another body, set on the way there: §3.9; turning the orbit you're in: §2.10
 - A trip to another planet, and its launch window: §3.2, §3.4
 - Which planet has the next launch window: §3.10
+- Leaving now (not waiting for a window) and getting there fast: how much Δv it takes: §3.11
+- A long ejection burn split over several orbits (periapsis kicks): §3.12
 - Burns from your orbit to a moon (Mun, Minmus) and into orbit there, or back to the planet: §3.7
 - Burns from where you are to anywhere else (Duna, Mun → Minmus, Mun → Duna), with a choice of windows: §3.8
 - Landing at a crater, flag or waypoint: §2.6, §1.9; flying it from your real orbit: §2.9
@@ -823,7 +825,8 @@ Moon to moon (Mun → Minmus) and planet to planet are hops *across*: §3.8.
 
 - the **cheapest** window;
 - the **fastest** flight among cells costing at most 1.25 × the cheapest;
-- the cheapest flight **leaving at the first chance**. It's left out when the cheapest window is already near (within 5 % of a synodic period).
+- the cheapest flight **leaving at the first chance**. It's left out when the cheapest window is already near (within 5 % of a synodic period);
+- **leave soon, arrive soonest** (§3.11): leaving within two Kerbin days, the soonest arrival for 90 % of the craft's Δv (less the legs before the hop across), or 1.5 × the cheapest leaving soon when the save doesn't know the craft's Δv. It keeps its name whatever else it's best at. When the craft's Δv doesn't stretch to leaving that soon, it's planned at the 1.5 × budget anyway, and the fuel note says how short the craft is.
 
 Each is planned in full. Then each is named for what it's best at, by its planned burns: *cheapest*, *arrives soonest*, *shortest flight* (time in space) or *leaves soonest*. One that's best at nothing is dropped. A trip down to a tilted moon (§3.7) offers its cheapest window and leaving at once in the same way. Each option shows its total split three ways, summed over the trip's legs: **to leave** (each leg's first burn, or its course correction when already on the way), **on the way** (aim and mid-course burns, §3.9) and **to capture** (none where the air brakes). From a round 80 km Kerbin orbit to a 30 km Mun orbit that's 1,114 m/s: **853 to leave + 262 to capture**. The total people quote for "a Mun transfer" (about 860) is only the first part.
 
@@ -936,6 +939,92 @@ Duna's matches the Transfer Planner's best window from UT 0. Once it has gone, t
 
 - Code: `TransferWindows.All`, `TransferWindows.Next`; the pane: `TransferWindowsViewModel`; tested in `TransferWindowsTests`
 - Source: as §3.4 (porkchop plots); the synodic period from §3.2
+
+### 3.11 Leave soon, arrive as soon as the Δv allows
+
+A launch window is the cheapest time to go, but it can be a year off. Leaving *now* (within a day or two) works too, only it costs more: the planets aren't lined up, so the transfer has to cut across. And with Δv to spare, any trip can be faster by flying a hotter orbit than the cheapest one. Both are the same search: over departures in the next few days, which transfer arrives first for a given Δv?
+
+It uses the same Lambert solutions as the porkchop plot (§3.4), on a different grid: departures from the earliest date to the leave-by date (13 steps), flight times from 10 % to 200 % of Hohmann's (§3.2, 240 steps). Each cell's cost is the ejection plus capture Δv from the parking orbits (§3.1).
+
+```
+soonest(B) = the (t_dep, T) with t_dep in [t0, t0 + slack] and Δv_eject + Δv_capture ≤ B   that has the least t_dep + T
+```
+
+The grid gives a first answer. Then, for nine departures around it (four rounds, each four times finer), the shortest flight time within budget is found by stepping down from the last answer until it no longer fits, then bisecting between the two (30 halvings). Near the shortest flight that fits, cost falls as flight time grows, so that edge is clean.
+
+**How much Δv do I need?** The Transfer Planner (Plan) lists the trade: the cheapest transfer leaving soon (the grid's cheapest, narrowed as `TransferPlanner.Plan` does, keeping the departure in the leave-by span), then `soonest(B)` for B = 1.1, 1.25, 1.5, 1.75, 2, 2.5 and 3 × that. A row that gains less than 3 % of the last one's flight time is dropped. Pick a row and it becomes the outbound window, so the mission Δv budget (launch, transfer, landing) shows the whole craft's need. Type the Δv you'll have and the soonest trip it affords is added. In Fly, Go to adds the same search as one more trip option (§3.8).
+
+The Δv is the ideal Oberth burn from a round parking orbit, like every porkchop figure. Aerobraking or flying by needs no capture Δv, but a fast trip arrives fast, so those rows show the arrival speed (v∞): an aerobrake that's fine at 3 km/s may not be at 9.
+
+Worked example — Kerbin (80 km) to a 200 km orbit around Jool, from UT 0, leaving within 2 days (`TransferPlannerTests.Leave_soon_options_trade_dv_for_time_and_leave_in_time`). Jool's best window is about 200 days off (§3.10), so leaving now already costs over twice as much:
+
+| Leaves after | Flight | Leave + capture | Total |
+|---|---|---|---|
+| 12.0 h | 709 d | 8,364 + 3,308 | **11,672 m/s** (cheapest leaving soon) |
+| 7.3 h | 495 d | 8,866 + 3,973 | 12,839 m/s |
+| 1.3 h | 406 d | 9,805 + 4,785 | 14,590 m/s |
+| 2.7 h | 327 d | 11,338 + 6,170 | 17,508 m/s |
+| 0 | 279 d | 12,860 + 7,566 | 20,426 m/s |
+| 0 | 246 d | 14,358 + 8,985 | 23,343 m/s |
+| 0 | 201 d | 17,321 + 11,858 | 29,179 m/s |
+
+Each extra 1,000 m/s buys less time: the capture grows along with the ejection, since arriving faster costs as much as leaving faster. For a satellite to Jool *now* that means 11.7 km/s past low Kerbin orbit the slow way, and about 14.6 km/s to get there in about 400 days. (A probe that aerobrakes or flies by drops the capture column but arrives at Jool much faster.)
+
+- Code: `TransferPlanner.Soonest`, `TransferPlanner.LeaveSoonOptions`; in Fly: `TripPlanner.Windows` (option *Leave soon, arrive soonest*); in Plan: the Transfer Planner's *Leave soon* list (`TransferPlannerViewModel.RecalculateSoon`); tested in `TransferPlannerTests` and `TripPlannerTests.Going_to_another_planet_offers_leaving_soon_within_the_craft_dv`
+- Source: as §3.4 (Lambert's problem; Curtis, *Orbital Mechanics for Engineering Students*, ch. 5 and 8); the soonest arrival for a budget is a constrained search over the same solutions
+
+### 3.12 Long escape burns: periapsis kicks
+
+*Code: `LongBurns.Split` in `src/KspFlightPlanner.Core/LongBurns.cs`, used by the Flight pane (`FlightViewModel.WithKicks`).*
+
+The planner treats every burn as instant. A long one isn't: a low-thrust engine (a NERV) burning 11 minutes in a
+32-minute low Kerbin orbit sweeps over 120° of it. Held on the node's fixed direction, the second half of the burn points
+partly down at the planet. The usual cure is **periapsis kicks**: burn prograde at the ejection's spot for a few minutes,
+coast one (now longer) orbit back to the same spot, burn again, and only on the last pass do the rest of the ejection.
+
+**Why the spot repeats.** An instant burn happens at a point of the orbit, so the new orbit still goes through that point,
+and a closed orbit comes back to every point once a period. A prograde kick leaves the velocity's direction unchanged there,
+so after kicks totalling *K* the craft passes the spot with the same direction and speed *v + K*. The last burn is then
+
+&nbsp;&nbsp;&nbsp;&nbsp;Δv_last = (v + Δv_planned) − v̂·(v + K)
+
+which leaves the spot at the planned time with exactly the planned velocity: the window, the course correction and the
+capture after it don't change.
+
+**How much the kicks can take.** Kicks raise the apoapsis, which must stay clear of moons: at most the lowest moon's
+periapsis less 1.5 of its spheres of influence (and 90 % of the planet's own sphere). The prograde speed at the spot whose
+orbit reaches that cap, from vis-viva (§1.3), is found by bisection; *K_max* is that less *v*. Each kick is as long as the
+longest burn allowed: 3 minutes, and no more than 30° of the orbit (±15° about the node) where the craft is fastest, on
+the last kick at the spot, t ≤ 30° · r / v_cap. Held on the node's fixed direction, a burn 15° from it pushes
+1 − cos 15° ≈ 3½ % sideways at its ends (about 1 % over the burn); a burn sweeping much more throws the orbit off the
+plan. From the rocket equation (§7.1) a burn of *t* seconds gives Δv = vₑ·ln(m₀ / (m₀ − F·t/vₑ)). The number of kicks is
+*n* = ⌈K_max / Δv_kick⌉. The thrust and mass are the live craft's (kRPC: its mass, and the thrust of the engines running
+now, with their limiters) when it's the one being flown; otherwise the save's, which counts every engine on the craft.
+
+**Timing.** The first kick must be on a pass over the spot in the starting orbit, so the orbits after the *n* kicks must add
+up to a whole number of starting orbits. Equal kicks of *K/n* give periods P₁ … Pₙ (each from vis-viva and Kepler's third
+law, §1.2); the sum grows with *K*, so *K* is fine-tuned by bisection until ΣPⱼ = laps · P₀, with laps the largest whole
+number that ΣPⱼ(K_max) reaches and that still starts after now plus the lead time. The kicks are then at
+T − laps·P₀, plus P₁, plus P₂, …, and the final burn at the planned time T.
+
+**What it can't do.** The kicks can only take the craft up to (just under) escape speed at the spot: everything beyond —
+the hyperbolic excess v∞ — has to be in the last burn, which may still be long. The Flight pane says so, with the advice to
+start it half early, hold the node, and re-plan after it so the course correction takes up what the long burn left over.
+
+**Worked example (Kerbin → Jool, leaving soon).** Low Kerbin orbit at 80 km: r = 680 km, μ = 3.5316 × 10¹² m³/s²,
+v = √(μ/r) = 2,279 m/s, escape speed √(2μ/r) = 3,223 m/s. The Mun's periapsis is 12,000 km and its sphere 2,430 km, so
+the cap is 12,000 − 1.5 × 2,430 = 8,356 km from Kerbin's centre (7,756 km up). An orbit from 680 km to 8,356 km has
+a = 4,518 km and speed at the spot √(μ(2/r − 1/a)) = 3,099 m/s, so K_max = 820 m/s. A 30 t craft with one NERV
+(60 kN, 800 s, vₑ = 7,845 m/s) gains 272 m/s in about 2¼ minutes, so the 2,700 m/s ejection (19 minutes) becomes three
+kicks. At the cap the speed at the spot is 3,099 m/s, so 30° is 0.524 × 680,000 / 3,099 = 115 s: kicks of at most
+about 205 m/s, so four of 204 m/s (1¾ min each), and a last burn of 1,884 m/s (about 13 minutes from the lighter craft) —
+the kicks took the first 30 % of the burn, and everything past escape stays in the last one.
+
+**After a burn that went off.** Re-planning on the way out corrects the course (§3.7). The correction is tried for
+arriving at the planned time, at the closest approach, and 5, 10 and 20 % of the time left sooner or later; the one with
+the least correction *plus capture* wins (the capture from vis-viva at the arrival's periapsis, as in §3.1). Held to the
+planned time, an ejection that went off can need a fast arrival and a capture twice the plan's.
+- Source: [Gravity loss (Wikipedia)](https://en.wikipedia.org/wiki/Gravity_loss) on long burns; perigee kicks as flown by ESA's SMART-1 and NASA's lunar probes ([SMART-1 (Wikipedia)](https://en.wikipedia.org/wiki/SMART-1)); vis-viva and Kepler's third law as in §1.2–1.3; rocket equation as in §7.1
 
 ## 4. Meeting a craft in orbit (rendezvous)
 
@@ -1129,6 +1218,41 @@ Example (`RouteReplanTests`): back from the Mun, periapsis 95 km, apoapsis 11,40
 - Code: `ArrivalMeet.Plan`, `.Needed` (Core); `FromHereViewModel.PlanRendezvous` (App); `RouteReplan.Plan`
 - Source: §2.3 (a plane change costs least done with another burn at the same point), §2.8, §4.1, §4.6
 
+### 4.8 Sweeping debris: the cheapest a meeting can be, deorbit and climb back
+
+Three bits of maths behind the debris sweep (the rules of the tool are in [DEBRIS-SWEEP.md](DEBRIS-SWEEP.md)).
+
+**The cheapest a meeting can possibly be.** Meeting a craft in another plane means turning your velocity through the angle Δi between the two planes. Turning a velocity of size v through Δi costs at least 2·v·sin(Δi/2) (§2.3), and it's cheapest where you fly slowest. Neither orbit is slower anywhere than at its apoapsis (vis-viva, §1.2):
+
+```
+cos Δi = n̂_chaser · n̂_target                       (the angle between the orbit normals)
+v_a    = √( μ·(1 − e) / (a·(1 + e)) )              (speed at apoapsis)
+floor  = 2 · min(v_a,chaser, v_a,target) · sin(Δi / 2)
+```
+
+No meeting can cost less than this. A planned meeting can only cost more: it changes height and timing on top of the plane change.
+
+Worked example (`DebrisSweepTests`): from a 90 km equatorial orbit to debris at 120 km tilted 3°. Both orbits are round, so v_a is the circular speed, slowest at 120 km: √(3.5316 × 10¹² / 720,000) = 2,214.7 m/s. The floor is 2 · 2,214.7 · sin(1.5°) = **115.9 m/s**. The planned meeting costs **166.1 m/s**.
+
+**Deorbit.** The deorbit burn is §2.5's: retrograde at apoapsis, to put the periapsis deep in the air. The craft and the debris are joined, so it pushes both. The Δv is the same; the fuel isn't (below).
+
+**Climbing back after letting go.** 30 s after the deorbit burn, the craft burns alone until its periapsis is back at a safe height. The periapsis follows the angular momentum, h = r·v_horizontal (r_p = h² / (μ·(1 + e))), so the burn is made along the horizon: in the orbit plane, square to the radius. A prograde burn would spend part of itself on the rate it's falling at. Its size is found by bisection: try a Δv, work out the new orbit from the state (§1.3), keep the half where the periapsis crosses the height wanted. Below escape, the periapsis rises steadily with it.
+
+Soon matters. The deorbit leaves both craft heading down from the burn point, and in low orbit the craft is soon both falling and barely above the periapsis it wants. A probe from 80 km (debris on a round 80 km orbit, deorbited to 22 km with 51.6 m/s), climbing back to 75 km:
+
+| Climb after | 0 s | 15 s | 30 s | 60 s | 120 s |
+|---|---|---|---|---|---|
+| Δv | 47.1 m/s | 47.4 m/s | **48.4 m/s** | 53.0 m/s | 85.6 m/s |
+
+Worked example (`DebrisSweepTests`): debris at 110 km tilted 1°. Deorbit to 22 km: **74.9 m/s** retrograde. Climb back to a 75 km periapsis 30 s later: **46.8 m/s**. That's less than the deorbit, because the craft only climbs to 75 km, not back to 110 km.
+
+**Fuel, with the klaw on.** Every burn takes m_fuel = m₀·(1 − e^(−Δv/(Isp·g₀))) (§7.1, §7.4), where m₀ is whatever is being pushed. Moving fuel between the two craft through the klaw doesn't change their total mass, so the deorbit burn's m₀ is both craft together, whichever engine makes it. The climb back pushes the craft alone, with the fuel it took and less what the deorbit burned.
+
+Worked example (`DebrisSweepTests`): an Ant on a half-full FL-T50 (the sweeper) grabs a spent FL-T50 with 6 LF and 8 Ox and no engine. All of it fits, so it all comes across. The deorbit burn of 25 m/s then pushes both craft (0.275 t) at 315 s: 0.275 · (1 − e^(−25/3,089)) = **2.2 kg**.
+
+- Code: `DebrisSweep.PlaneChangeFloor`, `.ClimbBack`, `.Fuel`, `Rendezvous.Deorbit` (Core); `SweepFlyer.DvToPeriapsis`, `.FuelFor`, `.OnRails` (mod); tested in `DebrisSweepTests`
+- Source: §2.3 (plane change), §1.2 (vis-viva), §2.5 (deorbit), §7.1 (Tsiolkovsky rocket equation); Curtis 6.12 (plane change manoeuvres) and 2.6 (vis-viva)
+
 ## 5. Deploying a satellite constellation
 
 Dropping several satellites evenly around one orbit from a single carrier.
@@ -1198,6 +1322,35 @@ The same deployment from an 80 km circular orbit (r₀ = 680,000 m) adds step 0 
 
 - Code: `ResonantDeployment.Plan`; tested in `FlightTests`
 - Source: vis-viva (§1.3); §5.1 for the carrier orbit
+
+### 5.3 Respacing satellites in one orbit
+
+Satellites meant to share one circular orbit (radius a*, period T*) drift apart only when their periods differ: each orbit, a satellite with period T gains on the ring by 360° × (T* − T) / T. To space them again, each one is sent to a **slot**: a point that moves round the orbit at the ring's rate, slot(t) = s₀ + 360° × (t − t₀) / T*. Angles round the ring are the argument of latitude u = ω + ν (true longitude Ω + ω + ν on an equatorial ring).
+
+**Fixing a period alone** changes the speed at radius r from vis-viva on the old semi-major axis to vis-viva on a* (§1.3). For a small period error ΔT on a circular orbit, T ∝ a^(3/2) and v ∝ a^(−1/2) give:
+
+```
+Δv = √(μ·(2/r − 1/a*)) − √(μ·(2/r − 1/a))  ≈  v·ΔT / (3T)
+```
+
+**Phasing to a slot, then transferring.** From a point at radius r₁ (an apsis of the satellite's orbit), it burns into a phasing orbit of period T_ph through r₁, flies k whole laps back to r₁, burns into the Hohmann transfer to a* (a_tr = (r₁ + a*)/2, half a transfer t_tr = π·√(a_tr³/μ)) and circularises 180° on. It must arrive in its slot:
+
+```
+D    = (u₁ + 180° − s₀ − 360°·(t₁ + t_tr − t₀)/T*)  mod 360°      where it would land against the slot with no phasing
+T_ph = T*·(m + D/360°) / k                                         m = whole number
+a_ph = ∛(μ·T_ph² / 4π²)                                             (§2.4)
+burns: √(μ(2/r₁ − 1/a_ph)) − v₁,   then √(μ(2/r₁ − 1/a_tr)) − √(μ(2/r₁ − 1/a_ph)),   then √(μ/a*) − √(μ(2/a* − 1/a_tr))
+```
+
+The phasing orbit's far side 2·a_ph − r₁ must stay above the air and inside the SOI. When T_ph lies between the satellite's own period and the transfer's, the phasing burn is just part of the transfer burn, so respacing on the way to a new altitude costs nothing extra. When r₁ = a* there's no transfer: the second burn simply returns it to the circular orbit, and this is the classic phasing manoeuvre. The other way is to **wait** in its own orbit until the transfer from where it is lands it in its slot, as for a rendezvous (§4.3); with two periods close together that wait is long.
+
+Worked example — Kerbin's synchronous ring, r = a* = 3,463,334.06 m (μ = 3.5316×10¹² m³/s², T* = 21,549.43 s, v = 1,009.81 m/s):
+
+1. **Period fix:** a relay 2 s short of T* has a = 3,463,119.77 m; Δv = 1,009.81 − 1,009.78 = **0.0312 m/s** (the approximation gives 1,009.81 × 2 / (3 × 21,549.43) = 0.0312 m/s too)
+2. **Phasing:** a relay 30° behind its slot, so D = −30° → 330°. Over k = 10 laps with m = 9: T_ph = 21,549.43 × (9 + 330/360) / 10 = **21,369.85 s**, a_ph = 3,444,066.5 m, far side at 2,824.8 km. Burn √(μ(2/r − 1/a_ph)) − v = 1,006.98 − 1,009.81 = **−2.83 m/s** (retrograde: a shorter period gains), and +2.83 m/s ten laps (9.9 Kerbin days) later: **5.66 m/s** in all
+
+- Code: `RelayPlanner.Plan` (and `RelayRing.AngleRound`); tested in `RelayPlannerTests`, which flies each plan's burns on Kepler orbits and checks every satellite ends circular, at a*, in its slot
+- Source: Curtis ch. 6 (Hohmann transfers and phasing maneuvers); [Orbit phasing (Wikipedia)](https://en.wikipedia.org/wiki/Orbit_phasing); vis-viva (§1.3) and Kepler's third law (§2.4) for the period fix
 
 ## 6. Budgeting a mission
 
@@ -1699,6 +1852,42 @@ Checked against a rocket whose drag area (1.5 m²) and engines are known: the fi
 - Code: `AscentSimulator.For`, `AscentSimulator.Fly`, `AscentSimulator.Optimize` (`Core/Ksp/AscentSimulator.cs`), shown by `FlightReportViewModel`; tested in `AscentCoachTests` (a known rocket flown with plain physics)
 - Source: equations of motion along the flight path, Curtis 11.2; KSP engines (fixed fuel flow, Isp against pressure), KSP wiki *Specific impulse*
 
+### 8.9 Re-planning a trip: keep, cheapest or soonest
+
+*Code: `CorrectionGoal` and `ReplanLimits` in `src/KspFlightPlanner.Core/`, `Hops.Correct`, `Hops.Down` and
+`MissionFlights` (`MissionPlanContext.TripGoal`); the Flight pane's `ReplanTransferAsync`, `ReplanTripAsync`,
+`ReplanMissionAsync` and `Offer`.*
+
+Re-planning a transfer, a Go to trip, or a mission's trip step (from the craft's real orbit) plans three versions from
+the craft's real orbit or path. For a mission, the versions differ only in the step being flown; the steps after it follow
+on from where each leaves the craft, and the window picked becomes the leg's window for the next re-plan:
+
+- **Keep the plan.** Before leaving: the same launch window (§3.4). On the way: the course correction (§3.7) whose
+  arrival is nearest the planned one, taking the cheapest of those within an hour of the nearest.
+- **Cheapest.** Before leaving: the cheapest window from now. On the way: the correction with the least correction
+  **plus capture** Δv, wherever it arrives.
+- **Soonest.** Before leaving: the window arriving first that the craft's Δv allows. On the way: the earliest arrival whose
+  correction plus capture is within 90 % of the craft's Δv (or 1.5 × the cheapest when that isn't known).
+
+**The arrivals tried.** For each correction time (now, a quarter and half way there), Lambert's problem (§3.4) is solved
+from the craft's path to where the destination will be at a set of arrival times: the natural closest approach, the
+planned arrival, and that ±5, 10 and 20 % of the time left (for Soonest, down to −50 %). Each is fine-tuned to pass at
+the right height (§3.7), and its capture at that periapsis is circular speed less the hyperbola's speed, from vis-viva
+(§1.3). The goal then picks one, as above.
+
+**When to ask.** The kept version is compared with the plan it replaces, counting only the burns still to fly: it's used
+straight away when its Δv moves by no more than 100 m/s, its next burn by no more than an hour, and its arrival by no more
+than an hour or 1 % of the time left to it, whichever is more (both limits can be changed in the Flight pane). Otherwise
+the three versions are shown, with their differences, to pick from; two within 10 m/s and an hour of each other show as
+one.
+
+*Worked example (from the tests).* A Kerbin → Moho ejection flown 40 m/s hot. Planned again on the way out: keeping the
+plan and the cheapest are the same, 3,855 m/s (correction 8.8 h on, arriving after 43.6 days); the soonest is 4,934 m/s
+and arrives after 20.5 days. The Δv moved by over 100 m/s from the plan, so the pane shows "Keep the plan · cheapest" and
+"Soonest arrival" to pick from.
+
+- Source: Lambert's problem as in §3.4 (Curtis ch. 5); vis-viva as in §1.3
+
 ## 9. Aerobraking
 
 Dip the periapsis into a planet's air and drag slows the craft at the bottom of each orbit. Each pass takes speed off where the craft is fastest, so the apoapsis comes down while the periapsis stays put (it drops a little). Speed taken off for free is Δv not burned. The **Aerobraking** pane (Tools menu, inputs in the Calculators pane) shows what each pass does, and can pick the periapsis (§9.3).
@@ -1961,7 +2150,7 @@ speed = |v_craft(t_c) − v_goal(t_c)|
 
 Everything else is §10.3 unchanged: the check when it starts (refused over 50 km), after being disturbed and after each physics burn, and course corrections aimed at r_goal(t_c). The capture burn plays the part of the match at the meeting, so a correction re-solves it as the speed difference onto the planned orbit. On rails the capture is applied like any other burn. The physics flyer flies it as a real burn, centred on its time, not as braking in to a target (TRAFFIC-CONTROLLER.md (“The physics flyer: coming in to the station”)). Once the last burn is made, the trip is finished ("arrived in orbit"): no meeting, no port booking, no docking. The log says how the orbit came out against the plan (periapsis, apoapsis, inclination), and the pilots get the trip on their log as "from → Mun orbit".
 
-After the last burn, only the orbit's shape matters, not where along it the craft is, so the gap isn't checked again. Small errors move the place along the orbit much faster than they change the shape. Off course with burns still to come, the trip stops where it is, with time warp stopped. The planner doesn't replan orbit trips yet: plan it again from From here and send it again.
+After the last burn, only the orbit's shape matters, not where along it the craft is, so the gap isn't checked again. Small errors move the place along the orbit much faster than they change the shape. Off course with burns still to come, it pauses like a meeting and the planner plans it again (§10.3): as a meeting with the point on the planned orbit where the plan reached it, so the new plan lands on the same orbit at the same place (a relay's slot), and it goes on as the same trip.
 
 Undocking at the start, the fuel margin of SURVEY.md (“What a pass maps”) and KSP's own prediction all apply as for a meeting. Two more checks before it starts:
 

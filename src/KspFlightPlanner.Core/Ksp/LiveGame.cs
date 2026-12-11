@@ -18,6 +18,9 @@ public sealed record LiveVessel(string Name, string Type, string Situation, Save
 /// <summary>A maneuver node on the vessel being flown.</summary>
 public sealed record LiveNode(double Ut, double Prograde, double Normal, double Radial);
 
+/// <summary>The vessel being flown's mass and the engines it has running now (staged, with their limiters), as kRPC reports them.</summary>
+public sealed record LiveEngine(double MassT, double AvailableThrustKn, double VacuumIspS);
+
 /// <summary>What the running game reported at one moment.</summary>
 /// <param name="Ut">Game time, in seconds since Year 1, Day 1.</param>
 /// <param name="Vessels">Every vessel with its current orbit; null outside the flight scene, where kRPC can't list them.</param>
@@ -26,6 +29,9 @@ public sealed record LiveGame(double Ut, IReadOnlyList<LiveVessel>? Vessels, str
 {
     /// <summary>Maneuver nodes on the vessel being flown (empty outside flight).</summary>
     public IReadOnlyList<LiveNode> ActiveNodes { get; init; } = [];
+
+    /// <summary>The vessel being flown's mass and running engines; null outside flight.</summary>
+    public LiveEngine? ActiveEngine { get; init; }
 
     public LiveVessel? Active => Vessels?.FirstOrDefault(v => v.IsActive);
     public LiveVessel? Target => Vessels?.FirstOrDefault(v => v.IsTarget);
@@ -36,6 +42,16 @@ public sealed record LiveGame(double Ut, IReadOnlyList<LiveVessel>? Vessels, str
 /// <param name="Unmatched">Live vessels not in the save (launched or undocked since KSP last wrote it).</param>
 public sealed record LiveMerge(KspSave Save, IReadOnlyDictionary<LiveVessel, string> SaveIds, IReadOnlyList<LiveVessel> Unmatched)
 {
+    /// <summary>The live game listed its vessels (in flight): a save vessel no live one matched is gone from the game.</summary>
+    public bool Listed { get; init; }
+
+    /// <summary>
+    /// Whether the save vessel <paramref name="saveId"/> is still in the game: false only when the game listed its vessels
+    /// and none matched it (debris that came down, or was swept, since KSP last wrote the save). True outside flight, where
+    /// it can't be told.
+    /// </summary>
+    public bool InGame(string saveId) => !Listed || SaveIds.Values.Contains(saveId);
+
     /// <summary>
     /// Lays <paramref name="live"/> over the save read from disk: the live game time, and each matched vessel's live
     /// situation and orbit. kRPC has no vessel ids, so vessels are matched by name (and type), ties going to the closest
@@ -60,7 +76,7 @@ public sealed record LiveMerge(KspSave Save, IReadOnlyDictionary<LiveVessel, str
         }).ToList();
 
         var unmatched = live.Vessels.Where(v => !saveIds.ContainsKey(v)).ToList();
-        return new LiveMerge(file with { Ut = live.Ut, Vessels = vessels }, saveIds, unmatched);
+        return new LiveMerge(file with { Ut = live.Ut, Vessels = vessels }, saveIds, unmatched) { Listed = true };
     }
 
     /// <summary>Pairs live vessels with save vessels: same name, preferring the same type, then the closest orbit.</summary>

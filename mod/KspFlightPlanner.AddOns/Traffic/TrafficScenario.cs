@@ -22,10 +22,22 @@ namespace KspFlightPlanner.Traffic
 
         internal readonly List<Route> Routes = new List<Route>();
 
+        /// <summary>Relay spacing jobs sent by the planner (docs/RELAY-KEEPING.md): their trips, and the relays they keep locked.</summary>
+        internal readonly List<SpacingJob> SpacingJobs = new List<SpacingJob>();
+
         /// <summary>A route has docked at its target: done, and the trip goes on its crew's flight log.</summary>
         internal static void Docked(Route route)
         {
             route.State = RouteState.Docked;
+            Credit(route);
+        }
+
+        /// <summary>A debris sweep is done: the debris deorbited and let go, the craft climbed back. On the crew's flight log too.</summary>
+        internal static void Swept(Route route)
+        {
+            route.State = RouteState.Swept;
+            route.SweepStage = 0;
+            route.SweepOwnParts = null;
             Credit(route);
         }
 
@@ -108,6 +120,7 @@ namespace KspFlightPlanner.Traffic
             KerbinResources.DutyRoster.AddJobGiver(CrewRules.JobOf);
             KerbinResources.KerbinResourcesScenario.KerbalRenamed += OnKerbalRenamed;
             GameEvents.onVesselGoOffRails.Add(OnVesselGoOffRails);
+            GameEvents.onVesselGoOnRails.Add(OnVesselGoOnRails);
             GameEvents.onVesselSOIChanged.Add(OnVesselSoiChanged);
             GameEvents.onPartCouple.Add(OnCouple);
             GameEvents.onVesselsUndocking.Add(OnUndocking);
@@ -201,6 +214,7 @@ namespace KspFlightPlanner.Traffic
             KerbinResources.KerbinResourcesScenario.KerbalRenamed -= OnKerbalRenamed;
             PhysicsFlyer.ReleaseAll();
             GameEvents.onVesselGoOffRails.Remove(OnVesselGoOffRails);
+            GameEvents.onVesselGoOnRails.Remove(OnVesselGoOnRails);
             GameEvents.onVesselSOIChanged.Remove(OnVesselSoiChanged);
             GameEvents.onPartCouple.Remove(OnCouple);
             GameEvents.onVesselsUndocking.Remove(OnUndocking);
@@ -211,6 +225,10 @@ namespace KspFlightPlanner.Traffic
         /// A ship's physics came on (the player is flying it or near it): if it's a flying route craft or its target, something
         /// may move it now, so its plan is checked again once it's back on rails. Nothing is checked until then.
         /// </summary>
+        // KSP's events need an instance method: a static one has no Target and throws in EventData.Add, which took the whole
+        // scenario down with it (OnAwake failed, so no routes flew: the test of 2026-11-20, burns sat "due now").
+        private void OnVesselGoOnRails(Vessel v) => Spacing.OnGoOnRails(v);
+
         private void OnVesselGoOffRails(Vessel v)
         {
             if (v == null) return;
@@ -225,6 +243,7 @@ namespace KspFlightPlanner.Traffic
         public override void OnSave(ConfigNode node)
         {
             foreach (var r in Routes) r.Save(node.AddNode("ROUTE"));
+            foreach (var j in SpacingJobs) j.Save(node.AddNode("SPACING_JOB"));
             DockedQuiet.Save(node);
         }
 
@@ -236,6 +255,12 @@ namespace KspFlightPlanner.Traffic
             {
                 try { Routes.Add(Route.Load(n)); }
                 catch (Exception e) { Debug.LogError("[KspFlightPlanner] Couldn't read a route: " + e.Message); }
+            }
+            SpacingJobs.Clear();
+            foreach (var n in node.GetNodes("SPACING_JOB"))
+            {
+                try { SpacingJobs.Add(SpacingJob.Load(n)); }
+                catch (Exception e) { Debug.LogError("[KspFlightPlanner] Couldn't read a spacing job: " + e.Message); }
             }
         }
 
@@ -290,7 +315,11 @@ namespace KspFlightPlanner.Traffic
                 // Parked with nobody near it or the station (any scene): docked on rails.
                 if (route.State == RouteState.Arrived) RailsFlyer.DockWhileAway(route);
                 if (route.State == RouteState.OffCourse) CourseCheck.WatchOffCourse(route);
+                // Swept: the debris let go is removed once it's past its periapsis deep in the air, if KSP hasn't removed it already.
+                if (route.State == RouteState.Swept && route.SweptDebrisId != 0) SweepFlyer.WatchDebris(route, now);
             }
+            // Relay spacing jobs: parked relays locked, visited ones checked (docs/RELAY-KEEPING.md).
+            Spacing.Watch();
         }
 
         /// <summary>

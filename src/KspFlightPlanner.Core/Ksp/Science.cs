@@ -221,8 +221,9 @@ public static class ScienceGaps
     /// Copies already aboard come home first, each using up its share.
     /// </summary>
     /// <remarks>
-    /// Sent home, a result earns its value × the part's transmit fraction, and only that much fills the subject, so the
-    /// sent figure assumes the copies aboard are sent too (each with its own fraction).
+    /// Sent home, a result earns its value × the part's transmit fraction, only that much fills the subject, and sending
+    /// stops paying once the subject reaches about transmit × cap (<see cref="Value"/>). The sent figure assumes the copies
+    /// aboard are sent too (each with its own fraction); what's left, counted sent, is up to that ceiling.
     /// </remarks>
     public static ScienceGapEntry Entry(ScienceExperimentDef e, ScienceBody body, ScienceSituation s, string? biome,
         IReadOnlyDictionary<string, SavedScienceSubject> subjects, IReadOnlyDictionary<string, IReadOnlyList<CarriedScience>> carried,
@@ -238,19 +239,41 @@ public static class ScienceGaps
         foreach (var copy in copies)
         {
             earned += Value(copy.Data, e.DataScale, multiplier, earned, cap);
-            earnedSent += Value(copy.Data, e.DataScale, multiplier, earnedSent, cap) * copy.Transmit;
+            earnedSent += Value(copy.Data, e.DataScale, multiplier, earnedSent, cap, copy.Transmit);
         }
         var run = e.BaseValue * e.DataScale;
         var recovered = Value(run, e.DataScale, multiplier, earned, cap);
-        var sent = Value(run, e.DataScale, multiplier, earnedSent, cap) * transmit;
+        var sent = Value(run, e.DataScale, multiplier, earnedSent, cap, transmit);
         var transmitted = counting == ScienceCounting.Transmitted;
-        return new ScienceGapEntry(e.Id, e.Title, id, transmitted ? sent : recovered,
-            Math.Max(0, cap - (transmitted ? earnedSent : earned)), cap, copies.Count, recovered, sent);
+        var left = transmitted ? SendingCeiling(run, e.DataScale, multiplier, cap, transmit) - earnedSent : cap - earned;
+        return new ScienceGapEntry(e.Id, e.Title, id, transmitted ? sent : recovered, Math.Max(0, left), cap, copies.Count, recovered, sent);
     }
 
-    /// <summary>KSP's GetScienceValue for recovered data: data ÷ dataScale × multiplier × (1 − earned ÷ cap), never below 0.</summary>
-    public static double Value(double data, double dataScale, double multiplier, double earned, double cap) =>
-        cap <= 0 || dataScale <= 0 ? 0 : Math.Max(0, data / dataScale * multiplier * (1 - earned / cap));
+    /// <summary>
+    /// KSP's GetScienceValue: what <paramref name="data"/> earns in a subject with <paramref name="earned"/> of
+    /// <paramref name="cap"/> already in it, recovered (<paramref name="transmit"/> 1) or sent home with the part's
+    /// transmit fraction. The next result is data ÷ dataScale × multiplier × (1 − earned ÷ cap) × transmit, but sending
+    /// can never take the subject past <see cref="SendingCeiling"/> (about transmit × cap): once it's there, sending pays
+    /// nothing, and only recovering the data gets the rest. Never below 0.
+    /// </summary>
+    public static double Value(double data, double dataScale, double multiplier, double earned, double cap, double transmit = 1)
+    {
+        if (cap <= 0 || dataScale <= 0 || data <= 0) return 0;
+        var next = Math.Min(data / dataScale * multiplier * Math.Max(0, 1 - earned / cap) * transmit, cap);
+        return Math.Max(0, Math.Min(earned + next, SendingCeiling(data, dataScale, multiplier, cap, transmit)) - earned);
+    }
+
+    /// <summary>
+    /// The most a subject can hold from data of this size sent with this transmit fraction: Lerp(reference, cap, transmit)
+    /// × transmit, the reference being data ÷ dataScale × multiplier (KSP's GetReferenceDataValue). Recovered (transmit 1)
+    /// it's the cap.
+    /// </summary>
+    public static double SendingCeiling(double data, double dataScale, double multiplier, double cap, double transmit)
+    {
+        var reference = dataScale <= 0 ? 0 : data / dataScale * multiplier;
+        var t = Math.Clamp(transmit, 0, 1);
+        return (reference + (cap - reference) * t) * transmit;
+    }
 
     /// <summary>
     /// The table for a body: a row per biome (mini-biomes after, landed only), then <see cref="ScienceGapTable.AnywhereRow"/>

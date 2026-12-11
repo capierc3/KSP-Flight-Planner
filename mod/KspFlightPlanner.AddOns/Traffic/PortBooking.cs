@@ -27,7 +27,7 @@ namespace KspFlightPlanner.Traffic
 
         /// <summary>It's time to book (an hour or less to the meeting) and it hasn't yet; throttled to every 5 s.</summary>
         internal static bool Due(Route route, double now) =>
-            !route.EndsInOrbit && route.BookedPortId == 0 && now >= route.MeetUt - BookLeadS && Time.time >= route.NextBookTry;
+            !route.EndsInOrbit && !route.Sweep && route.BookedPortId == 0 && now >= route.MeetUt - BookLeadS && Time.time >= route.NextBookTry;
 
         /// <summary>
         /// Books a free port on <paramref name="station"/> that one of the ship's free ports fits (or, given
@@ -37,6 +37,7 @@ namespace KspFlightPlanner.Traffic
         internal static bool Try(Route route, Vessel ship, Vessel station, IList<string> shipPorts = null)
         {
             route.NextBookTry = Time.time + RetryS;
+            if (route.Sweep) return true; // debris has no ports: the klaw takes hold anywhere
             if (station == null || ship == null) return false;
             var claimed = TrafficScenario.PortsNotFor(route, station);
             var free = FreePorts(station, ship);

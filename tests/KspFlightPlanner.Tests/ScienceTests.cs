@@ -217,12 +217,26 @@ public sealed class ScienceTransmitTests
         };
         var entry = ScienceGaps.Entry(Gravity, Minmus, ScienceSituation.InSpaceLow, "Lowlands", Nothing, carried, transmit: 0.4);
         Assert.Equal(80 * (1 - 80.0 / 88), entry.Recovered, 6);      // 7.27
-        Assert.Equal(80 * (1 - 32.0 / 88) * 0.4, entry.Sent, 6);     // 20.36
+        // Sending stops at Lerp(80, 88, 0.4) × 0.4 = 33.28: 32 is in already, so another sent run earns only 1.28
+        // (not 80 × (1 − 32 ÷ 88) × 0.4 = 20.36).
+        Assert.Equal(33.28 - 32, entry.Sent, 6);
         Assert.Equal(entry.Recovered, entry.NextRun, 9);
 
         var sent = ScienceGaps.Entry(Gravity, Minmus, ScienceSituation.InSpaceLow, "Lowlands", Nothing, carried, 0.4, ScienceCounting.Transmitted);
         Assert.Equal(sent.Sent, sent.NextRun, 9);
-        Assert.Equal(88 - 32, sent.Left, 6);
+        Assert.Equal(33.28 - 32, sent.Left, 6);
+    }
+
+    [Fact]
+    public void Sending_pays_nothing_once_the_subject_is_past_the_sending_ceiling()
+    {
+        // The save on 2026-11-20: Mun Midlands, landed, gravity scan (sbv 4, cap 88), 44.8 already in from recovered data.
+        // Sent with the gravioli detector (0.4) it can only reach 33.28, so Science Officers' sends earned 0 three times.
+        Assert.Equal(0, ScienceGaps.Value(60, 3, 4, 44.8, 88, 0.4), 9);
+        Assert.Equal(80 * (1 - 44.8 / 88), ScienceGaps.Value(60, 3, 4, 44.8, 88), 6); // recovered it still pays 39.3
+        // A fresh subject sent: 80 × 0.4 = 32, under the 33.28 ceiling.
+        Assert.Equal(32, ScienceGaps.Value(60, 3, 4, 0, 88, 0.4), 6);
+        Assert.Equal(33.28, ScienceGaps.SendingCeiling(60, 3, 4, 88, 0.4), 6);
     }
 
     [Fact]

@@ -36,39 +36,93 @@ namespace KspFlightPlanner.Traffic
             Start(vessel, null, burns, titles, double.NaN, way, body, orbit);
 
         /// <summary>
+        /// Starts <paramref name="vessel"/> on a debris sweep (docs/DEBRIS-SWEEP.md): the burns to meet the debris whose vessel id
+        /// (the save's pid) is <paramref name="debrisId"/> (debris often share a name), as for <see cref="StartRoute"/>; then at
+        /// the meeting it grabs it with its klaw, takes its fuel, drops its periapsis to <paramref name="deorbitPeriapsis"/> m
+        /// (with the debris's own engine when it can), lets go and climbs back to a periapsis of <paramref name="climbPeriapsis"/> m.
+        /// </summary>
+        [KRPCProcedure]
+        public static string StartSweep(string vessel, string debrisId, IList<double> burns, IList<string> titles, double meetUt, double deorbitPeriapsis,
+            double climbPeriapsis, string way)
+        {
+            Guid id;
+            try { id = new Guid(debrisId ?? ""); }
+            catch (FormatException) { throw new ArgumentException("\"" + debrisId + "\" isn't a vessel id."); }
+            var debris = FlightGlobals.Vessels.FirstOrDefault(v => v != null && v.id == id)
+                         ?? throw new ArgumentException("That debris isn't in the game any more (it may have come down already).");
+            if (!SweepFlyer.Graspable(debris))
+                throw new ArgumentException(debris.vesselName + " is too small for the klaw to hold (no tank, engine or pod of 1.25 m or more).");
+            if (!(climbPeriapsis > deorbitPeriapsis)) throw new ArgumentException("The climb-back periapsis must be above the deorbit periapsis.");
+            return Start(vessel, debris.vesselName, burns, titles, meetUt, way, null, null, meet: debris, sweep: new[] { deorbitPeriapsis, climbPeriapsis });
+        }
+
+        /// <summary>
+        /// The craft a trip meets, by name. Debris (left out of the name search, and often sharing a name) is found again by
+        /// the ship's last route to it: that's how a sweep planned again on the way (off course) finds its debris.
+        /// </summary>
+        private static Vessel FindMeet(TrafficScenario scenario, string vessel, string target)
+        {
+            try
+            {
+                return Ships.FindByName(target);
+            }
+            catch (ArgumentException)
+            {
+                var earlier = scenario.Routes.LastOrDefault(r => r.VesselName == vessel && r.TargetName == target && !r.Finished);
+                var found = earlier != null ? Ships.Find(earlier.TargetId) : null;
+                if (found != null) return found;
+                throw;
+            }
+        }
+
+        /// <summary>
         /// The two kinds of trip: to meet <paramref name="target"/> at <paramref name="meetUt"/>, or (target null) to the
         /// orbit <paramref name="goal"/> round <paramref name="goalBody"/>, reached at the last burn.
         /// </summary>
+        /// <param name="meet">The craft to meet when it's already known (debris, found by its id).</param>
+        /// <param name="sweep">A debris sweep: its deorbit and climb-back periapses (m); null for any other trip.</param>
         /// <param name="resumed">A held departure leaving now it's cleared (<see cref="Resume"/>): its plan may have gone
         /// stale while it waited, and it leaves anyway, to be planned again once it's clear.</param>
         private static string Start(string vessel, string target, IList<double> burns, IList<string> titles, double meetUt, string way, string goalBody, IList<double> goal,
-            bool resumed = false)
+            bool resumed = false, Vessel meet = null, double[] sweep = null, Vessel shipById = null, string spacingJob = null)
         {
             var scenario = RequireScenario();
             var toOrbit = target == null;
+            // A relay spacing trip (docs/RELAY-KEEPING.md): the craft is given by id (relays often share a name), may burn on
+            // RCS, needs only the fuel the planner counted (it kept its own reserve), and isn't asked about again.
+            var spacing = !string.IsNullOrEmpty(spacingJob);
+            var byId = shipById != null;
             // A ship on its own, or one docked in another vessel (a shuttle at its station), found by its own name; that
             // one is undocked once the plan has been checked, and backs off before its first burn.
             Vessel ship;
             Vessel stack = null;
             Vessel railsStack = null; // docked in a stack that isn't loaded: undocked on rails (RailsDocking)
             ModuleDockingNode dockedPort = null;
-            try
-            {
-                ship = Ships.FindByName(vessel);
-            }
-            catch (ArgumentException) when ((dockedPort = Ships.FindDockedCraftPort(vessel, out stack)) != null
-                                            || (railsStack = RailsDocking.FindDockedIn(vessel)) != null)
-            {
-                ship = stack ?? railsStack;
-            }
-            var meet = toOrbit ? null : Ships.FindByName(target);
+            if (byId) ship = shipById;
+            else
+                try
+                {
+                    ship = Ships.FindByName(vessel);
+                }
+                catch (ArgumentException) when ((dockedPort = Ships.FindDockedCraftPort(vessel, out stack)) != null
+                                                || (railsStack = RailsDocking.FindDockedIn(vessel)) != null)
+                {
+                    ship = stack ?? railsStack;
+                }
+            if (!toOrbit && meet == null) meet = FindMeet(scenario, vessel, target);
+            // Planned again on the way (off course): a sweep stays a sweep.
+            var sweepBefore = sweep == null && !toOrbit
+                ? scenario.Routes.LastOrDefault(r => r.VesselName == vessel && r.Sweep && !r.Finished && r.TargetId == meet.persistentId)
+                : null;
+            if (sweepBefore != null) sweep = new[] { sweepBefore.SweepDeorbitPeM, sweepBefore.SweepClimbPeM };
             if (!toOrbit && ship == meet && dockedPort == null) throw new ArgumentException("A ship can't fly to meet itself.");
             if (!toOrbit && stack == meet) throw new ArgumentException(vessel + " is docked at " + target + " already.");
             if (!Ships.InSpace(ship)) throw new ArgumentException(vessel + " isn't in space (" + ship.situation + ").");
             if (burns.Count == 0 || burns.Count % 4 != 0) throw new ArgumentException("Burns come as four numbers each: time, prograde, normal, radial.");
             var docked = dockedPort != null || railsStack != null;
-            var engine = docked ? null : Ships.MainEngine(ship);
+            var engine = docked ? null : spacing ? Ships.SpacingEngine(ship, 0) : Ships.MainEngine(ship);
             if (!docked && engine == null) throw new ArgumentException(vessel + " has no engine with fuel on board.");
+            if (sweep != null && !docked && !SweepFlyer.HasKlaw(ship)) throw new ArgumentException(vessel + " has no klaw (Advanced Grabbing Unit) to sweep with.");
 
             var route = new Route
             {
@@ -78,7 +132,14 @@ namespace KspFlightPlanner.Traffic
                 TargetName = toOrbit ? goalBody + " orbit" : meet.vesselName,
                 MeetUt = meetUt,
                 Way = way ?? "",
+                SpacingJob = spacingJob ?? "",
             };
+            if (sweep != null)
+            {
+                route.Sweep = true;
+                route.SweepDeorbitPeM = sweep[0];
+                route.SweepClimbPeM = sweep[1];
+            }
             for (var i = 0; i < burns.Count; i += 4)
                 route.Burns.Add(new RouteBurn
                 {
@@ -122,7 +183,7 @@ namespace KspFlightPlanner.Traffic
             // The crew rules, checked before anything is undocked: the trip it would make (from its station, or the body it's
             // round) and the craft's own crew (a docked craft's, not its station's). Planned again on the way (off course),
             // it's the same trip, cleared when it started.
-            var earlier = scenario.Routes.LastOrDefault(r => r.VesselName == vessel || (!docked && r.VesselId == ship.persistentId));
+            var earlier = scenario.Routes.LastOrDefault(r => (!byId && r.VesselName == vessel) || (!docked && r.VesselId == ship.persistentId));
             if (earlier != null && !earlier.Finished && earlier.State != RouteState.Stopped && earlier.TargetId == route.TargetId &&
                 earlier.GoalBody == route.GoalBody && earlier.StartedUt > 0)
                 route.StartedUt = earlier.StartedUt;
@@ -169,8 +230,9 @@ namespace KspFlightPlanner.Traffic
             var need = route.Burns.Sum(b => b.DeltaV);
             var have = dockedPort != null ? Ships.DeltaVLeft(Ships.DockedCraftParts(dockedPort), out _)
                 : railsStack != null ? double.PositiveInfinity // known once it's undocked, below
+                : spacing ? Traffic.RelayCraft.TotalDeltaV(ship)
                 : Ships.DeltaVLeft(ship, out _);
-            var needWithMargin = need * (1 + FuelMarginShare) + FuelMarginMs;
+            var needWithMargin = spacing ? need : need * (1 + FuelMarginShare) + FuelMarginMs;
             if (have < needWithMargin)
                 throw new ArgumentException(vessel + " has " + have.ToString("0") + " m/s of fuel; this trip needs " + need.ToString("0") + " m/s (" +
                                             needWithMargin.ToString("0") + " with the margin for real burns): refuel it or plan a cheaper trip.");
@@ -183,7 +245,7 @@ namespace KspFlightPlanner.Traffic
             // A short trip (meeting within the hour) books its port before it undocks, and stays docked without one: the
             // station it's going to will look much the same when it gets there (docs/TRAFFIC-CONTROLLER.md, "Booking a port, and waiting for one"). A long trip books on
             // the way in.
-            if (!toOrbit && docked && meetUt - now <= PortBooking.BookLeadS)
+            if (!toOrbit && sweep == null && docked && meetUt - now <= PortBooking.BookLeadS)
             {
                 var ports = dockedPort != null ? new List<string> { dockedPort.part.partInfo.name } : new List<string> { RailsDocking.CraftPortPart(railsStack, vessel) };
                 if (ports[0] == null || !PortBooking.Try(route, ship, meet, ports))
@@ -194,7 +256,7 @@ namespace KspFlightPlanner.Traffic
             // Departure approval (stage D): a probe trip whose burns won't all have a controller (none on duty in that SOI,
             // or its controllers fully booked then) waits for the player to say whether to fly it uncontrolled. A trip
             // planned again on the way isn't asked again.
-            if (!resumed && route.StartedUt <= 0 && TrafficSettings.Current.DepartureApproval && CrewRules.NeedsController(craftCrew))
+            if (!resumed && !spacing && route.StartedUt <= 0 && TrafficSettings.Current.DepartureApproval && CrewRules.NeedsController(craftCrew))
             {
                 CrewRules.PlanControl(route, ship, now, isCraft: !docked);
                 var gaps = CrewRules.Uncovered(route, now);
@@ -285,7 +347,7 @@ namespace KspFlightPlanner.Traffic
             }
 
             // A ship planned again keeps what happened before on its log (found by name too: undocking gives a new id).
-            var old = scenario.Routes.LastOrDefault(r => r.VesselId == ship.persistentId || r.VesselName == vessel);
+            var old = scenario.Routes.LastOrDefault(r => r.VesselId == ship.persistentId || (!byId && r.VesselName == vessel));
             if (old != null) route.Log.AddRange(old.Log);
             // Planned again on the way (off course): still the same trip, from where it first left.
             var sameTrip = old != null && !old.Finished && old.TargetId == route.TargetId && old.GoalBody == route.GoalBody;
@@ -304,7 +366,7 @@ namespace KspFlightPlanner.Traffic
             }
             // Planned again to the same station: it keeps the port it booked.
             if (sameTrip && !toOrbit && route.BookedPortId == 0) route.BookedPortId = old.BookedPortId;
-            scenario.Routes.RemoveAll(r => r.VesselId == ship.persistentId || r.VesselName == vessel);
+            scenario.Routes.RemoveAll(r => r.VesselId == ship.persistentId || (!byId && r.VesselName == vessel));
             if (dockedPort != null) route.Log.Add("Undocked from " + stack.vesselName + "." + ready);
             route.Log.Add((old != null && old.State == RouteState.OffCourse ? "Planned again: " : "Started: ") + route.Burns.Count + " burns, " +
                           route.Burns.Sum(b => b.DeltaV).ToString("0") + " m/s planned of " + have.ToString("0") + " m/s in the tanks, with " + engine + "; " + Ships.Mass(ship).ToString("0.00") +
@@ -356,6 +418,7 @@ namespace KspFlightPlanner.Traffic
             var scenario = TrafficScenario.Instance;
             var route = FindRoute(vessel);
             if (scenario == null || route == null) return false;
+            PhysicsFlyer.Release(route);
             scenario.Routes.Remove(route);
             return true;
         }
@@ -414,6 +477,10 @@ namespace KspFlightPlanner.Traffic
         /// The off-course routes waiting to be planned again, one line each, tab-separated: ship, target, game time now,
         /// then for the ship and then the target: body, semi-major axis (m), eccentricity, inclination, LAN and argument of
         /// periapsis (degrees), mean anomaly at epoch (radians), epoch (s). KSP's own orbit elements, as the save has them.
+        /// Then the way it was planned, the Δv in its tanks, the ship's persistent id, and what kind of trip: "craft" (a
+        /// meeting), "orbit" (a trip to an orbit: the target is the planned orbit, met at the point the plan reached it) or
+        /// "spacing" (a relay's spacing trip: the same, its Δv with no margin). A trip to an orbit is sent back with
+        /// <see cref="ReplanOrbitTrip"/>.
         /// </summary>
         [KRPCProcedure]
         public static IList<string> ReplanRequests()
@@ -425,8 +492,24 @@ namespace KspFlightPlanner.Traffic
             foreach (var r in scenario.Routes.Where(r => r.State == RouteState.OffCourse))
             {
                 var ship = Ships.Find(r.VesselId);
+                if (ship == null) continue;
+                if (r.EndsInOrbit)
+                {
+                    var goal = r.GoalOrbit();
+                    if (goal == null) continue;
+                    if (CrewRules.HoldsReplan(r, ship, out var waits))
+                    {
+                        CourseCheck.ReplanProblem(r, waits);
+                        continue;
+                    }
+                    var spacing = r.SpacingJob.Length > 0;
+                    list.Add(string.Join(Tab, new[] { ship.vesselName, "the planned " + r.GoalBody + " orbit", R(now), Elements(ship.orbitDriver.orbit), Elements(goal),
+                        r.Way, R(spacing ? Traffic.RelayCraft.TotalDeltaV(ship) : Ships.DeltaVLeft(ship, out _)),
+                        ship.persistentId.ToString(CultureInfo.InvariantCulture), spacing ? "spacing" : "orbit" }));
+                    continue;
+                }
                 var target = Ships.Find(r.TargetId);
-                if (ship == null || target == null) continue;
+                if (target == null) continue;
                 // A probe with nobody covering its SOI waits: its new plan's next burn would be missed too.
                 if (CrewRules.HoldsReplan(r, ship, out var held))
                 {
@@ -435,10 +518,81 @@ namespace KspFlightPlanner.Traffic
                 }
                 // Then the way it was planned ("Meets soonest"…) and the Δv in its tanks, so the planner keeps the way if the fuel allows.
                 list.Add(string.Join(Tab, new[] { ship.vesselName, target.vesselName, R(now), Elements(ship.orbitDriver.orbit), Elements(target.orbitDriver.orbit),
-                    r.Way, R(Ships.DeltaVLeft(ship, out _)) }));
+                    r.Way, R(Ships.DeltaVLeft(ship, out _)), ship.persistentId.ToString(CultureInfo.InvariantCulture), "craft" }));
             }
             return list;
         }
+
+        /// <summary>
+        /// An off-course trip to an orbit planned again by the planner (<see cref="ReplanRequests"/>): its new burns, as
+        /// <see cref="StartRoute"/> takes them, flown to the same planned orbit. Found by the ship's persistent id
+        /// (relays share names); a relay's spacing trip stays in its job. Returns the route's one-line summary.
+        /// </summary>
+        [KRPCProcedure]
+        public static string ReplanOrbitTrip(string vesselId, IList<double> burns, IList<string> titles)
+        {
+            var scenario = TrafficScenario.Instance ?? throw new InvalidOperationException("The Traffic add-on isn't running in this scene.");
+            if (!uint.TryParse(vesselId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) throw new ArgumentException("Not a craft id: " + vesselId);
+            var old = scenario.Routes.LastOrDefault(r => r.VesselId == id && r.EndsInOrbit && r.State == RouteState.OffCourse)
+                      ?? throw new ArgumentException("No off-course trip to an orbit for craft " + vesselId + ".");
+            var ship = Ships.Find(id) ?? throw new ArgumentException(old.VesselName + " isn't in the game any more.");
+            var goal = new List<double> { old.GoalSma, old.GoalEcc, old.GoalInc, old.GoalLan, old.GoalArgPe, old.GoalMeanAnomaly, old.GoalEpoch };
+            return Start(ship.vesselName, null, burns, titles, double.NaN, old.Way, old.GoalBody, goal, shipById: ship,
+                spacingJob: old.SpacingJob.Length > 0 ? old.SpacingJob : null);
+        }
+
+        /// <summary>
+        /// The craft in orbit round <paramref name="body"/>, for the planner's Relay groups pane (docs/RELAY-KEEPING.md), one
+        /// line each, tab-separated: persistent id, name, game time now, 1 if it carries a relay antenna (else 0), its relay
+        /// power, its engine Δv, RCS Δv and total Δv (m/s, on rails as well as loaded), then its orbit: body, semi-major axis
+        /// (m), eccentricity, inclination, LAN and argument of periapsis (degrees), mean anomaly at epoch (radians), epoch (s).
+        /// </summary>
+        [KRPCProcedure]
+        public static IList<string> RelayCraft(string body)
+        {
+            var now = Planetarium.GetUniversalTime();
+            var list = new List<string>();
+            foreach (var v in Traffic.RelayCraft.Round(body))
+            {
+                Traffic.RelayCraft.DeltaV(v, out var engineDv, out var rcsDv, out var totalDv);
+                list.Add(string.Join(Tab, new[]
+                {
+                    v.persistentId.ToString(CultureInfo.InvariantCulture), v.vesselName, R(now), Traffic.RelayCraft.IsRelay(v) ? "1" : "0",
+                    R(Traffic.RelayCraft.RelayPower(v)), R(engineDv), R(rcsDv), R(totalDv), Elements(v.orbitDriver.orbit),
+                }));
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// Starts spacing a relay group (docs/RELAY-KEEPING.md, "Flying it and locking"), planned in the planner's Relay groups
+        /// pane. <paramref name="members"/> has a tab-separated line per relay: persistent id; the orbit it's locked on once in
+        /// its slot (semi-major axis m, eccentricity, inclination, LAN, argument of periapsis in degrees, mean anomaly at epoch in
+        /// radians, epoch s); then each burn as game time, prograde Δv (m/s), title. The trips go under a Traffic Controller
+        /// covering <paramref name="body"/>. Replaces the group's earlier job. Returns a one-line summary.
+        /// </summary>
+        [KRPCProcedure]
+        public static string StartSpacing(string jobId, string name, string body, IList<string> members) => Spacing.Start(jobId, name, body, members);
+
+        /// <summary>The spacing jobs and their relays, one tab-separated line each ("J" for a job, "M" for a member): see <see cref="Spacing.Report"/>.</summary>
+        [KRPCProcedure]
+        public static IList<string> SpacingJobs() => Spacing.Report();
+
+        /// <summary>Stops a spacing job: its trips stop where they are and its relays are no longer locked. False if there's none.</summary>
+        [KRPCProcedure]
+        public static bool CancelSpacing(string jobId) => Spacing.Cancel(jobId);
+
+        /// <summary>The Traffic Controller a spacing job round <paramref name="body"/> would go to, or "" with none on duty there (or controller rules off: "-").</summary>
+        [KRPCProcedure]
+        public static string SpacingController(string body)
+        {
+            if (!TrafficSettings.Current.ControllerRules) return "-";
+            return CrewRules.ControllersFor(body).Select(c => c.Kerbal).FirstOrDefault() ?? "";
+        }
+
+        /// <summary>One relay's spacing trip: by vessel (relays share names), ending in its slot's orbit.</summary>
+        internal static string StartSpacingTrip(Vessel ship, string body, IList<double> burns, IList<string> titles, IList<double> orbit, string way, string jobId) =>
+            Start(ship.vesselName, null, burns, titles, double.NaN, way, body, orbit, shipById: ship, spacingJob: jobId);
 
         /// <summary>A line from the planner about a ship's route (why it was planned the way it was), shown in the game and logged.</summary>
         [KRPCProcedure]

@@ -106,7 +106,7 @@ public sealed record LaunchSpot(string Key, string Name, string Source, Celestia
 /// The Rendezvous pane: meet one or more craft in orbit (relays to repair, debris to deorbit), starting from a launch at
 /// KSC or from a craft already in orbit. Burns are shown as exact maneuver-node values or as instructions to fly by feel.
 /// </summary>
-public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
+public sealed partial class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
 {
     private readonly SaveSync _sync;
     private readonly CustomLocationRepository _locations;
@@ -235,6 +235,7 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
         UseActiveVesselCommand = new RelayCommand(UseActiveVessel, () => CraftFor(ActiveKey) is not null);
         AddGameTargetCommand = new RelayCommand(AddGameTarget, () => AvailableTargets.Any(c => c.Key == TargetKey));
         FlyCommand = new RelayCommand(Fly, () => _plan is not null && _flights is not null);
+        InitSweep();
 
         RefreshDesignChoices();
         RebuildCrafts();
@@ -689,7 +690,7 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
 
     private void LiveChanged()
     {
-        foreach (var name in new[] { nameof(IsLinked), nameof(GameText), nameof(SaveTimeText) }) OnPropertyChanged(name);
+        foreach (var name in new[] { nameof(IsLinked), nameof(GameText), nameof(SaveTimeText), nameof(CanFlyInBackground) }) OnPropertyChanged(name);
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -732,7 +733,7 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
             : null;
         var flight = new Flight
         {
-            Name = $"Meet {string.Join(", ", Targets.Select(t => t.Name))}",
+            Name = request.ClimbPeriapsisAltitudeM is not null ? $"Sweep {Targets[^1].Name}" : $"Meet {string.Join(", ", Targets.Select(t => t.Name))}",
             Kind = FlightKind.Rendezvous,
             BodyName = request.Body.Name,
             Craft = craft,
@@ -754,6 +755,7 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
             Targets = plan.Legs.Select((leg, i) => new FlightTarget(leg.Target.Name, Targets[i].Vessel?.Id, leg.Target.Orbit, leg.ArrivalUt)).ToList(),
             StayS = StayMinutes * 60,
             DeorbitPeriapsisAltitudeM = request.DeorbitPeriapsisAltitudeM,
+            ClimbPeriapsisAltitudeM = request.ClimbPeriapsisAltitudeM,
         };
         _events.RequestOpenFlight(_flights!.Add(flight));
     }
@@ -776,6 +778,9 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
         get => _deorbitAltitudeText;
         set { if (SetProperty(ref _deorbitAltitudeText, value)) InputsChanged(); }
     }
+
+    /// <summary>The plan's deorbit section heading: the sweep's when sweeping.</summary>
+    public string DeorbitTitle => _plan?.Climb is not null ? "Sweep" : "Deorbit";
 
     public string DeorbitLabel => Targets.Count > 0 ? $"Deorbit {Targets[^1].Name} at the end (docked)" : "Deorbit the last target at the end (docked)";
 
@@ -1116,6 +1121,12 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
     {
         if (_suspend) return;
         _map = null; // edits on the Δv map show up with the next start
+        if (SweepRows.Count > 0)
+        {
+            SweepRows.Clear();
+            SweepStatus = "";
+            OnPropertyChanged(nameof(HasSweepRows));
+        }
         // Targets must orbit the same body as the start (or, from a craft, as the first target).
         foreach (var t in Targets.Where(t => t.Body.Name != RouteBody || (!StartFromLaunch && t.Key == SelectedChaser?.Key)).ToList()) Targets.Remove(t);
         OnPropertyChanged(nameof(CapacityHint));
@@ -1130,6 +1141,7 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
             foreach (var name in StartProperties) OnPropertyChanged(name);
         }
         RefreshAvailableTargets();
+        SweepTargetsChanged();
         OnPropertyChanged(nameof(DeorbitLabel));
         OnPropertyChanged(nameof(AddToMissionText));
         // A new body: suggest a periapsis deep enough in its atmosphere (30 km on Kerbin), or the ground if it has none.
@@ -1152,6 +1164,7 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
         _tripChoice = null;
         _phasing.Clear();
         _intercepts.Clear();
+        TakeSweepPhasing();
         Recalculate();
     }
 
@@ -1225,6 +1238,18 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
     /// trip can't be planned from the craft's orbit.</param>
     private RendezvousRequest? BuildRequest(out RendezvousApproach? approach, out RendezvousRequest? fallback, out string? error)
     {
+        var request = BuildRouteRequest(out approach, out fallback, out error);
+        // Sweeping: let go after the deorbit and climb back.
+        if (request is not null && SweepHeights(request.Body) is var (_, climb))
+        {
+            request = request with { ClimbPeriapsisAltitudeM = climb };
+            if (fallback is not null) fallback = fallback with { ClimbPeriapsisAltitudeM = climb };
+        }
+        return request;
+    }
+
+    private RendezvousRequest? BuildRouteRequest(out RendezvousApproach? approach, out RendezvousRequest? fallback, out string? error)
+    {
         approach = null;
         fallback = null;
         error = null;
@@ -1240,7 +1265,8 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
 
         var targets = Targets.Select(t => new RendezvousTarget(t.Name, t.Orbit)).ToList();
         double? deorbit = null;
-        if (Deorbit)
+        if (SweepHeights(body) is var (sweepDeorbit, _)) deorbit = sweepDeorbit;
+        else if (Deorbit)
         {
             if (!TryNumber(DeorbitAltitudeText, out var km)) { error = "Enter the deorbit periapsis in km."; return null; }
             deorbit = km * 1000;
@@ -1298,6 +1324,7 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
         Legs.Clear();
         PlotLegs.Clear();
         DeorbitStep = null;
+        ClimbStep = null;
 
         LeadNote = "";
         if (request is not null && plan is not null)
@@ -1320,7 +1347,8 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
                 Legs.Add(leg);
                 PlotLegs.Add(leg);
             }
-            if (plan.Deorbit is { } d) DeorbitStep = StepFor(d, request.Body, request.Targets[^1].Name, now, number);
+            if (plan.Deorbit is { } d) DeorbitStep = StepFor(d, request.Body, request.Targets[^1].Name, now, number++);
+            if (plan.Climb is { } c) ClimbStep = StepFor(c, request.Body, request.Targets[^1].Name, now, number);
         }
         if (PlotLegs.All(l => l.Index != _plotLeg)) _plotLeg = PlotLegs.FirstOrDefault()?.Index ?? 0;
 
@@ -1328,6 +1356,10 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
         foreach (var name in PlanProperties) OnPropertyChanged(name);
         RefreshBudget();
         RefreshPlot();
+        RefreshSweepNote();
+        OnPropertyChanged(nameof(CanFlyInBackground));
+        OnPropertyChanged(nameof(FlyInBackgroundText));
+        CommandManager.InvalidateRequerySuggested();
     }
 
     /// <summary>
@@ -1362,6 +1394,7 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
     [
         nameof(LeadNote), nameof(HasLeadNote),
         nameof(HasPlan), nameof(HasNoPlan), nameof(EmptyText), nameof(HasTrip), nameof(HasTripChoice), nameof(TripTitle), nameof(TripText), nameof(TripIndex), nameof(HasApproach), nameof(ApproachTitle), nameof(ApproachText), nameof(HasLaunch), nameof(LaunchIndex), nameof(LaunchStep), nameof(DeorbitStep), nameof(HasDeorbit),
+        nameof(ClimbStep), nameof(HasClimb), nameof(DeorbitTitle),
         nameof(CanAddToMission),
     ];
 
@@ -1497,6 +1530,14 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
                 $"Near the close approach, switch the navball to Target, point at target-retrograde and burn {Format.Speed0(m.DeltaV)} " +
                 "until the relative speed is near zero. Start a little early: the burn takes time." +
                 (m.MissDistanceM > 100 ? $" You'll be about {Distance(m.MissDistanceM)} away — close in with the approach rules below." : "")),
+            ManeuverKind.Deorbit when _plan?.Climb is not null => ($"Deorbit {target}",
+                $"Klaw on {target} (near the middle of its open tank end) and its fuel taken: burn retrograde {Format.Speed0(m.DeltaV)} to drop the " +
+                $"periapsis to {Km(m.PeriapsisAltitudeM)} km. Use its own engine if it has one with fuel left, else yours; keep the thrust low so " +
+                "the klaw holds steady."),
+            ManeuverKind.ClimbBack => ("Let go and climb back",
+                $"Release the klaw, drift clear and burn straight away (every minute you wait costs more): {Format.Speed0(m.DeltaV)} along the horizon, " +
+                $"to raise your periapsis to {Km(m.PeriapsisAltitudeM)} km. " +
+                $"{target} comes down in the air on its own."),
             ManeuverKind.Deorbit => ("Deorbit",
                 $"With {target} docked, burn retrograde {Format.Speed0(m.DeltaV)} (at apoapsis, if the orbit isn't circular) to drop the periapsis to " +
                 $"{Km(m.PeriapsisAltitudeM)} km. " +
@@ -1544,7 +1585,10 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
                 foreach (var m in leg.Maneuvers) BudgetLines.Add(new BudgetLine(KindTitle(m), m.DeltaV));
             }
             if (plan.Deorbit is { } d)
-                BudgetLines.Add(new BudgetLine($"Deorbit {request.Targets[^1].Name}", d.DeltaV, "Docked: the heavier stack burns more fuel for the same Δv"));
+                BudgetLines.Add(new BudgetLine($"Deorbit {request.Targets[^1].Name}", d.DeltaV,
+                    plan.Climb is null ? "Docked: the heavier stack burns more fuel for the same Δv" : "Klaw on: its own engine if it has fuel, else yours pushing both"));
+            if (plan.Climb is { } c)
+                BudgetLines.Add(new BudgetLine("Let go and climb back", c.DeltaV, $"Periapsis back to {Km(c.PeriapsisAltitudeM)} km"));
         }
         OnPropertyChanged(nameof(BudgetTotalText));
         RefreshCapacity();
@@ -1617,7 +1661,8 @@ public sealed class RendezvousViewModel : LegToolViewModel<RendezvousLegLink>
                 CapacityVerdict = have >= need
                     ? $"{vessel.Name} has {Format.Speed0(have)}: enough, {Format.Speed0(have - need)} to spare"
                     : $"{vessel.Name} has {Format.Speed0(have)}: short by {Format.Speed0(need - have)}";
-                if (plan.Deorbit is not null) CapacityVerdict += "\nThe deorbit is flown with the target docked, so it needs more fuel than this suggests.";
+                if (plan.Climb is not null) CapacityVerdict += "\nSweeping: the fuel it takes through the klaw, and the debris's own engine, change this (see the sweep below the plan).";
+                else if (plan.Deorbit is not null) CapacityVerdict += "\nThe deorbit is flown with the target docked, so it needs more fuel than this suggests.";
                 if (report.UnknownParts.Count > 0) CapacityVerdict += $"\n{report.UnknownParts.Count} part(s) not in the part data; Δv may be off.";
             }
         }

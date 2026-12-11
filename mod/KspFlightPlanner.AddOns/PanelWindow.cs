@@ -39,10 +39,26 @@ namespace KspFlightPlanner
             }
         }
 
+        /// <summary>The grip's size: the square in the bottom-right corner that resizes the window.</summary>
+        private const float GripSize = 24;
+
+        /// <summary>
+        /// The window's Close button, stopping short of the bottom-right corner so it doesn't sit under the resize grip.
+        /// True when clicked.
+        /// </summary>
+        internal static bool CloseButton()
+        {
+            GUILayout.BeginHorizontal();
+            var clicked = GUILayout.Button("Close");
+            GUILayout.Space(GripSize + 4);
+            GUILayout.EndHorizontal();
+            return clicked;
+        }
+
         /// <summary>The resize grip, bottom right, drawn inside the window.</summary>
         internal static void Grip(Rect window, ref bool resizing)
         {
-            var grip = new Rect(window.width - 20, window.height - 20, 18, 18);
+            var grip = new Rect(window.width - GripSize - 2, window.height - GripSize - 2, GripSize, GripSize);
             GUI.Label(grip, "◢");
             if (Event.current.type == EventType.MouseDown && grip.Contains(Event.current.mousePosition))
             {
