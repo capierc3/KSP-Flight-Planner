@@ -74,6 +74,9 @@ public sealed record MissionStepPlan(int Step, string StartBodyName, OrbitalElem
     /// <summary>Something to know about the step.</summary>
     public string? Note { get; init; }
 
+    /// <summary>A trip's launch window (leaving the origin, flight time) as planned; null without a hop across.</summary>
+    public (double DepartureUt, double FlightTimeS)? Window { get; init; }
+
     /// <summary>Planned from an orbit taken as flown exactly (a launch still to fly) rather than one the craft is in.</summary>
     public bool Assumed { get; init; }
 
@@ -99,7 +102,18 @@ public sealed record MissionPlanContext(
     double LeadS,
     Func<string, double?>? InitialRotationDeg = null,
     Func<string, SurfaceBake?>? Bake = null,
-    Func<FlightTarget, OrbitalElements?>? TargetOrbit = null);
+    Func<FlightTarget, OrbitalElements?>? TargetOrbit = null)
+{
+    /// <summary>
+    /// For the step being flown when it's a trip: what a re-plan aims for (docs/MATH.md §8.9). Null or Keep goes through
+    /// the leg's chosen window; Cheapest or Soonest takes that way from now instead (another window before leaving, another
+    /// arrival on the way). Later steps always follow on from it as planned.
+    /// </summary>
+    public CorrectionGoal? TripGoal { get; init; }
+
+    /// <summary>The craft's Δv to spend, for <see cref="ReplanGoal.Soonest"/> (null: unknown).</summary>
+    public double? DeltaVBudget { get; init; }
+}
 
 /// <summary>
 /// Flying a whole mission: its stops become steps (launch, change orbit, go to a body, meet a craft, release satellites,
@@ -297,7 +311,7 @@ public static class MissionFlights
             MissionStepPlan plan;
             try
             {
-                plan = PlanStep(steps[i], i, body, orbit, landed, ut, earliest, context);
+                plan = PlanStep(steps[i], i, body, orbit, landed, ut, earliest, i == from ? context : context with { TripGoal = null });
             }
             catch (ArgumentException ex)
             {
@@ -390,7 +404,18 @@ public static class MissionFlights
                     if (earliest <= w.DepartureUt + TransferFlights.LateFraction * w.FlightTimeS) window = (w.DepartureUt, w.FlightTimeS);
                     else late = $"The launch window chosen for this leg ({GameCalendar.Kerbin.FormatDate(w.DepartureUt)}) has gone, so this is the next good one.";
                 }
-                var option = TripPlanner.Plan(here, to, orbit, earliest, step.AltitudeM, bodies.Values.ToList(), window);
+                var all = bodies.Values.ToList();
+                var goal = context.TripGoal;
+                TripOption option;
+                if (goal is { Kind: ReplanGoal.Cheapest or ReplanGoal.Soonest })
+                {
+                    // Another way from now: the cheapest, or the soonest arrival the Δv allows, whatever the leg's window.
+                    var options = TripPlanner.Options(here, to, orbit, earliest, step.AltitudeM, all, deltaVLeft: context.DeltaVBudget, correction: goal);
+                    var fits = options.Where(o => context.DeltaVBudget is not { } b || o.DeltaV <= b).ToList();
+                    option = goal.Kind == ReplanGoal.Cheapest ? options[0] : (fits.Count > 0 ? fits : options).MinBy(o => o.ArrivalUt)!;
+                    late = null;
+                }
+                else option = TripPlanner.Plan(here, to, orbit, earliest, step.AltitudeM, all, window, correction: goal);
                 var last = option.Legs[^1].Plan;
                 var notes = option.Warnings.ToList();
                 if (late is not null) notes.Insert(0, late);
@@ -400,6 +425,7 @@ public static class MissionFlights
                     EndOrbit = Hops.Captured(last, to) ?? last.Arrival.Path,
                     EndUt = last.Capture?.Ut ?? last.Arrival.PeriapsisUt,
                     Note = notes.Count > 0 ? string.Join(" ", notes) : null,
+                    Window = option.Window,
                 };
             }
 
@@ -614,6 +640,7 @@ public static class MissionFlights
             StartOrbit = current?.StartOrbit,
             Burns = current?.Burns ?? [],
             PlannedUt = now,
+            PlannedArrivalUt = current is { Window: not null } || flight.Steps.ElementAtOrDefault(flight.StepIndex)?.Kind == MissionStepKind.Trip ? current?.EndUt : null,
             Note = current is null ? "Every step is flown." : current.Problem ?? current.Note,
         };
     }

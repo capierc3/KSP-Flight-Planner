@@ -151,6 +151,39 @@
                     <TextBlock Text="{Binding PlannedText}" Style="{StaticResource Note}" />
                 </StackPanel>
             </DockPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
+                        ToolTip="A re-plan that keeps the plan within these is used straight away. A bigger change shows the versions (keep the plan, cheapest, soonest) to pick from. The arrival may also move 1 % of the time left to it.">
+                <TextBlock Text="Ask when a re-plan changes Δv by over" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                <TextBox Text="{Binding ReplanDvLimitText, UpdateSourceTrigger=LostFocus}" Width="44" Margin="4,0" />
+                <TextBlock Text="m/s or a time by over" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                <TextBox Text="{Binding ReplanHoursLimitText, UpdateSourceTrigger=LostFocus}" Width="36" Margin="4,0" />
+                <TextBlock Text="h" Style="{StaticResource Note}" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <!-- A re-plan that changed a lot: its versions to pick from -->
+            <Border Margin="0,8,0,0" Padding="8" BorderThickness="1" CornerRadius="4"
+                    BorderBrush="{DynamicResource {x:Static SystemColors.AccentColorBrushKey}}"
+                    Visibility="{Binding HasReplanChoices, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding ReplanChoiceText}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <ItemsControl ItemsSource="{Binding ReplanChoices}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,0,0,4">
+                                    <Button DockPanel.Dock="Right" Content="Use this" Padding="10,2" VerticalAlignment="Center"
+                                            Command="{Binding DataContext.UseReplanChoiceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}" />
+                                    <StackPanel Margin="0,0,8,0">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Keep the old burns" Command="{Binding KeepOldBurnsCommand}" HorizontalAlignment="Left" Padding="10,2" Margin="0,2,0,0" />
+                </StackPanel>
+            </Border>
 
             <DockPanel Margin="0,12,0,4">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">

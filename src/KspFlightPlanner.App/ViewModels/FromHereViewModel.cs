@@ -1483,6 +1483,10 @@ public sealed partial class FromHereViewModel : ObservableObject
                 DestinationName = to.Name,
                 AltitudeM = _plannedHeight,
                 ArrivalInclinationDeg = _plannedInclination,
+                // The way picked, so a re-plan keeps it: its launch window (if it has one) and arrival.
+                TransferDepartureUt = _trip?.Option?.Window?.DepartureUt ?? 0,
+                TransferFlightTimeS = _trip?.Option?.Window?.FlightTimeS ?? 0,
+                PlannedArrivalUt = _trip?.Option?.ArrivalUt,
             }
             : new Flight { Name = burns[0].Title, Kind = FlightKind.Burns };
         flight = flight with

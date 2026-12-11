@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows.Input;
 using KspFlightPlanner.App.Services;
 using KspFlightPlanner.Core;
+using KspFlightPlanner.Core.Ksp;
 using KspFlightPlanner.Core.Models;
 using KspFlightPlanner.Data;
 
@@ -103,6 +104,8 @@ public sealed class FlightViewModel : ObservableObject
         {
             Reload();
             SelectedFlight = Flights.FirstOrDefault(f => f.Id == id);
+            // Long escape burns are split for the craft's engines as soon as the flight arrives.
+            if (_selected is { } opened && !ReferenceEquals(WithKicks(opened), opened)) Store(opened);
             // A landing sent from a mission comes without burns: plan it now if its craft is already in orbit there.
             if (_selected is { Kind: FlightKind.Landing, Craft: not null, Burns.Count: 0 }) _ = ReplanAsync();
             // A mission comes unplanned: plan it from the craft, or from where it starts.
@@ -130,6 +133,15 @@ public sealed class FlightViewModel : ObservableObject
         PreviousStepCommand = new RelayCommand(() => _ = StepToAsync(-1), () => _selected is { Kind: FlightKind.Mission, StepIndex: > 0 } && !_busy);
         FlyMissionCommand = new RelayCommand(() => _events.RequestFlyMission(_missionToFly!.Id), () => _missionToFly is not null);
         RefreshSavedMissions();
+        UseReplanChoiceCommand = new RelayCommand<ReplanChoiceRow>(r => UseReplanChoice(r!), r => r is not null);
+        KeepOldBurnsCommand = new RelayCommand(() =>
+        {
+            ClearReplanChoices();
+            Status = "Kept the old burns.";
+        });
+        var (dvLimit, hoursLimit) = sync.SettingsRepository.LoadReplanLimits();
+        _replanDvLimit = dvLimit ?? ReplanLimits.DefaultDv;
+        _replanHoursLimit = hoursLimit ?? ReplanLimits.DefaultHours;
         SendBurnCommand = new RelayCommand<FlightBurnRow>(r => _ = SendAsync([r.Burn], replace: false), r => CanSend && r.State != BurnState.Passed);
         SendNextCommand = new RelayCommand(() => _ = SendAsync([NextOwnBurn()!.Burn], replace: false), () => CanSend && NextOwnBurn() is not null);
         SendAllCommand = new RelayCommand(() => _ = SendAsync(OwnFutureBurns(), replace: true), () => CanSend && OwnFutureBurns().Count > 0);
@@ -185,6 +197,7 @@ public sealed class FlightViewModel : ObservableObject
             if (_storing) return; // the Flights list letting go of the flight being swapped for its re-planned copy
             if (!SetProperty(ref _selected, value)) return;
             Status = null;
+            ClearReplanChoices();
             RebuildBurns();
         }
     }
@@ -330,6 +343,7 @@ public sealed class FlightViewModel : ObservableObject
     /// </summary>
     private void Store(Flight flight)
     {
+        flight = WithKicks(flight);
         _flights.Update(flight);
         var i = Flights.ToList().FindIndex(f => f.Id == flight.Id);
         _selected = flight;
@@ -347,6 +361,34 @@ public sealed class FlightViewModel : ObservableObject
     }
 
     private bool _storing; // swapping a re-planned flight into the list
+
+    /// <summary>
+    /// The flight with each long escape burn split into apoapsis-raising kicks on the orbits before (docs/MATH.md §3.12),
+    /// for the craft's engines as the save last recorded them; unchanged when none is too long or the engines aren't known.
+    /// </summary>
+    private Flight WithKicks(Flight f)
+    {
+        if (f.StartOrbit is not { } start || f.Craft?.SaveVesselId is not { } id || Body(f.BodyName) is not { } around) return f;
+        // The live craft when it's the one being flown: its real mass and the engines it has running now. Otherwise the
+        // save's, with limiters but every engine on the craft (other stages too), so a guess.
+        var live = _sync.ActiveCraft?.SaveVesselId == id && _sync.Link.Game?.ActiveEngine is { MassT: > 0, AvailableThrustKn: > 0, VacuumIspS: > 0 } e
+            ? new BurnEngine(e.MassT, e.AvailableThrustKn, e.VacuumIspS)
+            : null;
+        var engine = live;
+        if (engine is null)
+        {
+            if (_sync.FindVessel(id) is not { } vessel) return f;
+            try { engine = VesselAnalysis.Analyze(vessel, _sync.Parts.Catalog) is { ThrustKn: > 0, EffectiveIspS: > 0, WetMassT: > 0 } r
+                    ? new BurnEngine(r.WetMassT, r.ThrustKn, r.EffectiveIspS) : null; }
+            catch (Exception) { return f; }
+            if (engine is null) return f;
+        }
+        var earliest = Math.Max(start.EpochS, (_sync.Now ?? f.PlannedUt) + f.LeadS);
+        var (burns, note) = LongBurns.Split(f.Burns, start, around, _sync.StockBodies().Values, engine, LongBurns.DefaultMaxBurnS, earliest);
+        if (note is null) return f;
+        if (live is null) note += " Burn lengths are from the save's engines: fly the craft and re-plan for its real thrust.";
+        return f with { Burns = burns, Note = f.Note is { Length: > 0 } was ? was + " " + note : note };
+    }
 
     private void RebuildBurns()
     {
@@ -433,6 +475,32 @@ public sealed class FlightViewModel : ObservableObject
             if (advance && here is not null) f = f with { StepIndex = MissionFlights.Current(f.Steps, f.StepIndex, here, f.StepPlans, bodies, SettleS) };
             var was = f.StepPlans.FirstOrDefault(p => p.Step == f.StepIndex);
             var flight = f;
+            // Flying a trip step from the craft's real orbit: three versions (keep the leg's window and arrival, cheapest,
+            // soonest), asking when keeping it changes the step a lot (docs/MATH.md §8.9).
+            var trip = here is not null && f.StepIndex == from && f.Steps.ElementAtOrDefault(f.StepIndex)?.Kind == MissionStepKind.Trip;
+            if (trip)
+            {
+                var arrival = was is { IsPlanned: true } ? was.EndUt : (double?)null;
+                var budget = f.Craft is { } c ? DeltaVBudget(c) : null;
+                var keepGoal = arrival is { } a ? CorrectionGoal.Keep(a) : null;
+                var versions = await Task.Run(() =>
+                {
+                    Flight? Version(CorrectionGoal? goal)
+                    {
+                        try { return WithStepWindow(MissionFlights.Replan(flight, here!, context with { TripGoal = goal, DeltaVBudget = budget })); }
+                        catch (ArgumentException) { return null; }
+                    }
+                    Flight? Planned(Flight? v) => v?.StepPlans.FirstOrDefault(p => p.Step == flight.StepIndex) is { IsPlanned: true } ? v : null;
+                    return (Keep: Planned(Version(keepGoal)), Cheapest: Planned(Version(CorrectionGoal.Cheapest(arrival))),
+                        Soonest: Planned(Version(CorrectionGoal.Soonest(budget, arrival))));
+                });
+                if (versions.Keep is not null || versions.Cheapest is not null || versions.Soonest is not null)
+                {
+                    var shown = versions.Keep ?? versions.Cheapest ?? versions.Soonest!;
+                    Offer(f, now, versions.Keep, versions.Cheapest, versions.Soonest, MissionStatus(shown, from, was, true, now));
+                    return;
+                }
+            }
             var planned = await Task.Run(() => here is null ? MissionFlights.PlanFromStart(flight, now, context) : MissionFlights.Replan(flight, here, context));
             Store(planned);
             Status = MissionStatus(planned, from, was, here is not null, now)
@@ -447,6 +515,20 @@ public sealed class FlightViewModel : ObservableObject
             _busy = false;
             CommandManager.InvalidateRequerySuggested();
         }
+    }
+
+    /// <summary>
+    /// A mission flight with the step being flown keeping the launch window it's now planned through, so the next
+    /// re-plan keeps that one (a cheaper or sooner one picked from the choices, or the next good one after a missed window).
+    /// </summary>
+    private static Flight WithStepWindow(Flight f)
+    {
+        if (f.StepPlans.FirstOrDefault(p => p.Step == f.StepIndex)?.Window is not { } w || f.StepIndex >= f.Steps.Count) return f;
+        var step = f.Steps[f.StepIndex];
+        if (step.Window is { } old && Math.Abs(old.DepartureUt - w.DepartureUt) < 1 && Math.Abs(old.FlightTimeS - w.FlightTimeS) < 1) return f;
+        var steps = f.Steps.ToList();
+        steps[f.StepIndex] = step with { Window = new TransferLeg(step.Window?.EarliestDepartureUt ?? w.DepartureUt, w.DepartureUt, w.FlightTimeS) };
+        return f with { Steps = steps };
     }
 
     /// <summary>What a mission re-plan did, in a line or two: steps finished, what the step being flown costs now.</summary>
@@ -684,7 +766,8 @@ public sealed class FlightViewModel : ObservableObject
 
     /// <summary>
     /// Plans a transfer flight again from wherever the craft is: its orbit around the origin (the window's burns), or its
-    /// path on the way (a course correction). docs/MATH.md §3.8.
+    /// path on the way (a course correction). Three versions — keep the plan, cheapest, soonest — and a choice when the
+    /// kept one differs much from the old plan (docs/MATH.md §8.9).
     /// </summary>
     private async Task ReplanTransferAsync(Flight f, FlightCraft craft, double now)
     {
@@ -698,9 +781,34 @@ public sealed class FlightViewModel : ObservableObject
         try
         {
             var bodies = _sync.StockBodies().Values.ToList();
-            var replanned = await Task.Run(() => TransferFlights.Plan(f, bodies, around, path.ToElements(), now, f.LeadS));
-            Store(replanned);
-            Status = $"Planned from {craft.Name}'s path around {around.Name} at {_calendar.FormatDate(now)}.";
+            var start = path.ToElements();
+            var budget = DeltaVBudget(craft);
+            var planned = f.PlannedArrivalUt ?? f.TransferDepartureUt + f.TransferFlightTimeS;
+            var destination = f.DestinationName is { } name ? Body(name) : null;
+            var versions = await Task.Run(() =>
+            {
+                Flight? Try(Func<Flight> plan) { try { return plan(); } catch (ArgumentException) { return null; } }
+                var keep = Try(() => TransferFlights.Plan(f, bodies, around, start, now, f.LeadS, CorrectionGoal.Keep(planned)));
+                Flight? cheapest, soonest;
+                if (around.Name == f.OriginName && start.Eccentricity < 1 && destination is { } to)
+                {
+                    // Still around the origin: the other versions are other launch windows.
+                    var options = Try2(() => TripPlanner.Options(around, to, start, now + f.LeadS, f.AltitudeM, bodies, deltaVLeft: budget));
+                    Flight? Through(TripOption? o) => o?.Window is { } w
+                        ? Try(() => TransferFlights.Plan(f with { TransferDepartureUt = w.DepartureUt, TransferFlightTimeS = w.FlightTimeS }, bodies, around, start, now, f.LeadS))
+                        : null;
+                    cheapest = Through(options?.FirstOrDefault());
+                    soonest = Through(options?.Where(o => budget is not { } b || o.DeltaV <= b).MinBy(o => o.ArrivalUt));
+                }
+                else
+                {
+                    cheapest = Try(() => TransferFlights.Plan(f, bodies, around, start, now, f.LeadS, CorrectionGoal.Cheapest(planned)));
+                    soonest = Try(() => TransferFlights.Plan(f, bodies, around, start, now, f.LeadS, CorrectionGoal.Soonest(budget, planned)));
+                }
+                return (keep, cheapest, soonest);
+            });
+            Offer(f, now, versions.keep, versions.cheapest, versions.soonest,
+                $"Planned from {craft.Name}'s path around {around.Name} at {_calendar.FormatDate(now)}.");
         }
         catch (ArgumentException ex)
         {
@@ -713,9 +821,16 @@ public sealed class FlightViewModel : ObservableObject
         }
     }
 
+    private static IReadOnlyList<TripOption>? Try2(Func<IReadOnlyList<TripOption>> plan)
+    {
+        try { return plan(); }
+        catch (ArgumentException) { return null; }
+    }
+
     /// <summary>
     /// Plans a From here trip (Go to a body) again from wherever the craft is: its orbit before it leaves, or once on the
-    /// way, a course correction from its real path. docs/MATH.md §3.8.
+    /// way, a course correction from its real path. Three versions — keep the way picked, cheapest, soonest — and a
+    /// choice when the kept one differs much from the old plan (docs/MATH.md §3.8, §8.9).
     /// </summary>
     private async Task ReplanTripAsync(Flight f, FlightCraft craft, double now)
     {
@@ -740,20 +855,43 @@ public sealed class FlightViewModel : ObservableObject
         {
             var bodies = _sync.StockBodies().Values.ToList();
             var start = path.ToElements();
-            var options = await Task.Run(() => TripPlanner.Options(around, to, start, now + Math.Min(f.LeadS, CorrectionLeadS), f.AltitudeM, bodies,
-                f.ArrivalInclinationDeg));
-            var trip = options[0]; // the cheapest
-            Store(f with
+            var earliest = now + Math.Min(f.LeadS, CorrectionLeadS);
+            var budget = DeltaVBudget(craft);
+            var planned = f.PlannedArrivalUt ?? f.Burns.LastOrDefault()?.Ut;
+            var window = f.TransferFlightTimeS > 0 && now <= f.TransferDepartureUt + TransferFlights.LateFraction * f.TransferFlightTimeS
+                ? (f.TransferDepartureUt, f.TransferFlightTimeS)
+                : ((double, double)?)null;
+            var keepGoal = planned is { } p ? CorrectionGoal.Keep(p) : null;
+            var (keep, cheapest, soonest) = await Task.Run(() =>
+            {
+                IReadOnlyList<TripOption>? Opts(CorrectionGoal? g) =>
+                    Try2(() => TripPlanner.Options(around, to, start, earliest, f.AltitudeM, bodies, f.ArrivalInclinationDeg, deltaVLeft: budget, correction: g));
+                var cheap = Opts(CorrectionGoal.Cheapest(planned));
+                var soon = Opts(CorrectionGoal.Soonest(budget, planned));
+                TripOption? kept = null;
+                if (window is { } w)
+                    try { kept = TripPlanner.Plan(around, to, start, earliest, f.AltitudeM, bodies, w, f.ArrivalInclinationDeg, correction: keepGoal); }
+                    catch (ArgumentException) { }
+                if (kept is null && Opts(keepGoal) is { } keepOptions && planned is { } at)
+                    kept = keepOptions.MinBy(o => Math.Abs(o.ArrivalUt - at));
+                return (kept, cheap?.FirstOrDefault(), soon?.Where(o => budget is not { } b || o.DeltaV <= b).MinBy(o => o.ArrivalUt) ?? soon?.FirstOrDefault());
+            });
+            Flight? AsFlight(TripOption? o) => o is null ? null : f with
             {
                 BodyName = around.Name,
                 StartOrbit = start,
-                Burns = trip.Burns,
+                Burns = o.Burns,
                 PlannedUt = now,
-                Note = trip.Warnings.Count > 0 ? string.Join(" ", trip.Warnings) : null,
-            });
+                PlannedArrivalUt = o.ArrivalUt,
+                TransferDepartureUt = o.Window?.DepartureUt ?? f.TransferDepartureUt,
+                TransferFlightTimeS = o.Window?.FlightTimeS ?? f.TransferFlightTimeS,
+                Note = o.Warnings.Count > 0 ? string.Join(" ", o.Warnings) : null,
+            };
             var onCraft = _sync.Link.Game?.ActiveNodes.Count > 0 ? " Send all burns to replace the nodes on the craft." : "";
-            Status = (trip.IsCorrection ? $"Corrected the course from {craft.Name}'s real path" : $"Planned from {craft.Name}'s orbit around {around.Name}") +
-                     $" at {_calendar.FormatDate(now)}: {Format.Speed0(trip.DeltaV)} in all." + onCraft;
+            var corrected = (keep ?? cheapest)?.IsCorrection == true;
+            Offer(f, now, AsFlight(keep), AsFlight(cheapest), AsFlight(soonest),
+                (corrected ? $"Corrected the course from {craft.Name}'s real path" : $"Planned from {craft.Name}'s orbit around {around.Name}") +
+                $" at {_calendar.FormatDate(now)}." + onCraft);
         }
         catch (ArgumentException ex)
         {
@@ -764,6 +902,136 @@ public sealed class FlightViewModel : ObservableObject
             _busy = false;
             CommandManager.InvalidateRequerySuggested();
         }
+    }
+
+    /// <summary>The craft's Δv to spend on a re-plan (90 % of what the save last recorded), or null when unknown.</summary>
+    private double? DeltaVBudget(FlightCraft craft)
+    {
+        if (craft.SaveVesselId is not { } id || _sync.FindVessel(id) is not { } vessel) return null;
+        try { return VesselAnalysis.Analyze(vessel, _sync.Parts.Catalog) is { DeltaVVacuum: > 0 } r ? r.DeltaVVacuum * (1 - TripPlanner.LeaveSoonMargin) : null; }
+        catch (Exception) { return null; }
+    }
+
+    // ---------------- Re-plan choices ----------------
+
+    /// <summary>One version of a re-plan to pick from.</summary>
+    public sealed record ReplanChoiceRow(string Title, string Detail, Flight Flight);
+
+    /// <summary>The versions of a re-plan that changed the plan a lot, to pick from; empty otherwise.</summary>
+    public ObservableCollection<ReplanChoiceRow> ReplanChoices { get; } = [];
+
+    public bool HasReplanChoices => ReplanChoices.Count > 0;
+
+    /// <summary>What changed, above the choices.</summary>
+    public string ReplanChoiceText { get => _replanChoiceText; private set => SetProperty(ref _replanChoiceText, value); }
+    private string _replanChoiceText = "";
+
+    public ICommand UseReplanChoiceCommand { get; }
+    public ICommand KeepOldBurnsCommand { get; }
+
+    /// <summary>A re-plan is applied straight away when it moves the Δv no more than this (m/s)…</summary>
+    public string ReplanDvLimitText
+    {
+        get => _replanDvLimit.ToString("0", System.Globalization.CultureInfo.CurrentCulture);
+        set
+        {
+            if (double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out var v) && v >= 0)
+            {
+                _replanDvLimit = v;
+                _sync.SettingsRepository.SaveReplanLimits(_replanDvLimit, _replanHoursLimit);
+            }
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>…and the next burn and the arrival no more than this (hours; the arrival also 1 % of the time left).</summary>
+    public string ReplanHoursLimitText
+    {
+        get => _replanHoursLimit.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture);
+        set
+        {
+            if (double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out var v) && v >= 0)
+            {
+                _replanHoursLimit = v;
+                _sync.SettingsRepository.SaveReplanLimits(_replanDvLimit, _replanHoursLimit);
+            }
+            OnPropertyChanged();
+        }
+    }
+
+    private double _replanDvLimit = ReplanLimits.DefaultDv, _replanHoursLimit = ReplanLimits.DefaultHours;
+
+    /// <summary>
+    /// Applies a re-plan's kept version when it's close to <paramref name="old"/>; otherwise offers it with the cheapest
+    /// and soonest versions to pick from (and leaves the old burns until one is picked).
+    /// </summary>
+    private void Offer(Flight old, double now, Flight? keep, Flight? cheapest, Flight? soonest, string status)
+    {
+        ClearReplanChoices();
+        keep = keep is null ? null : WithKicks(keep);
+        cheapest = cheapest is null ? null : WithKicks(cheapest);
+        soonest = soonest is null ? null : WithKicks(soonest);
+        var was = ReplanLimits.Measure(old, now);
+        var limits = new ReplanLimits(_replanDvLimit, _replanHoursLimit * 3600);
+        if (keep is not null && (was is null || limits.Close(was.Value, ReplanLimits.Measure(keep, now)!.Value, now)))
+        {
+            Store(keep);
+            var m = ReplanLimits.Measure(keep, now);
+            Status = status + (m is { } k ? $" {Format.Speed0(k.DeltaV)} in all, arriving {_calendar.FormatDate(k.ArrivalUt)}." : "");
+            return;
+        }
+        var versions = new List<(string Title, Flight Flight)>();
+        if (keep is not null) versions.Add(("Keep the plan", keep));
+        if (cheapest is not null) versions.Add(("Cheapest", cheapest));
+        if (soonest is not null) versions.Add(("Soonest arrival", soonest));
+        // The same plan twice (within 10 m/s and an hour) shows once, under its first name.
+        var shown = new List<(string Title, Flight Flight, ReplanLimits.Shape Shape)>();
+        foreach (var (title, flight) in versions)
+        {
+            if (ReplanLimits.Measure(flight, now) is not { } shape) continue;
+            var same = shown.FindIndex(x => Math.Abs(x.Shape.DeltaV - shape.DeltaV) < 10 && Math.Abs(x.Shape.ArrivalUt - shape.ArrivalUt) < 3600);
+            if (same >= 0) { shown[same] = (shown[same].Title + " · " + title.ToLowerInvariant(), shown[same].Flight, shown[same].Shape); continue; }
+            shown.Add((title, flight, shape));
+        }
+        if (shown.Count == 0)
+        {
+            Status = "Couldn't re-plan: no way there from here.";
+            return;
+        }
+        foreach (var (title, flight, shape) in shown) ReplanChoices.Add(new ReplanChoiceRow(title, Describe(shape, was, now), flight));
+        ReplanChoiceText = keep is null
+            ? "The plan can't be kept from here (its window has gone, or no correction reaches it). Pick a new one:"
+            : $"Keeping the plan now changes it by more than {Format.Speed0(_replanDvLimit)} or {ReplanHoursLimitText} h. Pick one, or keep the old burns:";
+        OnPropertyChanged(nameof(HasReplanChoices));
+        Status = status;
+    }
+
+    private string Describe(ReplanLimits.Shape shape, ReplanLimits.Shape? was, double now)
+    {
+        string Signed(double dv) => (dv >= 0 ? "+" : "−") + Format.Speed0(Math.Abs(dv));
+        string Shift(double s) => Math.Abs(s) < 60 ? "same time" : (s >= 0 ? "+" : "−") + _calendar.FormatDuration(Math.Abs(s));
+        var parts = new List<string>
+        {
+            Format.Speed0(shape.DeltaV) + (was is { } w ? $" ({Signed(shape.DeltaV - w.DeltaV)})" : ""),
+            $"next burn {_calendar.FormatDate(shape.NextBurnUt)}" + (was is { } w1 ? $" ({Shift(shape.NextBurnUt - w1.NextBurnUt)})" : ""),
+            $"arrives {_calendar.FormatDate(shape.ArrivalUt)}" + (was is { } w2 ? $" ({Shift(shape.ArrivalUt - w2.ArrivalUt)})" : ""),
+        };
+        return string.Join(" · ", parts);
+    }
+
+    private void UseReplanChoice(ReplanChoiceRow row)
+    {
+        ClearReplanChoices();
+        Store(row.Flight);
+        var onCraft = _sync.Link.Game?.ActiveNodes.Count > 0 ? " Send all burns to replace the nodes on the craft." : "";
+        Status = $"Using {row.Title.ToLowerInvariant()}: {row.Detail}." + onCraft;
+    }
+
+    private void ClearReplanChoices()
+    {
+        if (ReplanChoices.Count == 0) return;
+        ReplanChoices.Clear();
+        OnPropertyChanged(nameof(HasReplanChoices));
     }
 
     /// <summary>Plans a landing again from the craft's orbit around the landing body. docs/MATH.md §2.9.</summary>

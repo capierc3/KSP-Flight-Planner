@@ -186,4 +186,29 @@ public sealed class MissionFlightsTests : IDisposable
         Assert.Equal("Mun", planned.BodyName);
         Assert.Equal(planned.StepPlans[0].Burns, planned.Burns);
     }
+
+    [Fact]
+    public void A_trip_step_re_planned_for_another_goal_leaves_the_legs_window()
+    {
+        var lko = Circular("Kerbin", 80_000);
+        var options = TripPlanner.Options(_bodies["Kerbin"], _bodies["Duna"], lko, Now + 120, 100_000, _bodies.Values.ToList(), deltaVLeft: 8_000);
+        var soon = options.Single(o => o.Label.StartsWith(TripPlanner.LeaveSoonLabel));
+        var w = soon.Window!.Value;
+        var step = new MissionStep(MissionStepKind.Trip, "To Duna", "Duna", 1) { AltitudeM = 100_000, Window = new TransferLeg(w.DepartureUt, w.DepartureUt, w.FlightTimeS) };
+        var flight = new Flight { Kind = FlightKind.Mission, Steps = [step], StepIndex = 0 };
+        var here = new MissionSituation("Kerbin", lko, false, Now);
+
+        MissionStepPlan Plan(CorrectionGoal? goal) => MissionFlights.Replan(flight, here, Context with { TripGoal = goal, DeltaVBudget = 8_000 }).StepPlans[0];
+        var keep = Plan(null);
+        var cheapest = Plan(CorrectionGoal.Cheapest());
+        var soonest = Plan(CorrectionGoal.Soonest(8_000));
+        _output.WriteLine($"keep {keep.DeltaV:0} m/s ends +{(keep.EndUt - Now) / 86_400:0} d; cheapest {cheapest.DeltaV:0} +{(cheapest.EndUt - Now) / 86_400:0} d; " +
+                          $"soonest {soonest.DeltaV:0} +{(soonest.EndUt - Now) / 86_400:0} d");
+
+        Assert.Equal(w.DepartureUt, keep.Window!.Value.DepartureUt, 1.0); // the leg's own window
+        Assert.True(cheapest.DeltaV < keep.DeltaV - 100);
+        Assert.NotEqual(w.DepartureUt, cheapest.Window!.Value.DepartureUt, 1.0);
+        Assert.True(soonest.EndUt <= cheapest.EndUt);
+        Assert.True(soonest.DeltaV <= 8_000);
+    }
 }

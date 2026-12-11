@@ -110,6 +110,9 @@ public sealed record Flight
     public string? DestinationName { get; init; }
     public double TransferDepartureUt { get; init; }
     public double TransferFlightTimeS { get; init; }
+
+    /// <summary>When the burns as last planned reach the destination (its periapsis there); null if not known.</summary>
+    public double? PlannedArrivalUt { get; init; }
     public ArrivalMode Arrival { get; init; } = ArrivalMode.Circularize;
 
     /// <summary>A From here trip's inclination at the destination (90° polar); null for however it arrives.</summary>
@@ -275,7 +278,8 @@ public static class TransferFlights
     /// the craft's orbit around <paramref name="around"/> at <paramref name="now"/>, none sooner than
     /// <paramref name="leadS"/> from then. Throws <see cref="ArgumentException"/> when it can't be planned from there.
     /// </summary>
-    public static Flight Plan(Flight flight, IReadOnlyCollection<CelestialBody> bodies, CelestialBody around, OrbitalElements orbit, double now, double leadS)
+    public static Flight Plan(Flight flight, IReadOnlyCollection<CelestialBody> bodies, CelestialBody around, OrbitalElements orbit, double now, double leadS,
+        CorrectionGoal? correction = null)
     {
         CelestialBody Named(string? name) => bodies.FirstOrDefault(b => b.Name == name) ?? throw new ArgumentException($"{name} isn't in the planner's bodies.");
         var origin = Named(flight.OriginName);
@@ -292,11 +296,12 @@ public static class TransferFlights
             if (now > flight.TransferDepartureUt + LateFraction * flight.TransferFlightTimeS)
                 throw new ArgumentException($"This window left {origin.Name} {GameCalendar.Kerbin.FormatDuration(now - flight.TransferDepartureUt)} ago: " +
                                             $"pick another on the Transfer Planner, or use Go to {destination.Name} in the From here pane.");
-            plan = Hops.Across(origin, destination, parent, orbit, earliest, height, flight.TransferDepartureUt, flight.TransferFlightTimeS, bodies: bodies);
+            plan = Hops.Across(origin, destination, parent, orbit, earliest, height, flight.TransferDepartureUt, flight.TransferFlightTimeS, bodies: bodies,
+                correction: correction);
         }
         else if (around.Id == parent.Id)
         {
-            plan = Hops.Down(parent, destination, orbit, earliest, height, bodies: bodies);
+            plan = Hops.Down(parent, destination, orbit, earliest, height, bodies: bodies, correction: correction);
         }
         else if (around.Id == destination.Id)
         {
@@ -328,6 +333,7 @@ public static class TransferFlights
             StartOrbit = orbit,
             Burns = plan.Burns,
             PlannedUt = now,
+            PlannedArrivalUt = plan.Arrival.PeriapsisUt,
             Note = notes.Count > 0 ? string.Join(" ", notes) : null,
         };
     }

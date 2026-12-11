@@ -47,6 +47,9 @@ public sealed record TripOption(string Label, IReadOnlyList<TripLeg> Legs)
     /// <summary>When the trip reaches its destination: the last leg's periapsis there.</summary>
     public double ArrivalUt => Legs[^1].Plan.Arrival.PeriapsisUt;
 
+    /// <summary>The launch window its hop across goes through (leaving the origin, flight time); null without one.</summary>
+    public (double DepartureUt, double FlightTimeS)? Window { get; init; }
+
     public SoiArrival Arrival => Legs[^1].Plan.Arrival;
 
     /// <summary>
@@ -129,7 +132,8 @@ public static class TripPlanner
     /// <param name="aim">Instead of <paramref name="inclinationDeg"/>: arrive in a target's orbital plane there.</param>
     /// <param name="deltaVLeft">The craft's Δv, when known: the "Leave soon" option spends up to 90% of it.</param>
     public static IReadOnlyList<TripOption> Options(CelestialBody from, CelestialBody to, OrbitalElements craft, double earliestUt, double altitudeM,
-        IReadOnlyCollection<CelestialBody> bodies, double? inclinationDeg = null, ArrivalAim? aim = null, double? deltaVLeft = null)
+        IReadOnlyCollection<CelestialBody> bodies, double? inclinationDeg = null, ArrivalAim? aim = null, double? deltaVLeft = null,
+        CorrectionGoal? correction = null)
     {
         var hops = Route(from, to, bodies);
         double Height(int i) => i == hops.Count - 1 ? altitudeM : hops[i].To.DefaultParkingAltitudeM;
@@ -138,9 +142,9 @@ public static class TripPlanner
 
         if (across < 0)
         {
-            var cheapest = Legs(hops, 0, craft, earliestUt, Height, Tilt, soonest: false, window: null, bodies);
+            var cheapest = Legs(hops, 0, craft, earliestUt, Height, Tilt, soonest: false, window: null, bodies, correction);
             if (!cheapest.Legs.Any(l => l.Plan.Waits)) return [new TripOption("", cheapest.Legs)];
-            var now = Legs(hops, 0, craft, earliestUt, Height, Tilt, soonest: true, window: null, bodies);
+            var now = Legs(hops, 0, craft, earliestUt, Height, Tilt, soonest: true, window: null, bodies, correction);
             return Label([new TripOption("", cheapest.Legs), new TripOption("", now.Legs)]);
         }
 
@@ -154,9 +158,9 @@ public static class TripPlanner
         // sphere and go on as from an orbit around the parent, with a course correction on the way.
         if (AlreadyLeaving(hops, across, startOrbit, startUt) is { } leaving)
         {
-            var cheapest = Legs(leaving.Hops, across, leaving.Orbit, leaving.Ut, Height, Tilt, soonest: false, window: null, bodies);
+            var cheapest = Legs(leaving.Hops, across, leaving.Orbit, leaving.Ut, Height, Tilt, soonest: false, window: null, bodies, correction);
             if (!cheapest.Legs.Any(l => l.Plan.Waits)) return [new TripOption("", [.. before.Legs, .. cheapest.Legs])];
-            var now = Legs(leaving.Hops, across, leaving.Orbit, leaving.Ut, Height, Tilt, soonest: true, window: null, bodies);
+            var now = Legs(leaving.Hops, across, leaving.Orbit, leaving.Ut, Height, Tilt, soonest: true, window: null, bodies, correction);
             return Label([new TripOption("", [.. before.Legs, .. cheapest.Legs]), new TripOption("", [.. before.Legs, .. now.Legs])]);
         }
 
@@ -169,7 +173,7 @@ public static class TripPlanner
             try
             {
                 var rest = Legs(hops, across, startOrbit, startUt, Height, Tilt, soonest: false, window: (dep, tof), bodies);
-                options.Add(new TripOption(label == LeaveSoonLabel ? label : "", [.. before.Legs, .. rest.Legs]));
+                options.Add(new TripOption(label == LeaveSoonLabel ? label : "", [.. before.Legs, .. rest.Legs]) { Window = (dep, tof) });
             }
             catch (ArgumentException ex) { problem ??= ex.Message; }
         }
@@ -184,16 +188,16 @@ public static class TripPlanner
     /// <param name="inclinationDeg">As for <see cref="Options"/>: the inclination to arrive in, or null.</param>
     public static TripOption Plan(CelestialBody from, CelestialBody to, OrbitalElements craft, double earliestUt, double altitudeM,
         IReadOnlyCollection<CelestialBody> bodies, (double DepartureUt, double FlightTimeS)? window = null, double? inclinationDeg = null,
-        ArrivalAim? aim = null)
+        ArrivalAim? aim = null, CorrectionGoal? correction = null)
     {
         var hops = Route(from, to, bodies);
         var across = hops.ToList().FindIndex(h => h.Kind == HopKind.Across);
-        if (window is not { } w || across < 0) return Options(from, to, craft, earliestUt, altitudeM, bodies, inclinationDeg, aim)[0];
+        if (window is not { } w || across < 0) return Options(from, to, craft, earliestUt, altitudeM, bodies, inclinationDeg, aim, correction: correction)[0];
         double Height(int i) => i == hops.Count - 1 ? altitudeM : hops[i].To.DefaultParkingAltitudeM;
         ArrivalAim? Tilt(int i) => i == hops.Count - 1 ? aim ?? ArrivalAim.Inclined(inclinationDeg) : null;
         var before = Legs(hops.Take(across).ToList(), 0, craft, earliestUt, Height, Tilt, soonest: false, window: null, bodies);
-        var rest = Legs(hops, across, before.EndOrbit ?? craft, before.EndUt, Height, Tilt, soonest: false, window: w, bodies);
-        return new TripOption("", [.. before.Legs, .. rest.Legs]);
+        var rest = Legs(hops, across, before.EndOrbit ?? craft, before.EndUt, Height, Tilt, soonest: false, window: w, bodies, correction);
+        return new TripOption("", [.. before.Legs, .. rest.Legs]) { Window = w };
     }
 
     /// <summary>
@@ -227,7 +231,8 @@ public static class TripPlanner
 
     /// <summary>Plans <paramref name="hops"/> from index <paramref name="start"/> on, each from where the last leaves the craft.</summary>
     private static (List<TripLeg> Legs, OrbitalElements? EndOrbit, double EndUt) Legs(IReadOnlyList<Hop> hops, int start, OrbitalElements craft, double earliestUt,
-        Func<int, double> height, Func<int, ArrivalAim?> tilt, bool soonest, (double Departure, double FlightTime)? window, IReadOnlyCollection<CelestialBody> bodies)
+        Func<int, double> height, Func<int, ArrivalAim?> tilt, bool soonest, (double Departure, double FlightTime)? window, IReadOnlyCollection<CelestialBody> bodies,
+        CorrectionGoal? correction = null)
     {
         var legs = new List<TripLeg>();
         OrbitalElements? orbit = craft;
@@ -239,10 +244,12 @@ public static class TripPlanner
                 throw new ArgumentException($"The stop at {hops[i - 1].To.Name} is in its atmosphere, so the trip can't go on from there.");
             var plan = hop.Kind switch
             {
-                HopKind.Down => Hops.Down(hop.From, hop.To, orbit, ut, height(i), soonest, aim: tilt(i), bodies: bodies),
+                HopKind.Down => Hops.Down(hop.From, hop.To, orbit, ut, height(i), soonest, aim: tilt(i), bodies: bodies,
+                    correction: i == hops.Count - 1 ? correction : null),
                 HopKind.Up => Hops.Up(hop.From, hop.To, orbit, ut, height(i), aim: tilt(i), bodies: bodies),
                 _ => window is { } w
-                    ? Hops.Across(hop.From, hop.To, hop.Parent, orbit, ut, height(i), w.Departure, w.FlightTime, aim: tilt(i), bodies: bodies)
+                    ? Hops.Across(hop.From, hop.To, hop.Parent, orbit, ut, height(i), w.Departure, w.FlightTime, aim: tilt(i), bodies: bodies,
+                        correction: correction)
                     : throw new ArgumentException("A hop across needs a launch window."),
             };
             if (i > 0) plan = plan with { Departure = plan.Departure.Select(b => b with { Note = Later(b.Note, hop) }).ToList() };

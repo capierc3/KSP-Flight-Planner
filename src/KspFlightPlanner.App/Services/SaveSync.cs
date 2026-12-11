@@ -72,6 +72,9 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
 
     public AppSettings Settings => _settings;
 
+    /// <summary>Where preferences outside <see cref="Settings"/> are kept (the Flight pane's re-plan limits).</summary>
+    public SettingsRepository SettingsRepository => _settingsRepository;
+
     /// <summary>Part data from the same KSP install; read again when the install or its mods change.</summary>
     public PartData Parts => _parts;
 

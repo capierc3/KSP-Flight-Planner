@@ -444,10 +444,15 @@ public sealed partial class KspLink : ObservableObject, IDisposable
                 var vessels = scene == GameScene.Flight && readVessels ? ReadVessels(space) : null;
                 string? targetBody = null;
                 if (vessels is not null && space.TargetBody is { } body) targetBody = PlannerBodyName(body.Name);
-                var nodes = scene == GameScene.Flight && TryGet(() => space.ActiveVessel) is { } active
+                var active = scene == GameScene.Flight ? TryGet(() => space.ActiveVessel) : null;
+                var nodes = active is not null
                     ? active.Control.Nodes.Select(n => new LiveNode(n.UT, n.Prograde, n.Normal, n.Radial)).ToList()
                     : [];
-                return (scene, new LiveGame(space.UT, vessels, targetBody) { ActiveNodes = nodes });
+                LiveEngine? engine = null;
+                if (active is not null)
+                    try { engine = new LiveEngine(active.Mass / 1000, active.AvailableThrust / 1000, active.VacuumSpecificImpulse); }
+                    catch (RPCException) { }
+                return (scene, new LiveGame(space.UT, vessels, targetBody) { ActiveNodes = nodes, ActiveEngine = engine });
             });
 
             // Between full reads keep the vessels from the last one, so the game always has some while in flight.
