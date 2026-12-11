@@ -15,7 +15,6 @@ namespace KspFlightPlanner.App;
 public sealed class MainViewModel : ObservableObject
 {
     private Workspace _workspace = Workspace.MissionPlanning;
-    private string? _activeCalculator;
     private string? _activeDocument;
 
     public MainViewModel(MissionBuilderViewModel mission, LocationsViewModel locations, VesselsViewModel vessels, TransferPlannerViewModel transfer,
@@ -42,7 +41,7 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>
     /// A mission leg's tool opens in its planner, locked to that leg. Adding a leg: the planner starts where the mission
-    /// is, with its inputs in the Calculators pane; once added, it shows the new leg.
+    /// is, with its inputs on its left; once added, it shows the new leg.
     /// </summary>
     private void WireLegTool<TLink>(LegToolViewModel<TLink> tool, string pane, Action<Action<TLink>> onEditRequested,
         Action<Action> onAddRequested) where TLink : LegLink
@@ -56,7 +55,7 @@ public sealed class MainViewModel : ObservableObject
         onAddRequested(() =>
         {
             tool.StartAdding();
-            ShowCalculator(pane);
+            RequestPane(pane);
         });
     }
 
@@ -98,6 +97,24 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>What each pass through a planet's air does to an orbit.</summary>
     public required AerobrakingViewModel Aerobraking { get; init; }
+
+    /// <summary>Mission Control's Overview: missions, fleet, operations, coming up and alerts.</summary>
+    public required MissionControlViewModel Control
+    {
+        get => _control;
+        init
+        {
+            _control = value;
+            value.OpenRequested += id =>
+            {
+                if (Mission.SavedMissions.FirstOrDefault(m => m.Mission.Id == id) is { } item && Mission.OpenMissionCommand.CanExecute(item))
+                    Mission.OpenMissionCommand.Execute(item);
+                RequestPane(Panes.Mission);
+            };
+        }
+    }
+
+    private readonly MissionControlViewModel _control = null!;
 
     /// <summary>Every flight recorded while connected, and the recorder.</summary>
     public required FlightLogViewModel FlightLog { get; init; }
@@ -145,55 +162,10 @@ public sealed class MainViewModel : ObservableObject
     public bool IsMissionPlanning { get => Workspace == Workspace.MissionPlanning; set { if (value) Workspace = Workspace.MissionPlanning; } }
     public bool IsFlight { get => Workspace == Workspace.Flight; set { if (value) Workspace = Workspace.Flight; } }
 
-    /// <summary>
-    /// The calculator whose inputs the Calculators pane shows (a <see cref="Panes"/> id): the last calculator document to take
-    /// focus. Other panes taking focus leave it as it is.
-    /// </summary>
-    public string? ActiveCalculator
-    {
-        get => _activeCalculator;
-        private set
-        {
-            if (!SetProperty(ref _activeCalculator, value)) return;
-            OnPropertyChanged(nameof(ShowsTransferInputs));
-            OnPropertyChanged(nameof(ShowsRendezvousInputs));
-            OnPropertyChanged(nameof(ShowsResonantInputs));
-            OnPropertyChanged(nameof(ShowsEngineChartInputs));
-            OnPropertyChanged(nameof(ShowsCommNetInputs));
-            OnPropertyChanged(nameof(ShowsPowerBudgetInputs));
-            OnPropertyChanged(nameof(ShowsAerobrakingInputs));
-            OnPropertyChanged(nameof(ShowsNoCalculator));
-        }
-    }
-
-    public bool ShowsTransferInputs => ActiveCalculator == Panes.Transfer;
-    public bool ShowsRendezvousInputs => ActiveCalculator == Panes.Rendezvous;
-    public bool ShowsResonantInputs => ActiveCalculator == Panes.Resonant;
-    public bool ShowsEngineChartInputs => ActiveCalculator == Panes.EngineChart;
-    public bool ShowsCommNetInputs => ActiveCalculator == Panes.CommNet;
-    public bool ShowsPowerBudgetInputs => ActiveCalculator == Panes.PowerBudget;
-    public bool ShowsAerobrakingInputs => ActiveCalculator == Panes.Aerobraking;
-    public bool ShowsNoCalculator => ActiveCalculator is null;
-
-    /// <summary>Brings a calculator document and its inputs (the Calculators pane) into view.</summary>
-    private void ShowCalculator(string id)
-    {
-        ActiveCalculator = id;
-        RequestPane(id);
-        RequestPane(Panes.Calculators);
-    }
-
     /// <summary>A document took focus (or is in front after loading the layout or switching workspace).</summary>
     public void DocumentFocused(string id)
     {
         ActiveDocument = id;
-        if (id is Panes.Transfer or Panes.Rendezvous or Panes.Resonant) ActiveCalculator = id;
-        // The engineering tools are all inputs: bring them forward with the tool (without taking focus).
-        if (id is Panes.EngineChart or Panes.CommNet or Panes.PowerBudget or Panes.Aerobraking && ActiveCalculator != id)
-        {
-            ActiveCalculator = id;
-            RequestPane(Panes.Calculators, activate: false);
-        }
     }
 
     /// <summary>A screen asked for a pane to be brought into view (the window switches workspace if it has to).</summary>
@@ -224,6 +196,7 @@ public static class MainCommands
 
     /// <summary>Switch workspace; the parameter is the <see cref="Workspace"/> name.</summary>
     public static readonly RoutedUICommand SetWorkspace = new("Set Workspace", nameof(SetWorkspace), typeof(MainCommands));
+    public static readonly RoutedUICommand GoTo = new("Go to…", nameof(GoTo), typeof(MainCommands), [new KeyGesture(Key.K, ModifierKeys.Control)]);
     public static readonly RoutedUICommand ResetLayout = new("Reset This Workspace", nameof(ResetLayout), typeof(MainCommands));
     public static readonly RoutedUICommand SaveLayoutAs = new("Save Layout As…", nameof(SaveLayoutAs), typeof(MainCommands));
     public static readonly RoutedUICommand About = new("About", nameof(About), typeof(MainCommands));
@@ -246,7 +219,7 @@ public partial class MainWindow : Window
         foreach (var (workspace, dock) in Docks())
         {
             var space = new DockWorkspace(dock, workspace, viewModel, folder);
-            // Only the workspace on screen says which document is in front (the Rocket pane and Calculators follow it).
+            // Only the workspace on screen says which document is in front (the Rocket pane follows it).
             space.ActiveDocumentChanged += id => { if (_viewModel.Workspace == workspace) _viewModel.DocumentFocused(id); };
             _workspaces[workspace] = space;
         }
@@ -267,6 +240,11 @@ public partial class MainWindow : Window
         };
         viewModel.Mission.Confirm = message => MessageBox.Show(this, message, "KSP Flight Planner",
             MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        viewModel.Mission.PickVessels = rows =>
+        {
+            var picker = new LinkVesselsWindow(rows) { Owner = this };
+            return picker.ShowDialog() == true ? picker.Chosen : null;
+        };
         viewModel.Mission.Alert = message => MessageBox.Show(this, message, "KSP Flight Planner", MessageBoxButton.OK, MessageBoxImage.Information);
         viewModel.FlightLog.Confirm = message => MessageBox.Show(this, message, "KSP Flight Planner",
             MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
@@ -564,6 +542,63 @@ public partial class MainWindow : Window
     }
 
     private void ResetLayout_Executed(object sender, ExecutedRoutedEventArgs e) => Current.Reset();
+
+    /// <summary>Ctrl+K: open any tool, mission, program, vessel, location or workspace by name.</summary>
+    private void GoTo_Executed(object sender, ExecutedRoutedEventArgs e)
+    {
+        var palette = new Views.PaletteWindow(PaletteItems()) { Owner = this };
+        palette.Left = Left + (ActualWidth - palette.Width) / 2;
+        palette.Top = Top + 90;
+        palette.Show();
+    }
+
+    private List<Views.PaletteItem> PaletteItems()
+    {
+        var vm = _viewModel;
+        var items = new List<Views.PaletteItem>();
+        foreach (var w in Workspaces.All) items.Add(new(w.Title(), "Workspace", () => vm.Workspace = w));
+        foreach (var pane in Panes.All.OrderBy(p => p.Title, StringComparer.CurrentCulture))
+            items.Add(new(pane.Title, (pane.IsDocument ? "Document · " : "Pane · ") + pane.Home.Title(), () => ShowPane(pane.Id)));
+        foreach (var m in vm.Mission.SavedMissions)
+        {
+            var item = m;
+            items.Add(new(m.Title, "Mission · " + Views.PaletteText.State(m.Mission.Info.State), () =>
+            {
+                if (vm.Mission.OpenMissionCommand.CanExecute(item)) vm.Mission.OpenMissionCommand.Execute(item);
+                ShowPane(Panes.Mission);
+            }));
+        }
+        foreach (var p in vm.Mission.MissionTree.Where(p => p.Program is not null))
+        {
+            var node = p;
+            items.Add(new(p.Title, "Program", () =>
+            {
+                vm.Mission.TreeSelected(node);
+                ShowPane(Panes.Missions);
+            }));
+        }
+        foreach (var v in Views.PaletteText.Walk(vm.Vessels.Tree, i => i.Children).Where(i => i.Key is not null))
+        {
+            var item = v;
+            items.Add(new(v.Title, v.Vessel is not null ? "Vessel · " + v.Vessel.Type : "Design", () =>
+            {
+                vm.Vessels.Select(item);
+                item.IsSelected = true;
+                ShowPane(Panes.Vessel);
+            }));
+        }
+        foreach (var l in Views.PaletteText.Walk(vm.Locations.Tree, i => i.Children).Where(i => i.Body is not null || i.Location is not null))
+        {
+            var item = l;
+            items.Add(new(l.Title, l.IsCustom ? "Location" : "Body", () =>
+            {
+                vm.Locations.Select(item);
+                item.IsSelected = true;
+                ShowPane(Panes.Location);
+            }));
+        }
+        return items;
+    }
 
     private void About_Executed(object sender, ExecutedRoutedEventArgs e)
     {

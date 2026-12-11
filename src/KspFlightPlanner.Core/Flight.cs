@@ -43,6 +43,9 @@ public sealed record FlightBurn(string Title, double Ut, NodeBurn Burn)
 /// <summary>The craft flying a flight. <see cref="SaveVesselId"/> is null for a craft not in the save yet.</summary>
 public sealed record FlightCraft(string Name, string? SaveVesselId);
 
+/// <summary>One of a mission flight's vessels: its tag and name in the mission, and the craft it is in the game (null until known).</summary>
+public sealed record FlightVessel(string Tag, string Name, FlightCraft? Craft);
+
 /// <summary>A craft to meet, with its orbit when planned and when the plan arrives alongside it.</summary>
 public sealed record FlightTarget(string Name, string? SaveVesselId, OrbitalElements Orbit, double ArrivalUt);
 
@@ -133,10 +136,40 @@ public sealed record Flight
     // Mission inputs: the saved mission, where it starts, its steps and the one being flown. StepPlans are the steps from
     // that one on, each planned from where the one before leaves the craft; Burns are the first one's.
     public long? MissionId { get; init; }
+
+    /// <summary>Which of the mission's vessels flies this flight (null: the first, A; quick flights have no mission).</summary>
+    public string? VesselTag { get; init; }
     public MissionStart? MissionStart { get; init; }
     public IReadOnlyList<MissionStep> Steps { get; init; } = [];
     public int StepIndex { get; init; }
     public IReadOnlyList<MissionStepPlan> StepPlans { get; init; } = [];
+
+    /// <summary>
+    /// A mission's vessels by tag, with the craft each is in the game (null until linked or chosen). <see cref="Craft"/> and
+    /// <see cref="VesselTag"/> are the step being flown's vessel.
+    /// </summary>
+    public IReadOnlyList<FlightVessel> Vessels { get; init; } = [];
+
+    /// <summary>The mission vessel that flies step <paramref name="index"/>: its tag, else the flight's.</summary>
+    public string? TagOfStep(int index) => Steps.ElementAtOrDefault(index)?.VesselTag ?? VesselTag;
+
+    /// <summary>
+    /// The flight with the step being flown's vessel flying it: <see cref="Craft"/> and <see cref="VesselTag"/> swapped to
+    /// that vessel's (the craft the last one flew is kept on its vessel). Unchanged when the vessel is the same.
+    /// </summary>
+    public Flight WithStepVessel()
+    {
+        if (Kind != FlightKind.Mission || TagOfStep(StepIndex) is not { } tag || tag == VesselTag || Vessels.Count == 0) return this;
+        var vessels = Vessels.Select(v => v.Tag == VesselTag && Craft is not null ? v with { Craft = Craft } : v).ToList();
+        return this with { Vessels = vessels, VesselTag = tag, Craft = vessels.FirstOrDefault(v => v.Tag == tag)?.Craft };
+    }
+
+    /// <summary>The flight with vessel <paramref name="tag"/> flown by <paramref name="craft"/> (and the flight's craft too when it's the one flying).</summary>
+    public Flight WithVesselCraft(string tag, FlightCraft? craft) => this with
+    {
+        Vessels = Vessels.Select(v => v.Tag == tag ? v with { Craft = craft } : v).ToList(),
+        Craft = tag == VesselTag ? craft : Craft,
+    };
 
     public override string ToString() => Name;
 

@@ -123,6 +123,12 @@ public sealed class SettingsRepository(PlannerDatabase database)
         Write(ReplanHoursKey, hours.ToString(CultureInfo.InvariantCulture));
     }
 
+    /// <summary>Whether the planner stops KSP's time warp before a flight's next burn (on unless turned off).</summary>
+    public bool LoadStopWarp() => ReadAll().GetValueOrDefault(StopWarpKey) != "0";
+
+    public void SaveStopWarp(bool on) => Write(StopWarpKey, on ? "1" : "0");
+
+    private const string StopWarpKey = "flight.stop_warp";
     private const string ReplanDvKey = "flight.replan_dv";
     private const string ReplanHoursKey = "flight.replan_hours";
 

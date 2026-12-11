@@ -1,0 +1,166 @@
+<UserControl x:Class="KspFlightPlanner.App.Views.MissionControlView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <CollectionViewSource x:Key="MissionsByProgram" Source="{Binding Missions}">
+            <CollectionViewSource.GroupDescriptions>
+                <PropertyGroupDescription PropertyName="Program" />
+            </CollectionViewSource.GroupDescriptions>
+        </CollectionViewSource>
+        <Style x:Key="Grid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="GridLinesVisibility" Value="None" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="SelectionMode" Value="Single" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style x:Key="Mono" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+        </Style>
+        <Style x:Key="MonoCell" TargetType="TextBlock" BasedOn="{StaticResource Mono}">
+            <Setter Property="Margin" Value="0,0,14,0" />
+        </Style>
+    </UserControl.Resources>
+
+    <!-- Mission Control's desk: missions by program, the fleet, operations, coming up and alerts. Read-outs; editing
+         happens in the other workspaces. -->
+    <Grid Margin="10,8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="3*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="2*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Alerts across the top, when there are any -->
+        <Border Grid.ColumnSpan="3" BorderThickness="2,0,0,0" BorderBrush="{StaticResource StatusWarnBrush}" Padding="8,4" Margin="0,0,0,8"
+                Visibility="{Binding HasAlerts, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="ALERTS" Style="{StaticResource SectionHeader}" />
+                <ItemsControl ItemsSource="{Binding Alerts}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Margin="0,1" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Missions by program -->
+        <DockPanel Grid.Row="1" Margin="0,0,0,8">
+            <DockPanel DockPanel.Dock="Top">
+                <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource ToolButton}" />
+                <TextBlock Text="MISSIONS" Style="{StaticResource SectionHeader}" ToolTip="Double-click one to open it in Mission Planning" />
+            </DockPanel>
+            <DataGrid x:Name="MissionsGrid" Style="{StaticResource Grid}" ItemsSource="{Binding Source={StaticResource MissionsByProgram}}"
+                      MouseDoubleClick="MissionsGrid_MouseDoubleClick">
+                <DataGrid.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" Margin="2,6,0,2" />
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </DataGrid.GroupStyle>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="No." Binding="{Binding Number}" ElementStyle="{StaticResource Mono}" />
+                    <DataGridTextColumn Header="Mission" Binding="{Binding Name}" Width="*" />
+                    <DataGridTextColumn Header="State" Binding="{Binding State}" />
+                    <DataGridTextColumn Header="Done" Binding="{Binding Progress}" ElementStyle="{StaticResource Mono}" />
+                    <DataGridTemplateColumn Header="Blocked by" Width="1.4*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Blocked}" Foreground="{StaticResource StatusWarnBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Blocked}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+
+        <!-- Operations: what the add-on flies or watches -->
+        <DockPanel Grid.Row="3">
+            <DockPanel DockPanel.Dock="Top">
+                <Button DockPanel.Dock="Right" Content="Ask the game" Command="{Binding RefreshOperationsCommand}" Style="{StaticResource ToolButton}"
+                        ToolTip="Read background trips, relay keeping and survey and science duty from the add-on" />
+                <TextBlock Text="OPERATIONS" Style="{StaticResource SectionHeader}" />
+            </DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="{Binding OperationsNote}" Style="{StaticResource Note}" Margin="0,0,0,4" TextWrapping="Wrap" />
+            <DataGrid Style="{StaticResource Grid}" ItemsSource="{Binding Operations}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" />
+                    <DataGridTextColumn Header="Who" Binding="{Binding Name}" />
+                    <DataGridTextColumn Header="State" Binding="{Binding State}" />
+                    <DataGridTextColumn Header="Now" Binding="{Binding Detail}" Width="*" />
+                    <DataGridTemplateColumn>
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Content="Stop" Style="{StaticResource ToolButton}" Visibility="{Binding CanStop, Converter={StaticResource BoolToVisibility}}"
+                                        Command="{Binding DataContext.StopOperationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+
+        <GridSplitter Grid.Column="1" Grid.Row="1" Grid.RowSpan="3" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="Transparent" />
+
+        <!-- The fleet by body, each craft with its mission -->
+        <DockPanel Grid.Column="2" Grid.Row="1" Margin="0,0,0,8">
+            <TextBlock DockPanel.Dock="Top" Text="FLEET" Style="{StaticResource SectionHeader}" />
+            <TextBlock DockPanel.Dock="Top" Text="{Binding FleetNote}" Style="{StaticResource Note}"
+                       Visibility="{Binding HasNoFleet, Converter={StaticResource BoolToVisibility}}" />
+            <TreeView ItemsSource="{Binding Fleet}" BorderThickness="0" Background="Transparent">
+                <TreeView.ItemContainerStyle>
+                    <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                        <Setter Property="IsExpanded" Value="True" />
+                    </Style>
+                </TreeView.ItemContainerStyle>
+                <TreeView.ItemTemplate>
+                    <HierarchicalDataTemplate ItemsSource="{Binding Vessels}">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
+                        <HierarchicalDataTemplate.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ToolTip="{Binding Type}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="180" />
+                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Where}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Mission}" FontSize="12" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </DataTemplate>
+                        </HierarchicalDataTemplate.ItemTemplate>
+                    </HierarchicalDataTemplate>
+                </TreeView.ItemTemplate>
+            </TreeView>
+        </DockPanel>
+
+        <!-- Coming up: burns and launch windows -->
+        <DockPanel Grid.Column="2" Grid.Row="3">
+            <TextBlock DockPanel.Dock="Top" Text="COMING UP" Style="{StaticResource SectionHeader}" />
+            <DataGrid Style="{StaticResource Grid}" ItemsSource="{Binding Upcoming}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="When" Binding="{Binding When}" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="In" Binding="{Binding Countdown}" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="What" Binding="{Binding Title}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+    </Grid>
+</UserControl>

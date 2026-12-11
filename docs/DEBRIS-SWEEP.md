@@ -20,7 +20,7 @@ Burn the deorbit gently. Low thrust keeps the klaw and the debris steady. The cl
 
 ## Nearest debris (Rendezvous pane)
 
-In the Calculators pane's Rendezvous inputs, start from a craft in orbit (the sweeper), then click **Nearest debris** under the target list.
+In the Rendezvous document's inputs (on its left), start from a craft in orbit (the sweeper), then click **Nearest debris** under the target list.
 
 - **Which pieces:** every piece of debris in the save that orbits the sweeper's body. Pieces whose periapsis is already below the lowest safe pass are left out: they're coming down anyway, and meeting them there isn't safe. Debris only the live game knows about (not saved yet) is left out, because the background sweep needs its save id. So is debris the save still has but the live game no longer lists: it came down, or was swept, since KSP last wrote the save. This is only known in flight, where kRPC lists the game's vessels. Debris too small for the klaw is left out too: a piece needs a tank, an engine or a pod/probe core of 1.25 m or more (`DebrisSweep.Graspable`). A lone decoupler, a nose cone or a 0.625 m tank isn't worth the trip (on 2026-11-20 the sweeper met a piece that was just a decoupler). Parts the catalog doesn't know count as graspable. The add-on makes the same check when a sweep starts and refuses such a piece.
 - **Every piece is checked.** First comes the cheapest the meeting could possibly be: the plane change alone ([MATH.md §4.8](MATH.md#48-sweeping-debris-the-cheapest-a-meeting-can-be-deorbit-and-climb-back)). Then pieces are planned in full, cheapest floor first, in batches. The search stops once the next piece's floor is higher than the best Balanced score found so far, because no piece from there on can win. In the test with 44 low-orbit pieces, 24 were planned in full, 20 were ruled out, and it took 0.4 s.
@@ -83,6 +83,6 @@ The pilot follows the klaw's vessel throughout. When the klaw joins the two craf
 ## Code map
 
 - Core: `DebrisSweep` (`Nearest`, `Ways`, `Picks`, `PlaneChangeFloor`, `ClimbBack`, `Fuel`); `RendezvousRequest.ClimbPeriapsisAltitudeM`, `RendezvousPlan.Climb`, `ManeuverKind.ClimbBack`; `RendezvousFlights.Burns`; `Flight.ClimbPeriapsisAltitudeM`
-- App: `RendezvousViewModel.Sweep.cs` (Nearest debris, the sweep finish, the fuel note, Fly in background); `KspLink.StartBackgroundSweepAsync`; `CalculatorsView.xaml`, `RendezvousView.xaml`
+- App: `RendezvousViewModel.Sweep.cs` (Nearest debris, the sweep finish, the fuel note, Fly in background); `KspLink.StartBackgroundSweepAsync`; `RendezvousView.xaml` (inputs and results)
 - Mod: `SweepFlyer` (on rails, lining up, the debris watch); `PhysicsFlyer.Sweep.cs` (the klaw, flown); `TrafficService.StartSweep`, `.FindMeet`; `Route.Sweep*`, `RouteState.Swept`
 - Tests: `DebrisSweepTests`

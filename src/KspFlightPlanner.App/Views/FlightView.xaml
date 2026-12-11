@@ -49,6 +49,21 @@
         <StackPanel DockPanel.Dock="Top" Margin="0,0,18,0" Visibility="{Binding HasFlight, Converter={StaticResource BoolToVisibility}}">
             <TextBlock Text="{Binding SelectedFlight.Name}" Style="{StaticResource SectionHeader}" Margin="0" />
             <TextBlock Text="{Binding KindText}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+
+            <!-- The next burn, big: what to do next and how long until it -->
+            <Border Margin="0,8,0,0" Padding="10,6" BorderThickness="2,0,0,0" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                    Background="{DynamicResource LayerFillColorDefaultBrush}"
+                    Visibility="{Binding HasNextBurn, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding NextBurnCountdown}" FontFamily="{StaticResource MonoFont}" FontSize="22"
+                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                    <StackPanel>
+                        <TextBlock Text="NEXT BURN" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding NextBurnTitle}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding NextBurnDetail}" FontFamily="{StaticResource MonoFont}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
             <DockPanel Margin="0,8,0,0">
                 <Button DockPanel.Dock="Right" Content="Use the craft I'm flying" Command="{Binding UseActiveCraftCommand}" Padding="10,2"
                         ToolTip="Fly this flight with the craft you're flying in KSP, and plan it from its orbit" />
@@ -64,6 +79,43 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- A mission with several vessels: each one's craft and next step, and switching KSP to it -->
+            <StackPanel Margin="0,10,0,0" Visibility="{Binding HasVesselCards, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Vessels" Style="{StaticResource SectionHeader}" Margin="0,0,0,4" />
+                <ItemsControl ItemsSource="{Binding VesselCards}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderThickness="2,1,1,1" Padding="8,4" Margin="0,0,0,4" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFlying}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Switch KSP to it" Command="{Binding SwitchCommand}" Style="{StaticResource SmallButton}"
+                                                ToolTip="Make KSP fly this vessel (as Switch to in the map view). KSP has to be in the flight view." />
+                                        <Button Content="It's this one" Command="{Binding UseActiveCommand}" Style="{StaticResource SmallButton}" Margin="6,0,0,0"
+                                                ToolTip="The craft you're flying in KSP is this vessel" />
+                                    </StackPanel>
+                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Tag}" FontFamily="{StaticResource MonoFont}" FontWeight="Bold" Width="26" VerticalAlignment="Center" />
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
+                                            <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding CraftText, Mode=OneWay}" FontWeight="Normal" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding StepText}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

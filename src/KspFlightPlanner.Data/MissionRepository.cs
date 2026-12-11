@@ -6,6 +6,32 @@ namespace KspFlightPlanner.Data;
 
 public sealed record SavedMission(long Id, string Name, MissionDefinition Definition, DateTime CreatedUtc, DateTime UpdatedUtc)
 {
+    /// <summary>Its program, number, state and dates.</summary>
+    public MissionInfo Info { get; init; } = new();
+
+    public override string ToString() => Name;
+}
+
+/// <summary>
+/// What a mission is beyond its route: the program it's part of and its number there, where it is in its life, when it
+/// started and ended and how. <see cref="IsRecord"/>: a past mission kept as a record, with no steps to plan.
+/// </summary>
+public sealed record MissionInfo(long? ProgramId = null, string? Number = null, MissionState State = MissionState.Draft,
+    double? StartedUt = null, double? FinishedUt = null, string? Outcome = null, bool IsRecord = false)
+{
+    /// <summary>The missions it needs done (or flying) first, by id ("JE III needs JE I and JE II in orbit").</summary>
+    public IReadOnlyList<long> Needs { get; init; } = [];
+
+    public bool Equals(MissionInfo? other) =>
+        other is not null && ProgramId == other.ProgramId && Number == other.Number && State == other.State && StartedUt == other.StartedUt
+        && FinishedUt == other.FinishedUt && Outcome == other.Outcome && IsRecord == other.IsRecord && Needs.SequenceEqual(other.Needs);
+
+    public override int GetHashCode() => HashCode.Combine(ProgramId, Number, State, StartedUt, FinishedUt, Outcome, IsRecord, Needs.Count);
+}
+
+/// <summary>A run of numbered missions, such as Jool Exploration (JE I, JE II…).</summary>
+public sealed record MissionProgram(long Id, string Name, string Code = "", string? Notes = null, int SortOrder = 0)
+{
     public override string ToString() => Name;
 }
 
@@ -171,41 +197,240 @@ public sealed class MissionRepository(PlannerDatabase database)
 
     public SavedMission? Get(long id) => Read(id).FirstOrDefault();
 
-    public long Add(string name, MissionDefinition definition)
+    public long Add(string name, MissionDefinition definition, MissionInfo? info = null)
     {
+        info ??= new MissionInfo();
         using var connection = database.Open();
+        using var tx = connection.BeginTransaction();
         using var cmd = connection.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = """
-            INSERT INTO saved_missions (name, definition_json, ksp_save, created_utc, updated_utc)
-            VALUES ($name, $json, $active_save, $now, $now) RETURNING id;
+            INSERT INTO saved_missions (name, definition_json, ksp_save, program_id, number, state, started_ut, finished_ut, outcome, is_record,
+                                        needs, created_utc, updated_utc)
+            VALUES ($name, $json, $active_save, $program, $number, $state, $started, $finished, $outcome, $record, $needs, $now, $now) RETURNING id;
             """;
         database.AddSave(cmd);
-        cmd.Parameters.AddWithValue("$name", name);
-        cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(definition, Json));
-        cmd.Parameters.AddWithValue("$now", Now());
-        return Convert.ToInt64(cmd.ExecuteScalar());
+        AddMission(cmd, name, definition, info);
+        var id = Convert.ToInt64(cmd.ExecuteScalar());
+        WriteVessels(connection, tx, id, definition);
+        tx.Commit();
+        return id;
     }
 
     /// <summary>Saves over an existing mission. Returns false if it no longer exists (deleted meanwhile).</summary>
-    public bool Update(long id, string name, MissionDefinition definition)
+    /// <param name="info">Its program, state…; null leaves them as stored.</param>
+    public bool Update(long id, string name, MissionDefinition definition, MissionInfo? info = null)
     {
         using var connection = database.Open();
+        using var tx = connection.BeginTransaction();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "UPDATE saved_missions SET name = $name, definition_json = $json, updated_utc = $now WHERE id = $id;";
+        cmd.Transaction = tx;
+        cmd.CommandText = info is null
+            ? "UPDATE saved_missions SET name = $name, definition_json = $json, updated_utc = $now WHERE id = $id;"
+            : """
+              UPDATE saved_missions SET name = $name, definition_json = $json, program_id = $program, number = $number, state = $state,
+                  started_ut = $started, finished_ut = $finished, outcome = $outcome, is_record = $record, needs = $needs, updated_utc = $now
+              WHERE id = $id;
+              """;
         cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$name", name);
-        cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(definition, Json));
-        cmd.Parameters.AddWithValue("$now", Now());
-        return cmd.ExecuteNonQuery() == 1;
+        AddMission(cmd, name, definition, info ?? new MissionInfo());
+        if (cmd.ExecuteNonQuery() != 1) return false;
+        WriteVessels(connection, tx, id, definition);
+        tx.Commit();
+        return true;
+    }
+
+    /// <summary>
+    /// Marks the stops at <paramref name="stopIndexes"/> (and the stop events at <paramref name="events"/>) flown at
+    /// <paramref name="ut"/>, keeping any mark they already have (a step ticked by hand stays "marked by you"). Returns the mission as stored, or null when it's gone.
+    /// </summary>
+    public SavedMission? MarkFlown(long id, IEnumerable<int> stopIndexes, double? ut, IEnumerable<(int Stop, int Event)>? events = null)
+    {
+        if (Get(id) is not { } mission) return null;
+        var stops = mission.Definition.Stops.ToList();
+        var changed = false;
+        foreach (var i in stopIndexes.Distinct())
+        {
+            if (i < 1 || i >= stops.Count || stops[i].Done is not null) continue;
+            stops[i] = stops[i] with { Done = new StepDone(DoneHow.Flown, ut) };
+            changed = true;
+        }
+        foreach (var (i, e) in events ?? [])
+        {
+            if (i < 0 || i >= stops.Count || stops[i].Events is not { } list || e < 0 || e >= list.Count || list[e].Done is not null) continue;
+            var marked = list.ToList();
+            marked[e] = marked[e] with { Done = new StepDone(DoneHow.Flown, ut) };
+            stops[i] = stops[i] with { Events = marked };
+            changed = true;
+        }
+        if (!changed) return mission;
+        var definition = mission.Definition with { Stops = stops };
+        Update(id, mission.Name, definition);
+        return mission with { Definition = definition };
+    }
+
+    /// <summary>
+    /// A mission starting to be flown: a Draft or Ready one becomes In flight, started at <paramref name="ut"/> unless it
+    /// has a start date already. Returns its info as stored now (null when it's gone).
+    /// </summary>
+    public MissionInfo? StartFlying(long id, double? ut)
+    {
+        if (Get(id) is not { } mission) return null;
+        var info = mission.Info;
+        if (info.State is not (MissionState.Draft or MissionState.Ready)) return info;
+        info = info with { State = MissionState.InFlight, StartedUt = info.StartedUt ?? ut };
+        Update(id, mission.Name, mission.Definition, info);
+        return info;
     }
 
     public void Delete(long id)
     {
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "DELETE FROM saved_missions WHERE id = $id;";
+        cmd.CommandText = "DELETE FROM mission_vessels WHERE mission_id = $id; DELETE FROM saved_missions WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
         cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Save vessels (by id) that missions other than <paramref name="exceptMission"/> already link, with the name of the
+    /// mission each is in.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> LinkedVessels(long? exceptMission = null)
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT v.save_vessel_id, m.name FROM mission_vessels v JOIN saved_missions m ON m.id = v.mission_id
+            WHERE v.save_vessel_id IS NOT NULL AND {PlannerDatabase.InActiveSave("m.")} AND ($except IS NULL OR m.id <> $except)
+            ORDER BY m.updated_utc;
+            """;
+        database.AddSave(cmd);
+        cmd.Parameters.AddWithValue("$except", (object?)exceptMission ?? DBNull.Value);
+        using var reader = cmd.ExecuteReader();
+        var result = new Dictionary<string, string>();
+        while (reader.Read()) result[reader.GetString(0)] = reader.GetString(1);
+        return result;
+    }
+
+    // ---------------- Programs ----------------
+
+    /// <summary>The active save's programs (and shared ones), in their order.</summary>
+    public IReadOnlyList<MissionProgram> GetPrograms()
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"SELECT id, name, code, notes, sort_order FROM programs WHERE {PlannerDatabase.InActiveSave()} ORDER BY sort_order, name;";
+        database.AddSave(cmd);
+        using var reader = cmd.ExecuteReader();
+        var list = new List<MissionProgram>();
+        while (reader.Read())
+            list.Add(new MissionProgram(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.GetInt32(4)));
+        return list;
+    }
+
+    public long AddProgram(string name, string code = "", string? notes = null)
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"""
+            INSERT INTO programs (name, code, notes, ksp_save, sort_order, created_utc)
+            VALUES ($name, $code, $notes, $active_save,
+                    (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM programs WHERE {PlannerDatabase.InActiveSave()}), $now)
+            RETURNING id;
+            """;
+        database.AddSave(cmd);
+        cmd.Parameters.AddWithValue("$name", name);
+        cmd.Parameters.AddWithValue("$code", code);
+        cmd.Parameters.AddWithValue("$notes", (object?)notes ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$now", Now());
+        return Convert.ToInt64(cmd.ExecuteScalar());
+    }
+
+    public void UpdateProgram(MissionProgram program)
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "UPDATE programs SET name = $name, code = $code, notes = $notes, sort_order = $order WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", program.Id);
+        cmd.Parameters.AddWithValue("$name", program.Name);
+        cmd.Parameters.AddWithValue("$code", program.Code);
+        cmd.Parameters.AddWithValue("$notes", (object?)program.Notes ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$order", program.SortOrder);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Deletes a program; its missions stay, with no program.</summary>
+    public void DeleteProgram(long id)
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "UPDATE saved_missions SET program_id = NULL WHERE program_id = $id; DELETE FROM programs WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>The number the next mission of a program gets: its code and the next Roman numeral ("JE IV").</summary>
+    public string NextNumber(MissionProgram program)
+    {
+        var count = GetAll().Count(m => m.Info.ProgramId == program.Id);
+        var code = string.IsNullOrWhiteSpace(program.Code) ? program.Name : program.Code.Trim();
+        return $"{code} {Roman(count + 1)}";
+    }
+
+    /// <summary>1 → I, 4 → IV, 14 → XIV. Numbers past 3999 are written as digits.</summary>
+    public static string Roman(int n)
+    {
+        if (n is < 1 or > 3999) return n.ToString(CultureInfo.InvariantCulture);
+        (int Value, string Text)[] digits = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
+        var text = new System.Text.StringBuilder();
+        foreach (var (value, roman) in digits)
+            while (n >= value) { text.Append(roman); n -= value; }
+        return text.ToString();
+    }
+
+    private static void AddMission(Microsoft.Data.Sqlite.SqliteCommand cmd, string name, MissionDefinition definition, MissionInfo info)
+    {
+        cmd.Parameters.AddWithValue("$name", name);
+        cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(definition, Json));
+        cmd.Parameters.AddWithValue("$now", Now());
+        cmd.Parameters.AddWithValue("$program", (object?)info.ProgramId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$number", (object?)info.Number ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$state", info.State.ToString());
+        cmd.Parameters.AddWithValue("$started", (object?)info.StartedUt ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$finished", (object?)info.FinishedUt ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$outcome", (object?)info.Outcome ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$record", info.IsRecord ? 1 : 0);
+        cmd.Parameters.AddWithValue("$needs", info.Needs.Count == 0 ? DBNull.Value : string.Join(",", info.Needs.Select(n => n.ToString(CultureInfo.InvariantCulture))));
+    }
+
+    private static void WriteVessels(Microsoft.Data.Sqlite.SqliteConnection connection, Microsoft.Data.Sqlite.SqliteTransaction tx, long id,
+        MissionDefinition definition)
+    {
+        using var clear = connection.CreateCommand();
+        clear.Transaction = tx;
+        clear.CommandText = "DELETE FROM mission_vessels WHERE mission_id = $id;";
+        clear.Parameters.AddWithValue("$id", id);
+        clear.ExecuteNonQuery();
+        var order = 0;
+        foreach (var vessel in definition.AllVessels)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT OR REPLACE INTO mission_vessels (mission_id, tag, name, design_path, save_vessel_id, joins_at_stop, sort_order)
+                VALUES ($id, $tag, $name, $design, $pid, $joins, $order);
+                """;
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.Parameters.AddWithValue("$tag", vessel.Tag);
+            cmd.Parameters.AddWithValue("$name", vessel.Name);
+            cmd.Parameters.AddWithValue("$design", (object?)vessel.DesignPath ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$pid", (object?)vessel.SaveVesselId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$joins", (object?)vessel.JoinsAtStop ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$order", order++);
+            cmd.ExecuteNonQuery();
+        }
     }
 
     /// <summary>The definition as stored, for telling whether a mission has unsaved changes.</summary>
@@ -215,7 +440,8 @@ public sealed class MissionRepository(PlannerDatabase database)
     {
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "SELECT id, name, definition_json, created_utc, updated_utc FROM saved_missions" +
+        cmd.CommandText = "SELECT id, name, definition_json, created_utc, updated_utc, program_id, number, state, started_ut, finished_ut, outcome, is_record, needs" +
+                          " FROM saved_missions" +
                           $" WHERE {PlannerDatabase.InActiveSave()}" + (id is null ? "" : " AND id = $id") + " ORDER BY updated_utc DESC, id DESC;";
         database.AddSave(cmd);
         if (id is { } value) cmd.Parameters.AddWithValue("$id", value);
@@ -226,8 +452,21 @@ public sealed class MissionRepository(PlannerDatabase database)
             MissionDefinition? definition;
             try { definition = JsonSerializer.Deserialize<MissionDefinition>(reader.GetString(2), Json); }
             catch (JsonException) { continue; }
-            if (definition?.Stops is not { Count: >= 2 }) continue; // a mission needs somewhere to start and somewhere to go
-            list.Add(new SavedMission(reader.GetInt64(0), reader.GetString(1), definition, Utc(reader.GetString(3)), Utc(reader.GetString(4))));
+            var info = new MissionInfo(
+                reader.IsDBNull(5) ? null : reader.GetInt64(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                Enum.TryParse<MissionState>(reader.GetString(7), out var state) ? state : MissionState.Draft,
+                reader.IsDBNull(8) ? null : reader.GetDouble(8),
+                reader.IsDBNull(9) ? null : reader.GetDouble(9),
+                reader.IsDBNull(10) ? null : reader.GetString(10),
+                reader.GetInt64(11) != 0)
+            {
+                Needs = reader.IsDBNull(12) ? [] : reader.GetString(12).Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(n => long.TryParse(n, NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : 0).Where(v => v > 0).ToList(),
+            };
+            // A mission needs somewhere to start and somewhere to go; a record of a past one only a start.
+            if (definition?.Stops is not { Count: >= 1 } || definition.Stops.Count < 2 && !info.IsRecord) continue;
+            list.Add(new SavedMission(reader.GetInt64(0), reader.GetString(1), definition, Utc(reader.GetString(3)), Utc(reader.GetString(4))) { Info = info });
         }
         return list;
     }

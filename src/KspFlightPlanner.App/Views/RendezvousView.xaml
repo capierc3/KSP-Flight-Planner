@@ -66,295 +66,485 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="8,10,8,8">
+    <!-- Inputs on the left, results on the right (one document, no separate inputs pane) -->
+    <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="440" />
-            <ColumnDefinition Width="10" />
-            <ColumnDefinition Width="0.8*" MinWidth="320" />
+            <ColumnDefinition Width="320" MinWidth="220" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
+        <ScrollViewer Padding="12,10,0,10" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="RendezvousInputs" Margin="0,0,14,0">
+            <TextBlock Text="Rendezvous" Style="{StaticResource SectionHeader}" Margin="0,0,0,6" />
+            <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
+                       Visibility="{Binding IsEditingLeg, Converter={StaticResource BoolToVisibility}}">
+                <Run Text="Set by the mission leg " /><Run Text="{Binding LegTitle, Mode=OneWay}" /><Run Text=". The start and targets can't change here." />
+            </TextBlock>
 
-        <!-- The plan -->
-        <Border Grid.Column="0" Style="{StaticResource Panel}" Padding="16,12,8,12">
-            <DockPanel>
-                <!-- Planning a mission leg: where it starts and what it meets come from the leg -->
-                <Border DockPanel.Dock="Top" Visibility="{Binding IsEditingLeg, Converter={StaticResource BoolToVisibility}}" Margin="0,0,18,10" Padding="10,8"
-                        CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+            <TextBlock Text="Start from" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,0,0,4" />
+            <StackPanel IsEnabled="{Binding IsRouteEditable}">
+            <RadioButton Content="Where the mission is" IsChecked="{Binding PickMission}"
+                         Visibility="{Binding HasMission, Converter={StaticResource BoolToVisibility}}"
+                         ToolTip="Start where the mission is (its last stop), so the plan can be added to the mission" />
+            <TextBlock Text="{Binding MissionStartText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="28,0,0,4"
+                       Visibility="{Binding PickMission, Converter={StaticResource BoolToVisibility}}" />
+            <RadioButton Content="Launch from the ground" IsChecked="{Binding PickLaunch}" Margin="0,2,0,0"
+                         ToolTip="Lift off from the KSC, or from a landed craft, flag or waypoint on any body (a lander on the Mun meeting Mun Station)" />
+            <RadioButton Content="A craft already in orbit" IsChecked="{Binding PickCraft}" Margin="0,2,0,0" />
+            </StackPanel>
+
+            <!-- Live game: what's being flown and targeted in KSP. -->
+            <StackPanel Visibility="{Binding IsLinked, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0" IsEnabled="{Binding IsRouteEditable}">
+                <TextBlock Text="{Binding GameText}" Style="{StaticResource Note}" />
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <Button Content="Use the craft I'm flying" Command="{Binding UseActiveVesselCommand}" Padding="8,2"
+                            ToolTip="Start from the craft you're flying in KSP, on its live orbit (around another body, the Δv map's steps get it to the targets first)" />
+                    <Button Content="Add KSP's target" Command="{Binding AddGameTargetCommand}" Padding="8,2" Margin="6,0,0,0"
+                            ToolTip="Add the craft targeted in KSP as the next target (it must orbit the same body as the other targets)" />
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel Visibility="{Binding StartFromLaunch, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="From" Style="{StaticResource Label}" Margin="0,4,0,0" />
+                <ComboBox ItemsSource="{Binding LaunchSpots}" SelectedItem="{Binding SelectedSpot}" IsEnabled="{Binding IsStartEditable}"
+                          ToolTip="The KSC, or a landed craft, flag or KerbNet waypoint from your save. The targets must orbit the same body; the climb below starts from that body's usual values." />
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition />
+                    </Grid.ColumnDefinitions>
                     <StackPanel>
-                        <TextBlock Text="Rendezvous for the mission leg" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding LegTitle}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                        <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,6"
-                                   Text="The plan shown is saved with the mission: change the start time or launch in Calculators, or the phasing orbit or porkchop point here, to plan it another way." />
-                        <Button Content="Stop editing the leg" Command="{Binding StopEditingLegCommand}" HorizontalAlignment="Left" Padding="8,1"
-                                ToolTip="Use the Rendezvous planner on its own again; the mission keeps this plan" />
+                        <TextBlock Text="Parking (km)" Style="{StaticResource Label}" />
+                        <TextBox Text="{Binding ParkingAltitudeText, UpdateSourceTrigger=PropertyChanged, Delay=400}" IsEnabled="{Binding IsStartEditable}"
+                                 ToolTip="For a mission leg, the low orbit of the leg's launch step" />
                     </StackPanel>
-                </Border>
-
-                <!-- What's being planned; its inputs live in the Calculators pane -->
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,18,10">
-                    <Button DockPanel.Dock="Right" Content="Change…" Padding="8,1" VerticalAlignment="Center"
-                            Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Calculators}"
-                            ToolTip="Edit the start, targets and timing in the Calculators pane" />
-                    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                        <TextBlock Text="{Binding LaunchTitle}" FontWeight="SemiBold" Visibility="{Binding StartFromLaunch, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Visibility="{Binding StartFromCraft, Converter={StaticResource BoolToVisibility}}">
-                            <Run Text="From " /><Run Text="{Binding SelectedChaser.Title, Mode=OneWay, TargetNullValue='a craft in orbit'}" />
-                        </TextBlock>
-                        <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                            <Run Text="{Binding Targets.Count, Mode=OneWay}" /><Run Text=" target(s)" />
-                        </TextBlock>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Climb (min)" Style="{StaticResource Label}" />
+                        <TextBox Text="{Binding AscentMinutesText, UpdateSourceTrigger=PropertyChanged, Delay=400}"
+                                 ToolTip="Minutes from lift-off until you're in the parking orbit" />
                     </StackPanel>
-                </DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text="{Binding ErrorText}" Foreground="#EF5350" TextWrapping="Wrap" Margin="0,0,18,8" />
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,18,4">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <RadioButton Content="By feel" IsChecked="{Binding ShowFeel}" Margin="0,0,12,0"
-                                     ToolTip="What to look for and which way to burn" />
-                        <RadioButton Content="Exact nodes" IsChecked="{Binding ShowExact}"
-                                     ToolTip="Time and prograde / normal / radial values to type into a maneuver node" />
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="Range (°)" Style="{StaticResource Label}" />
+                        <TextBox Text="{Binding DownrangeText, UpdateSourceTrigger=PropertyChanged, Delay=400}"
+                                 ToolTip="How far around Kerbin from the pad you are when the parking orbit is complete" />
                     </StackPanel>
-                    <TextBlock Text="Flight plan" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
-                </DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,18,6" Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}">
-                    <Button DockPanel.Dock="Right" Content="Fly this plan" Command="{Binding FlyCommand}" Padding="12,2" VerticalAlignment="Top"
-                            ToolTip="Open it in the Flight pane: send the burns to KSP as maneuver nodes and re-plan from your real orbit as you fly" />
-                    <TextBlock Text="Flying it? Hand it to the Flight pane to send the burns to KSP." Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                </DockPanel>
-                <ProgressBar DockPanel.Dock="Top" IsIndeterminate="True" Height="3" Margin="0,0,18,4"
-                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
+                <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0"
+                           Text="Tune climb time and downrange to your own ascents: note the time and how far around Kerbin you are when you circularize." />
+            </StackPanel>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="0,0,18,0">
-                        <TextBlock Text="{Binding EmptyText}" Style="{StaticResource Note}" FontSize="13" Margin="0,8"
-                                   Visibility="{Binding HasNoPlan, Converter={StaticResource BoolToVisibility}}" />
+            <StackPanel Visibility="{Binding StartFromCraft, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Craft" Style="{StaticResource Label}" />
+                <ComboBox ItemsSource="{Binding Crafts}" SelectedItem="{Binding SelectedChaser}" DisplayMemberPath="Title" IsEnabled="{Binding IsStartEditable}" />
+            </StackPanel>
 
-                        <!-- From a craft around another body: the trip there, planned from its orbit, into the target's plane -->
-                        <StackPanel Visibility="{Binding HasTrip, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{Binding TripTitle}" Style="{StaticResource SectionHeader}" Margin="0,6,0,4" />
-                            <TextBlock Text="{Binding TripText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6" />
-                            <StackPanel Visibility="{Binding HasTripChoice, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
-                                           Text="Pick a way: the cheapest in all is chosen for you, trip and meeting together." />
-                                <ListBox ItemsSource="{Binding TripRows}" SelectedIndex="{Binding TripIndex}" BorderThickness="0" Background="Transparent">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Margin="0,1">
-                                                <TextBlock Text="{Binding When}" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
-                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" TextWrapping="Wrap" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                            </StackPanel>
-                            <ItemsControl ItemsSource="{Binding TripSteps}" ItemTemplate="{StaticResource StepTemplate}" Margin="0,6,0,0" />
-                        </StackPanel>
-
-                        <!-- From a craft around another body: the Δv map's steps to the targets' body first -->
-                        <StackPanel Visibility="{Binding HasApproach, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{Binding ApproachTitle}" Style="{StaticResource SectionHeader}" Margin="0,6,0,4" />
-                            <TextBlock Text="{Binding ApproachText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6" />
-                            <ItemsControl ItemsSource="{Binding ApproachSteps}" ItemTemplate="{StaticResource StepTemplate}" />
-                        </StackPanel>
-
-                        <!-- Launch -->
-                        <StackPanel Visibility="{Binding HasLaunch, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="When to launch" Style="{StaticResource SectionHeader}" Margin="0,6,0,4" />
-                            <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
-                                       Text="Pick a lift-off; the cheapest is chosen for you (ties go to the soonest arrival)." />
-                            <ListBox ItemsSource="{Binding LaunchRows}" SelectedIndex="{Binding LaunchIndex}" BorderThickness="0" Background="Transparent">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="0,1">
-                                            <TextBlock Text="{Binding When}" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
-                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                            <ContentControl Content="{Binding LaunchStep}" ContentTemplate="{StaticResource StepTemplate}" Margin="0,6,0,0" />
-                        </StackPanel>
-
-                        <!-- Legs -->
-                        <ItemsControl ItemsSource="{Binding Legs}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel>
-                                        <DockPanel Margin="0,18,0,4">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Total}" Style="{StaticResource Value}" FontWeight="SemiBold" Margin="0" />
-                                            <TextBlock Text="{Binding Title}" Style="{StaticResource SectionHeader}" Margin="0" />
-                                        </DockPanel>
-                                        <TextBlock Text="{Binding Guide}" Style="{StaticResource Note}" Margin="0,0,0,6" />
-                                        <StackPanel Visibility="{Binding HasPhasingChoice, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,4">
-                                            <TextBlock Text="Getting into position" Style="{StaticResource Label}" Margin="0,0,0,2" />
-                                            <ComboBox ItemsSource="{Binding PhasingRows}" SelectedItem="{Binding SelectedPhasing}" DisplayMemberPath="Title" />
-                                        </StackPanel>
-                                        <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" />
-                                        <TextBlock Text="{Binding Arrival}" Style="{StaticResource Note}" Margin="28,6,0,0" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-
-                        <!-- Deorbit (or the sweep: deorbit, let go, climb back) -->
-                        <StackPanel Visibility="{Binding HasDeorbit, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{Binding DeorbitTitle}" Style="{StaticResource SectionHeader}" Margin="0,18,0,4" />
-                            <TextBlock Text="{Binding SweepNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
-                                       Visibility="{Binding HasSweepNote, Converter={StaticResource BoolToVisibility}}" />
-                            <ContentControl Content="{Binding DeorbitStep}" ContentTemplate="{StaticResource StepTemplate}" />
-                            <ContentControl Content="{Binding ClimbStep}" ContentTemplate="{StaticResource StepTemplate}"
-                                            Visibility="{Binding HasClimb, Converter={StaticResource BoolToVisibility}}" />
-                            <!-- The game flies the whole sweep on its own -->
-                            <Border Visibility="{Binding CanFlyInBackground, Converter={StaticResource BoolToVisibility}}" Padding="10,8" CornerRadius="4" Margin="0,10,0,0"
-                                    BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding FlyInBackgroundText}" Style="{StaticResource Note}" TextWrapping="Wrap" />
-                                    <Button Content="Fly in background" Command="{Binding FlyInBackgroundCommand}" Style="{StaticResource AccentButtonStyle}"
-                                            HorizontalAlignment="Left" Margin="0,6,0,0" Padding="12,3" AutomationProperties.Name="Fly in background"
-                                            ToolTip="The planner's add-on flies it: on rails while you're elsewhere, or with the klaw for real when you're near (it needs RCS)" />
-                                    <TextBlock Text="{Binding BackgroundStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-
-                        <!-- Final approach: rules of thumb -->
-                        <StackPanel Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="Closing the last few kilometres" Style="{StaticResource SectionHeader}" />
-                            <TextBlock Style="{StaticResource Note}" FontSize="12.5" LineHeight="19">
-                                Navball in Target mode. Point at the target (purple ◎) and burn toward it, then keep the yellow prograde marker on it.
-                                <LineBreak />• Closing speed: about a tenth of the distance per second at most — 1 km: ≤ 50 m/s, 500 m: ≤ 20 m/s, 100 m: ≤ 5 m/s, 20 m: ≤ 1 m/s.
-                                <LineBreak />• Drifting off? Burn so the prograde marker sits on the target marker again (point a little past it, on the far side from prograde).
-                                <LineBreak />• Too fast? Point at target-retrograde and slow to the speed for that distance.
-                                <LineBreak />• Under 200 m switch to RCS; dock at 0.2–0.5 m/s, or stop within reach for EVA repairs.
-                            </TextBlock>
-                        </StackPanel>
-
-                        <!-- Budget -->
-                        <StackPanel Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="Δv budget" Style="{StaticResource SectionHeader}" />
-                            <ItemsControl ItemsSource="{Binding BudgetLines}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel x:Name="Line" Margin="0,2">
-                                            <DockPanel>
-                                                <TextBlock x:Name="Amount" DockPanel.Dock="Right" Style="{StaticResource Value}"
-                                                           Text="{Binding DeltaV, StringFormat='{}{0:N0} m/s', TargetNullValue='—'}" />
-                                                <TextBlock x:Name="StageText" Text="{Binding Stage}" TextWrapping="Wrap" Margin="0,0,12,0" VerticalAlignment="Center" />
-                                            </DockPanel>
-                                            <TextBlock x:Name="NoteText" Text="{Binding Note}" Style="{StaticResource Note}" />
-                                        </StackPanel>
-                                        <DataTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
-                                                <Setter TargetName="NoteText" Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding IsHeader}" Value="True">
-                                                <Setter TargetName="Amount" Property="Visibility" Value="Collapsed" />
-                                                <Setter TargetName="StageText" Property="FontWeight" Value="SemiBold" />
-                                                <Setter TargetName="Line" Property="Margin" Value="0,8,0,2" />
-                                            </DataTrigger>
-                                        </DataTemplate.Triggers>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Separator Margin="0,6" />
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding BudgetTotalText}" Style="{StaticResource Value}" FontWeight="Bold" FontSize="15" />
-                                <TextBlock Text="Total" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" />
-                            </DockPanel>
-
-                            <StackPanel Visibility="{Binding StartFromLaunch, Converter={StaticResource BoolToVisibility}}" Margin="0,12,0,0">
-                                <TextBlock Text="Check a saved design" Style="{StaticResource Label}" Margin="0,0,0,3" />
-                                <ComboBox ItemsSource="{Binding DesignChoices}" SelectedItem="{Binding SelectedDesign}" DisplayMemberPath="Title" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding CapacityHint}" Style="{StaticResource Note}" Margin="0,4,0,0" />
-                            <Border Margin="0,8,0,0" Padding="10,6" CornerRadius="4" BorderThickness="1" Style="{StaticResource VerdictBorder}"
-                                    Visibility="{Binding HasCapacity, Converter={StaticResource BoolToVisibility}}">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding CapacityVerdict}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                    <ItemsControl ItemsSource="{Binding CapacityLines}" ItemTemplate="{StaticResource ExactFact}" Margin="0,4,0,0" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </StackPanel>
-                </ScrollViewer>
-            </DockPanel>
-        </Border>
-
-        <!-- One leg: its orbits from above, or the porkchop of its transfer -->
-        <Border Grid.Column="2" Style="{StaticResource Panel}">
-            <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding PlotLegs}" SelectedItem="{Binding SelectedPlotLeg}" DisplayMemberPath="Title"
-                              MinWidth="160" Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}" />
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <RadioButton Content="Orbits" IsChecked="{Binding ShowDiagram}" Margin="0,0,12,0"
-                                     ToolTip="The leg seen from above: orbits, transfer and numbered burns" />
-                        <RadioButton Content="Transfer options" IsChecked="{Binding ShowPorkchop}"
-                                     ToolTip="Porkchop plot: pick another burn time and flight time" />
-                    </StackPanel>
-                </DockPanel>
-
-                <Grid>
-                    <!-- Orbit diagram -->
-                    <Grid Visibility="{Binding ShowDiagram, Converter={StaticResource BoolToVisibility}}">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8" Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}"
-                                   Text="Looking down on the target's orbit, which runs anticlockwise; you meet at the top. Numbered dots are the burns in the flight plan." />
-                        <Border Grid.Row="1" CornerRadius="4" ClipToBounds="True">
-                            <Grid>
-                                <controls:RendezvousDiagram Body="{Binding DiagramBody}" Leg="{Binding SelectedLegPlan}" FirstStep="{Binding DiagramFirstStep}" />
-                                <TextBlock Text="{Binding PlotNote}" Foreground="#E6E9F0" TextWrapping="Wrap" FontSize="14" Margin="30"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
-                            </Grid>
-                        </Border>
-                    </Grid>
-
-                    <!-- Porkchop -->
-                    <Grid Visibility="{Binding ShowPorkchop, Converter={StaticResource BoolToVisibility}}">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,8" Visibility="{Binding HasPlot, Converter={StaticResource BoolToVisibility}}">
-                            <Button DockPanel.Dock="Right" Content="Back to best" Command="{Binding ResetInterceptCommand}" Margin="8,0,0,0" VerticalAlignment="Top"
-                                    Visibility="{Binding IsCustomIntercept, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock Style="{StaticResource Note}">
-                                Transfer + match Δv by burn time (→) and flight time (↑). Blue is cheap, red is expensive
-                                (<Run Text="{Binding PorkchopScaleLabel, Mode=OneWay}" />); dark gaps are 180° transfers, which can't be solved.
-                                Click or drag to fly another one — later legs move with it.
+            <TextBlock Text="Targets, in order" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,12,0,4" />
+            <StackPanel IsEnabled="{Binding IsRouteEditable}">
+            <ItemsControl ItemsSource="{Binding Targets}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,2">
+                            <Button DockPanel.Dock="Right" Content="✕" ToolTip="Remove" Padding="6,1" Margin="4,0,0,0"
+                                    Command="{Binding DataContext.RemoveTargetCommand, ElementName=RendezvousInputs}" CommandParameter="{Binding}" />
+                            <Button DockPanel.Dock="Right" Content="↑" ToolTip="Visit earlier" Padding="6,1" Margin="4,0,0,0"
+                                    Command="{Binding DataContext.MoveTargetUpCommand, ElementName=RendezvousInputs}" CommandParameter="{Binding}" />
+                            <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}">
+                                <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" />
+                                <LineBreak /><Run Text="{Binding Detail, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </TextBlock>
                         </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <DockPanel Margin="0,6,0,0">
+                <Button DockPanel.Dock="Right" Content="Add" Command="{Binding AddTargetCommand}" Margin="6,0,0,0" />
+                <ComboBox ItemsSource="{Binding AvailableTargets}" SelectedItem="{Binding TargetToAdd}" DisplayMemberPath="Title" />
+            </DockPanel>
 
-                        <Grid Grid.Row="1" Margin="0,0,6,0">
-                            <TextBlock Text="{Binding PorkchopMaxFlightLabel}" VerticalAlignment="Top" Style="{StaticResource Note}" />
-                            <TextBlock Text="Flight time" VerticalAlignment="Center" Style="{StaticResource Note}">
-                                <TextBlock.LayoutTransform><RotateTransform Angle="-90" /></TextBlock.LayoutTransform>
+            <!-- Debris sweep: the best next piece of debris for the craft picked (docs/DEBRIS-SWEEP.md) -->
+            <DockPanel Margin="0,6,0,0">
+                <Button DockPanel.Dock="Left" Content="Nearest debris" Command="{Binding FindDebrisCommand}" Padding="8,2"
+                        AutomationProperties.Name="Nearest debris"
+                        ToolTip="Checks every piece of debris round the craft's body and makes the best next one the target: Δv against time to get there" />
+                <TextBox DockPanel.Dock="Right" Width="44" Text="{Binding MsPerHourText, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"
+                         AutomationProperties.Name="An hour is worth"
+                         ToolTip="How much Δv an hour of waiting is worth for the Balanced pick (m/s). 5: a day is worth 120 m/s. 0: always the cheapest." />
+                <TextBlock Text="an hour is worth (m/s)" Style="{StaticResource Note}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="6,0,6,0" />
+            </DockPanel>
+            <TextBlock Text="{Binding FindDebrisHint}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            <TextBlock Text="{Binding SweepStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <ItemsControl ItemsSource="{Binding SweepRows}" Visibility="{Binding HasSweepRows, Converter={StaticResource BoolToVisibility}}" Margin="0,4,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton GroupName="SweepPick" IsChecked="{Binding IsApplied, Mode=OneWay}" Margin="0,2"
+                                     Command="{Binding DataContext.ApplySweepRowCommand, ElementName=RendezvousInputs}" CommandParameter="{Binding}">
+                            <TextBlock TextWrapping="Wrap">
+                                <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
+                                <LineBreak /><Run Text="{Binding Detail, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </TextBlock>
-                            <TextBlock Text="{Binding PorkchopMinFlightLabel}" VerticalAlignment="Bottom" Style="{StaticResource Note}" />
-                        </Grid>
+                        </RadioButton>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            </StackPanel>
 
-                        <Border Grid.Row="1" Grid.Column="1" CornerRadius="4" ClipToBounds="True">
-                            <Grid>
-                                <controls:PorkchopPlotView x:Name="Porkchop" Plot="{Binding CurrentPlot}" Selected="{Binding CurrentPlotSelection}" Cursor="Cross" />
-                                <TextBlock Text="{Binding PlotNote}" Foreground="#E6E9F0" TextWrapping="Wrap" FontSize="14" Margin="30"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
-                            </Grid>
+            <!-- Planning from where the mission is: add the plan to the mission as one stop per craft. -->
+            <Border Visibility="{Binding ShowsAddToMission, Converter={StaticResource BoolToVisibility}}" Padding="10,8" CornerRadius="4" Margin="0,10,0,0"
+                    BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                <StackPanel>
+                    <TextBlock Text="{Binding AddToMissionText}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                    <Button Content="Add to mission" Command="{Binding AddToMissionCommand}" Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Left" Margin="0,6,0,0" Padding="12,3"
+                            ToolTip="Adds the stops before the mission's last stop, with this plan's burns in Legs &amp; phases and the Rocket totals" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="Timing" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,12,0,4" />
+            <CheckBox Content="Start from the game's current time" IsChecked="{Binding FollowSaveTime}" IsEnabled="{Binding IsRouteEditable}"
+                      ToolTip="The live game time while connected to KSP, else the time KSP last saved" />
+            <TextBlock Text="{Binding SaveTimeText}" Style="{StaticResource Note}" Margin="0,2,0,0" />
+            <Grid Visibility="{Binding FollowSaveTime, Converter={StaticResource BoolToVisibility}}" Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" /><ColumnDefinition Width="80" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="First burn no sooner than (min)" Style="{StaticResource Label}" />
+                <TextBox Grid.Column="1" Text="{Binding LeadMinutes, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+            </Grid>
+            <TextBlock Text="{Binding LeadNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="#FFB74D"
+                       Visibility="{Binding HasLeadNote, Converter={StaticResource BoolToVisibility}}" />
+            <Grid Visibility="{Binding ManualStart, Converter={StaticResource BoolToVisibility}}" Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Year" Style="{StaticResource Label}" />
+                    <TextBox Text="{Binding StartYear, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Day" Style="{StaticResource Label}" />
+                    <TextBox Text="{Binding StartDay, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                </StackPanel>
+                <StackPanel Grid.Column="4">
+                    <TextBlock Text="Time (h:mm)" Style="{StaticResource Label}" />
+                    <TextBox Text="{Binding StartTimeText, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                </StackPanel>
+            </Grid>
+            <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" /><ColumnDefinition Width="80" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Time at each target (min)" Style="{StaticResource Label}" />
+                <TextBox Grid.Column="1" Text="{Binding StayMinutes, UpdateSourceTrigger=PropertyChanged, Delay=400}"
+                         ToolTip="Repairs, refuelling, swapping parts… before heading to the next target" />
+            </Grid>
+
+            <StackPanel Visibility="{Binding IsStartEditable, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="Afterwards" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,12,0,4" />
+            <CheckBox IsChecked="{Binding Sweep}" Visibility="{Binding CanSweep, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,4"
+                      AutomationProperties.Name="Sweep the debris"
+                      ToolTip="Klaw on near the middle of its open tank end, take its fuel, deorbit it (its own engine if it can), let go and climb back to a safe orbit">
+                <TextBlock Text="{Binding SweepLabel}" TextWrapping="Wrap" />
+            </CheckBox>
+            <CheckBox Content="{Binding DeorbitLabel}" IsChecked="{Binding Deorbit}" IsEnabled="{Binding CanSetDeorbit}" />
+            <Grid Visibility="{Binding Deorbit, Converter={StaticResource BoolToVisibility}}" Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" /><ColumnDefinition Width="80" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Drop periapsis to (km)" Style="{StaticResource Label}" />
+                <TextBox Grid.Column="1" Text="{Binding DeorbitAltitudeText, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+            </Grid>
+            </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+        <Grid Grid.Column="2">
+            <Grid Margin="8,10,8,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="440" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="0.8*" MinWidth="320" />
+                </Grid.ColumnDefinitions>
+
+                <!-- The plan -->
+                <Border Grid.Column="0" Style="{StaticResource Panel}" Padding="16,12,8,12">
+                    <DockPanel>
+                        <!-- Planning a mission leg: where it starts and what it meets come from the leg -->
+                        <Border DockPanel.Dock="Top" Visibility="{Binding IsEditingLeg, Converter={StaticResource BoolToVisibility}}" Margin="0,0,18,10" Padding="10,8"
+                                CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                            <StackPanel>
+                                <TextBlock Text="Rendezvous for the mission leg" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding LegTitle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,6"
+                                           Text="The plan shown is saved with the mission: change the start time or launch on the left, or the phasing orbit or porkchop point here, to plan it another way." />
+                                <Button Content="Stop editing the leg" Command="{Binding StopEditingLegCommand}" HorizontalAlignment="Left" Padding="8,1"
+                                        ToolTip="Use the Rendezvous planner on its own again; the mission keeps this plan" />
+                            </StackPanel>
                         </Border>
 
-                        <Grid Grid.Row="2" Grid.Column="1" Margin="0,4,0,0">
-                            <TextBlock Text="{Binding PorkchopStartLabel}" HorizontalAlignment="Left" Style="{StaticResource Note}" />
-                            <TextBlock Text="{Binding PorkchopEndLabel}" HorizontalAlignment="Right" Style="{StaticResource Note}" />
+                        <!-- What's being planned; its inputs are on the left -->
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,18,10">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                <TextBlock Text="{Binding LaunchTitle}" FontWeight="SemiBold" Visibility="{Binding StartFromLaunch, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Visibility="{Binding StartFromCraft, Converter={StaticResource BoolToVisibility}}">
+                                    <Run Text="From " /><Run Text="{Binding SelectedChaser.Title, Mode=OneWay, TargetNullValue='a craft in orbit'}" />
+                                </TextBlock>
+                                <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                    <Run Text="{Binding Targets.Count, Mode=OneWay}" /><Run Text=" target(s)" />
+                                </TextBlock>
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="{Binding ErrorText}" Foreground="#EF5350" TextWrapping="Wrap" Margin="0,0,18,8" />
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,18,4">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <RadioButton Content="By feel" IsChecked="{Binding ShowFeel}" Margin="0,0,12,0"
+                                             ToolTip="What to look for and which way to burn" />
+                                <RadioButton Content="Exact nodes" IsChecked="{Binding ShowExact}"
+                                             ToolTip="Time and prograde / normal / radial values to type into a maneuver node" />
+                            </StackPanel>
+                            <TextBlock Text="Flight plan" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,18,6" Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}">
+                            <Button DockPanel.Dock="Right" Content="Fly this plan" Command="{Binding FlyCommand}" Padding="12,2" VerticalAlignment="Top"
+                                    ToolTip="Open it in the Flight pane: send the burns to KSP as maneuver nodes and re-plan from your real orbit as you fly" />
+                            <TextBlock Text="Flying it? Hand it to the Flight pane to send the burns to KSP." Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        </DockPanel>
+                        <ProgressBar DockPanel.Dock="Top" IsIndeterminate="True" Height="3" Margin="0,0,18,4"
+                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="0,0,18,0">
+                                <TextBlock Text="{Binding EmptyText}" Style="{StaticResource Note}" FontSize="13" Margin="0,8"
+                                           Visibility="{Binding HasNoPlan, Converter={StaticResource BoolToVisibility}}" />
+
+                                <!-- From a craft around another body: the trip there, planned from its orbit, into the target's plane -->
+                                <StackPanel Visibility="{Binding HasTrip, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding TripTitle}" Style="{StaticResource SectionHeader}" Margin="0,6,0,4" />
+                                    <TextBlock Text="{Binding TripText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                    <StackPanel Visibility="{Binding HasTripChoice, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
+                                                   Text="Pick a way: the cheapest in all is chosen for you, trip and meeting together." />
+                                        <ListBox ItemsSource="{Binding TripRows}" SelectedIndex="{Binding TripIndex}" BorderThickness="0" Background="Transparent">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,1">
+                                                        <TextBlock Text="{Binding When}" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding TripSteps}" ItemTemplate="{StaticResource StepTemplate}" Margin="0,6,0,0" />
+                                </StackPanel>
+
+                                <!-- From a craft around another body: the Δv map's steps to the targets' body first -->
+                                <StackPanel Visibility="{Binding HasApproach, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding ApproachTitle}" Style="{StaticResource SectionHeader}" Margin="0,6,0,4" />
+                                    <TextBlock Text="{Binding ApproachText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding ApproachSteps}" ItemTemplate="{StaticResource StepTemplate}" />
+                                </StackPanel>
+
+                                <!-- Launch -->
+                                <StackPanel Visibility="{Binding HasLaunch, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="When to launch" Style="{StaticResource SectionHeader}" Margin="0,6,0,4" />
+                                    <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
+                                               Text="Pick a lift-off; the cheapest is chosen for you (ties go to the soonest arrival)." />
+                                    <ListBox ItemsSource="{Binding LaunchRows}" SelectedIndex="{Binding LaunchIndex}" BorderThickness="0" Background="Transparent">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,1">
+                                                    <TextBlock Text="{Binding When}" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <ContentControl Content="{Binding LaunchStep}" ContentTemplate="{StaticResource StepTemplate}" Margin="0,6,0,0" />
+                                </StackPanel>
+
+                                <!-- Legs -->
+                                <ItemsControl ItemsSource="{Binding Legs}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel>
+                                                <DockPanel Margin="0,18,0,4">
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Total}" Style="{StaticResource Value}" FontWeight="SemiBold" Margin="0" />
+                                                    <TextBlock Text="{Binding Title}" Style="{StaticResource SectionHeader}" Margin="0" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Guide}" Style="{StaticResource Note}" Margin="0,0,0,6" />
+                                                <StackPanel Visibility="{Binding HasPhasingChoice, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,4">
+                                                    <TextBlock Text="Getting into position" Style="{StaticResource Label}" Margin="0,0,0,2" />
+                                                    <ComboBox ItemsSource="{Binding PhasingRows}" SelectedItem="{Binding SelectedPhasing}" DisplayMemberPath="Title" />
+                                                </StackPanel>
+                                                <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" />
+                                                <TextBlock Text="{Binding Arrival}" Style="{StaticResource Note}" Margin="28,6,0,0" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- Deorbit (or the sweep: deorbit, let go, climb back) -->
+                                <StackPanel Visibility="{Binding HasDeorbit, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding DeorbitTitle}" Style="{StaticResource SectionHeader}" Margin="0,18,0,4" />
+                                    <TextBlock Text="{Binding SweepNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                               Visibility="{Binding HasSweepNote, Converter={StaticResource BoolToVisibility}}" />
+                                    <ContentControl Content="{Binding DeorbitStep}" ContentTemplate="{StaticResource StepTemplate}" />
+                                    <ContentControl Content="{Binding ClimbStep}" ContentTemplate="{StaticResource StepTemplate}"
+                                                    Visibility="{Binding HasClimb, Converter={StaticResource BoolToVisibility}}" />
+                                    <!-- The game flies the whole sweep on its own -->
+                                    <Border Visibility="{Binding CanFlyInBackground, Converter={StaticResource BoolToVisibility}}" Padding="10,8" CornerRadius="4" Margin="0,10,0,0"
+                                            BorderThickness="1" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding FlyInBackgroundText}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                                            <Button Content="Fly in background" Command="{Binding FlyInBackgroundCommand}" Style="{StaticResource AccentButtonStyle}"
+                                                    HorizontalAlignment="Left" Margin="0,6,0,0" Padding="12,3" AutomationProperties.Name="Fly in background"
+                                                    ToolTip="The planner's add-on flies it: on rails while you're elsewhere, or with the klaw for real when you're near (it needs RCS)" />
+                                            <TextBlock Text="{Binding BackgroundStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Final approach: rules of thumb -->
+                                <StackPanel Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="Closing the last few kilometres" Style="{StaticResource SectionHeader}" />
+                                    <TextBlock Style="{StaticResource Note}" FontSize="12.5" LineHeight="19">
+                                        Navball in Target mode. Point at the target (purple ◎) and burn toward it, then keep the yellow prograde marker on it.
+                                        <LineBreak />• Closing speed: about a tenth of the distance per second at most — 1 km: ≤ 50 m/s, 500 m: ≤ 20 m/s, 100 m: ≤ 5 m/s, 20 m: ≤ 1 m/s.
+                                        <LineBreak />• Drifting off? Burn so the prograde marker sits on the target marker again (point a little past it, on the far side from prograde).
+                                        <LineBreak />• Too fast? Point at target-retrograde and slow to the speed for that distance.
+                                        <LineBreak />• Under 200 m switch to RCS; dock at 0.2–0.5 m/s, or stop within reach for EVA repairs.
+                                    </TextBlock>
+                                </StackPanel>
+
+                                <!-- Budget -->
+                                <StackPanel Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="Δv budget" Style="{StaticResource SectionHeader}" />
+                                    <ItemsControl ItemsSource="{Binding BudgetLines}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel x:Name="Line" Margin="0,2">
+                                                    <DockPanel>
+                                                        <TextBlock x:Name="Amount" DockPanel.Dock="Right" Style="{StaticResource Value}"
+                                                                   Text="{Binding DeltaV, StringFormat='{}{0:N0} m/s', TargetNullValue='—'}" />
+                                                        <TextBlock x:Name="StageText" Text="{Binding Stage}" TextWrapping="Wrap" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                                    </DockPanel>
+                                                    <TextBlock x:Name="NoteText" Text="{Binding Note}" Style="{StaticResource Note}" />
+                                                </StackPanel>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding Note}" Value="{x:Null}">
+                                                        <Setter TargetName="NoteText" Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                                        <Setter TargetName="Amount" Property="Visibility" Value="Collapsed" />
+                                                        <Setter TargetName="StageText" Property="FontWeight" Value="SemiBold" />
+                                                        <Setter TargetName="Line" Property="Margin" Value="0,8,0,2" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Separator Margin="0,6" />
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding BudgetTotalText}" Style="{StaticResource Value}" FontWeight="Bold" FontSize="15" />
+                                        <TextBlock Text="Total" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" />
+                                    </DockPanel>
+
+                                    <StackPanel Visibility="{Binding StartFromLaunch, Converter={StaticResource BoolToVisibility}}" Margin="0,12,0,0">
+                                        <TextBlock Text="Check a saved design" Style="{StaticResource Label}" Margin="0,0,0,3" />
+                                        <ComboBox ItemsSource="{Binding DesignChoices}" SelectedItem="{Binding SelectedDesign}" DisplayMemberPath="Title" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding CapacityHint}" Style="{StaticResource Note}" Margin="0,4,0,0" />
+                                    <Border Margin="0,8,0,0" Padding="10,6" CornerRadius="4" BorderThickness="1" Style="{StaticResource VerdictBorder}"
+                                            Visibility="{Binding HasCapacity, Converter={StaticResource BoolToVisibility}}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding CapacityVerdict}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <ItemsControl ItemsSource="{Binding CapacityLines}" ItemTemplate="{StaticResource ExactFact}" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+
+                <!-- One leg: its orbits from above, or the porkchop of its transfer -->
+                <Border Grid.Column="2" Style="{StaticResource Panel}">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding PlotLegs}" SelectedItem="{Binding SelectedPlotLeg}" DisplayMemberPath="Title"
+                                      MinWidth="160" Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <RadioButton Content="Orbits" IsChecked="{Binding ShowDiagram}" Margin="0,0,12,0"
+                                             ToolTip="The leg seen from above: orbits, transfer and numbered burns" />
+                                <RadioButton Content="Transfer options" IsChecked="{Binding ShowPorkchop}"
+                                             ToolTip="Porkchop plot: pick another burn time and flight time" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Grid>
+                            <!-- Orbit diagram -->
+                            <Grid Visibility="{Binding ShowDiagram, Converter={StaticResource BoolToVisibility}}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8" Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}"
+                                           Text="Looking down on the target's orbit, which runs anticlockwise; you meet at the top. Numbered dots are the burns in the flight plan." />
+                                <Border Grid.Row="1" CornerRadius="4" ClipToBounds="True">
+                                    <Grid>
+                                        <controls:RendezvousDiagram Body="{Binding DiagramBody}" Leg="{Binding SelectedLegPlan}" FirstStep="{Binding DiagramFirstStep}" />
+                                        <TextBlock Text="{Binding PlotNote}" Foreground="#E6E9F0" TextWrapping="Wrap" FontSize="14" Margin="30"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Porkchop -->
+                            <Grid Visibility="{Binding ShowPorkchop, Converter={StaticResource BoolToVisibility}}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,8" Visibility="{Binding HasPlot, Converter={StaticResource BoolToVisibility}}">
+                                    <Button DockPanel.Dock="Right" Content="Back to best" Command="{Binding ResetInterceptCommand}" Margin="8,0,0,0" VerticalAlignment="Top"
+                                            Visibility="{Binding IsCustomIntercept, Converter={StaticResource BoolToVisibility}}" />
+                                    <TextBlock Style="{StaticResource Note}">
+                                        Transfer + match Δv by burn time (→) and flight time (↑). Blue is cheap, red is expensive
+                                        (<Run Text="{Binding PorkchopScaleLabel, Mode=OneWay}" />); dark gaps are 180° transfers, which can't be solved.
+                                        Click or drag to fly another one — later legs move with it.
+                                    </TextBlock>
+                                </DockPanel>
+
+                                <Grid Grid.Row="1" Margin="0,0,6,0">
+                                    <TextBlock Text="{Binding PorkchopMaxFlightLabel}" VerticalAlignment="Top" Style="{StaticResource Note}" />
+                                    <TextBlock Text="Flight time" VerticalAlignment="Center" Style="{StaticResource Note}">
+                                        <TextBlock.LayoutTransform><RotateTransform Angle="-90" /></TextBlock.LayoutTransform>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding PorkchopMinFlightLabel}" VerticalAlignment="Bottom" Style="{StaticResource Note}" />
+                                </Grid>
+
+                                <Border Grid.Row="1" Grid.Column="1" CornerRadius="4" ClipToBounds="True">
+                                    <Grid>
+                                        <controls:PorkchopPlotView x:Name="Porkchop" Plot="{Binding CurrentPlot}" Selected="{Binding CurrentPlotSelection}" Cursor="Cross" />
+                                        <TextBlock Text="{Binding PlotNote}" Foreground="#E6E9F0" TextWrapping="Wrap" FontSize="14" Margin="30"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
+                                    </Grid>
+                                </Border>
+
+                                <Grid Grid.Row="2" Grid.Column="1" Margin="0,4,0,0">
+                                    <TextBlock Text="{Binding PorkchopStartLabel}" HorizontalAlignment="Left" Style="{StaticResource Note}" />
+                                    <TextBlock Text="{Binding PorkchopEndLabel}" HorizontalAlignment="Right" Style="{StaticResource Note}" />
+                                </Grid>
+                            </Grid>
                         </Grid>
-                    </Grid>
-                </Grid>
-            </DockPanel>
-        </Border>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
     </Grid>
 </UserControl>

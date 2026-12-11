@@ -67,7 +67,7 @@ public sealed record MissionStepRow(int Number, string Title, string StateText, 
 /// and whether it's on the craft, sends burns as maneuver nodes, and re-plans from the craft's real orbit when it has
 /// drifted from the plan.
 /// </summary>
-public sealed class FlightViewModel : ObservableObject
+public sealed partial class FlightViewModel : ObservableObject
 {
     /// <summary>Further than this from the planned path lights up Re-plan. docs/MATH.md §8.1.</summary>
     public const double DriftThresholdM = 1_000;
@@ -285,7 +285,8 @@ public sealed class FlightViewModel : ObservableObject
             var plan = f.StepPlans.FirstOrDefault(p => p.Step == i);
             var done = i < f.StepIndex;
             var current = i == f.StepIndex;
-            var dv = done || plan is not { IsPlanned: true } ? "" : step.Kind == MissionStepKind.Launch ? "by hand" : Format.Speed0(plan.DeltaV);
+            var dv = done || plan is not { IsPlanned: true } || step.Kind == MissionStepKind.Event ? ""
+                : step.Kind == MissionStepKind.Launch ? "by hand" : Format.Speed0(plan.DeltaV);
             var when = done || plan is not { IsPlanned: true } ? ""
                 : plan.Burns.Count > 0 ? $"{_calendar.FormatDate(plan.Burns[0].Ut)} → {_calendar.FormatDate(plan.EndUt)}"
                 : step.Kind == MissionStepKind.Launch && plan.Assumed ? $"in orbit about {_calendar.FormatDate(plan.EndUt)}" : "";
@@ -344,6 +345,7 @@ public sealed class FlightViewModel : ObservableObject
     private void Store(Flight flight)
     {
         flight = WithKicks(flight);
+        if (Flights.FirstOrDefault(f => f.Id == flight.Id) is { } before) MarkProgress(before, flight);
         _flights.Update(flight);
         var i = Flights.ToList().FindIndex(f => f.Id == flight.Id);
         _selected = flight;
@@ -396,6 +398,7 @@ public sealed class FlightViewModel : ObservableObject
         if (_selected is { } f)
             for (var i = 0; i < f.Burns.Count; i++) Burns.Add(new FlightBurnRow(i + 1, f.Burns[i]));
         RebuildMissionSteps();
+        RebuildVesselCards();
         foreach (var name in new[]
                  {
                      nameof(HasFlight), nameof(HasNoSelection), nameof(NoSelectionText), nameof(KindText), nameof(CraftText), nameof(Note), nameof(HasNote), nameof(PlannedText), nameof(HasApproach),
@@ -420,6 +423,8 @@ public sealed class FlightViewModel : ObservableObject
             row.State = now is { } t2 && ut < t2 ? BurnState.Passed : onCraft ? BurnState.OnCraft : !nextSet ? BurnState.Next : BurnState.Upcoming;
             if (row.State is BurnState.Next or BurnState.OnCraft) nextSet = true;
         }
+        RefreshNextBurn(now);
+        RefreshVesselCards();
         RefreshDrift(now);
         ReplanAfterBurn(now);
         AdvanceMission(now);
@@ -473,6 +478,13 @@ public sealed class FlightViewModel : ObservableObject
             var here = Situation(f, now);
             var from = f.StepIndex;
             if (advance && here is not null) f = f with { StepIndex = MissionFlights.Current(f.Steps, f.StepIndex, here, f.StepPlans, bodies, SettleS) };
+            // A step another of the mission's vessels flies: plan it from that vessel's craft.
+            var swapped = f.WithStepVessel();
+            if (!ReferenceEquals(swapped, f))
+            {
+                f = swapped;
+                here = Situation(f, now);
+            }
             var was = f.StepPlans.FirstOrDefault(p => p.Step == f.StepIndex);
             var flight = f;
             // Flying a trip step from the craft's real orbit: three versions (keep the leg's window and arrival, cheapest,
@@ -503,7 +515,7 @@ public sealed class FlightViewModel : ObservableObject
             }
             var planned = await Task.Run(() => here is null ? MissionFlights.PlanFromStart(flight, now, context) : MissionFlights.Replan(flight, here, context));
             Store(planned);
-            Status = MissionStatus(planned, from, was, here is not null, now)
+            Status = MissionStatus(planned, from, was, here is not null, now) + NoCraftNote(planned)
                      + (_sync.Now is null ? " No game time yet, so it's planned from Year 1, Day 1: connect to KSP or link a save to plan from now." : "");
         }
         catch (ArgumentException ex)
@@ -676,7 +688,7 @@ public sealed class FlightViewModel : ObservableObject
     {
         if (_selected is not { } f || _sync.ActiveCraft is not { } craft) return;
         if (f.Craft is { } current && current != craft && !Confirm($"This flight is flown by {current.Name}. Fly it with {craft.Name} instead?")) return;
-        Store(f with { Craft = craft });
+        Store(f.VesselTag is { } tag && f.Vessels.Count > 0 ? f.WithVesselCraft(tag, craft) : f with { Craft = craft });
         await ReplanAsync();
     }
 

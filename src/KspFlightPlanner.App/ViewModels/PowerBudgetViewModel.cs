@@ -54,7 +54,7 @@ public sealed record PowerCard(string Title, string Value, string Detail, bool? 
 
 /// <summary>
 /// The power budget: what a craft's solar panels, generators and fuel cells make where it's going, what its parts use,
-/// and whether its batteries see it through the longest night there. Parts and the place are in the Calculators pane.
+/// and whether its batteries see it through the longest night there. Parts and the place are on the document's left.
 /// </summary>
 public sealed class PowerBudgetViewModel : ObservableObject
 {
@@ -103,7 +103,7 @@ public sealed class PowerBudgetViewModel : ObservableObject
         UseDesign();
     }
 
-    // ---------------- Inputs (Calculators pane) ----------------
+    // ---------------- Inputs (left of the document) ----------------
 
     public ObservableCollection<PowerPartRow> Rows { get; } = [];
     public IReadOnlyList<PowerPartChoice> PartChoices { get; private set; } = [];
@@ -252,7 +252,7 @@ public sealed class PowerBudgetViewModel : ObservableObject
                 "per night", null));
         Cards = cards;
 
-        (Verdict, VerdictGood) = parts.Count == 0 ? ("Add the craft's parts in the Calculators pane, or use the Engineering design.", (bool?)null)
+        (Verdict, VerdictGood) = parts.Count == 0 ? ("Add the craft's parts on the left, or use the Engineering design.", (bool?)null)
             : r.UsedEcS <= 0 ? ("Nothing switched on uses charge.", true)
             : !r.LastsTheNight ? ($"Runs out in the dark: the night needs {r.BatteryNeededEc.ToString("N0", C)} EC, the batteries hold {r.BatteryEc.ToString("N0", C)}.", false)
             : !r.RechargesInTheDay ? ("Lasts the night, but the day doesn't make enough to refill the batteries.", false)

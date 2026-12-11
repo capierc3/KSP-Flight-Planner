@@ -3,7 +3,7 @@
 Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
 
 - **Window** — laid out like an IDE: tool panes at the sides, documents in the middle. Four workspaces, switched top
-  right or with Ctrl+1…4: **Mission Control** (vessels, locations, flight log, relay groups, ore survey, science),
+  right or with Ctrl+1…4 (Ctrl+K opens any tool, mission, vessel or location by name): **Mission Control** (an Overview of missions by program, the fleet by body, operations, coming up and alerts; vessels, locations, flight log, relay groups, ore survey, science),
   **Engineering** (rocket, parts, engineering, engine chart, CommNet, power, tech tree), **Mission Planning** (the
   mission, its legs and the leg planners) and **Flight** (flights, the flight, From here). Each keeps its own
   arrangement, saved when the app closes. Drag any pane to another side, split, tab panes together, pin them to the
@@ -13,6 +13,14 @@ Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
   being flown. Docking by
   [AvalonDock](https://github.com/Dirkster99/AvalonDock).
 
+- **Programs and missions** — the Saved missions pane is a tree: programs (Jool Exploration: JE I, JE II…), each
+  with its missions by state (Draft, Ready, In flight, Done, Failed). A mission has several vessels, each linked to
+  one in your save if you like, and each stop says which vessel flies to it. Tick steps that have already happened
+  (or right-click: *Mark done up to here*), so flying the mission picks up after them, and the Δv left per vessel
+  follows. *＋ Record* writes up a past mission: its vessels, dates and outcome. Right-click a stop to add a
+  release, docking or task there; the app works out which vessel really flies each step (one riding on another is
+  flown by its carrier), plans each vessel from its own place, and checks each design with what it carries aboard.
+  A mission can need earlier ones in its program, and a vessel already where a later stop is offers to tick up to it.
 - **Saved missions** — the mission is the document the app works on: name it at the top of the Mission pane and
   *File › Save Mission* (Ctrl+S) stores its stops, phases, per-leg choices, options, the design checked against it and
   its notes (Notes pane). The Saved missions pane lists them, most recent first: double-click to open, or New /
@@ -50,8 +58,8 @@ Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
 - **Transfer planner** — best launch window between two bodies (porkchop plot via Lambert solver),
   ejection/capture Δv, ejection burn angle, ideal Hohmann reference, optional return trip, and a mission Δv budget. A *Leave soon* list
   shows the trips leaving within a few days, cheapest to fastest, with the Δv each needs (Fly's Go to has it as an option too).
-  Its inputs (bodies, orbits, earliest departure…) sit in the Calculators pane, which shows the inputs of whichever
-  calculator (Transfer Planner, Rendezvous, Resonant Orbits) you looked at last, so the documents are all results.
+  Its inputs (bodies, orbits, earliest departure…) sit on the left of the document, its results on the right, as in
+  every planner and engineering tool (Rendezvous, Resonant Orbits, Engine chart, CommNet, Power budget, Aerobraking).
   Opened from a mission leg it chooses that leg's window; on its own it's a free calculator.
 - **Rendezvous** — meet one or more craft in orbit (relays to repair, debris to deorbit), starting from a KSC launch or
   a craft already in orbit. Targets come straight from the linked save (no import needed) or from placed custom

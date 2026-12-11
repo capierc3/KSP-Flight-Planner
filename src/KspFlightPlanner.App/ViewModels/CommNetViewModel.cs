@@ -48,7 +48,7 @@ public sealed record BodyLinkRow(string Body, string Farthest, double DistanceFr
 
 /// <summary>
 /// The CommNet planner: how far a craft's antennas reach (to the tracking station, a relay, each other) and whether
-/// it can still talk home from each body at its farthest. Antennas and settings are in the Calculators pane; the
+/// it can still talk home from each body at its farthest. Antennas and settings are on the document's left; the
 /// game's settings come from the save.
 /// </summary>
 public sealed class CommNetViewModel : ObservableObject
@@ -93,7 +93,7 @@ public sealed class CommNetViewModel : ObservableObject
         UseDesign();
     }
 
-    // ---------------- Inputs (Calculators pane) ----------------
+    // ---------------- Inputs (left of the document) ----------------
 
     public ObservableCollection<AntennaRow> CraftAntennas { get; } = [];
     public ObservableCollection<AntennaRow> RelayAntennas { get; } = [];
@@ -221,7 +221,7 @@ public sealed class CommNetViewModel : ObservableObject
         var cards = new List<RangeCard>
         {
             new("Craft ↔ tracking station", craft > 0 ? Units.Scaled(craftHome) : "—",
-                craft > 0 ? $"craft {Units.Scaled(craft)}, station {Units.Scaled(station)}" : "Add the craft's antennas in the Calculators pane."),
+                craft > 0 ? $"craft {Units.Scaled(craft)}, station {Units.Scaled(station)}" : "Add the craft's antennas on the left."),
         };
         if (HasRelay)
         {

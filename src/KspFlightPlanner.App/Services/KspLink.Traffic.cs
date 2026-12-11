@@ -1,4 +1,5 @@
 using KRPC.Client;
+using KRPC.Client.Services.KRPC;
 using KRPC.Client.Services.SpaceCenter;
 using KspFlightPlanner.Core;
 using KspFlightPlanner.Core.Models;
@@ -114,6 +115,35 @@ public sealed partial class KspLink
             return true;
         });
         await RefreshAsync();
+    }
+
+    /// <summary>
+    /// Makes KSP fly another vessel (the same as "Switch to" in the map view). Only in the flight scene; KSP may refuse a
+    /// vessel it can't switch to from here, and the game then says why.
+    /// </summary>
+    public async Task SetActiveVesselAsync(ulong krpcId)
+    {
+        await CallAsync(c =>
+        {
+            if (c.KRPC().GameScene != GameScene.Flight) throw new System.InvalidOperationException("Go to the flight view in KSP first.");
+            var space = c.SpaceCenter();
+            space.ActiveVessel = space.Vessels.FirstOrDefault(v => v.id == krpcId)
+                                 ?? throw new System.ArgumentException("That craft isn't in the game any more.");
+            return true;
+        });
+        await RefreshAsync();
+    }
+
+    /// <summary>Stops time warp (on rails and physics), as KSP does before a maneuver node.</summary>
+    public async Task StopWarpAsync()
+    {
+        await CallAsync(c =>
+        {
+            var space = c.SpaceCenter();
+            if (space.RailsWarpFactor > 0) space.RailsWarpFactor = 0;
+            if (space.PhysicsWarpFactor > 0) space.PhysicsWarpFactor = 0;
+            return true;
+        });
     }
 
     /// <summary>The background trips the add-on found off course, waiting to be planned again from where each ship is.</summary>

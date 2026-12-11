@@ -298,13 +298,45 @@ internal static class Migrations
             PRIMARY KEY (body_name, altitude_m)
         );
 
+        -- A run of numbered missions (Jool Exploration: JE I, JE II…).
+        CREATE TABLE programs (
+            id           INTEGER PRIMARY KEY,
+            name         TEXT    NOT NULL,
+            code         TEXT    NOT NULL DEFAULT '',   -- short code missions are numbered with (JE)
+            notes        TEXT,
+            ksp_save     TEXT,               -- the KSP save it belongs to; NULL = shared by every save
+            sort_order   INTEGER NOT NULL DEFAULT 0,
+            created_utc  TEXT    NOT NULL
+        );
+
         CREATE TABLE saved_missions (
             id               INTEGER PRIMARY KEY,
             name             TEXT    NOT NULL,
-            definition_json  TEXT    NOT NULL,   -- MissionDefinition (stops as node keys, phases, leg choices, options, notes)
+            definition_json  TEXT    NOT NULL,   -- MissionDefinition (stops as node keys, phases, leg choices, vessels, done marks, notes)
             ksp_save         TEXT,               -- the KSP save it belongs to; NULL = shared by every save
+            program_id       INTEGER REFERENCES programs(id) ON DELETE SET NULL,
+            number           TEXT,               -- its number in the program (JE III)
+            state            TEXT    NOT NULL DEFAULT 'Draft',   -- MissionState
+            started_ut       REAL,               -- game time it started (set by hand for missions written after the fact)
+            finished_ut      REAL,
+            outcome          TEXT,               -- how it ended, in a line
+            is_record        INTEGER NOT NULL DEFAULT 0,   -- a past mission kept as a record, with no steps to plan
+            needs            TEXT,                         -- ids of the missions it needs done first, comma-separated
             created_utc      TEXT    NOT NULL,
             updated_utc      TEXT    NOT NULL    -- last saved; the Missions list shows the most recent first
+        );
+
+        -- The vessels in each mission's definition_json, written again on every save, so a query can tell which save
+        -- vessels missions already use. definition_json is what the mission is; this is only an index of it.
+        CREATE TABLE mission_vessels (
+            mission_id      INTEGER NOT NULL REFERENCES saved_missions(id) ON DELETE CASCADE,
+            tag             TEXT    NOT NULL,   -- A, B, S…: the steps name it
+            name            TEXT    NOT NULL,
+            design_path     TEXT,
+            save_vessel_id  TEXT,               -- the save vessel (pid, as flight_logs.vessel_id); NULL = not linked
+            joins_at_stop   INTEGER,            -- NULL = from the start
+            sort_order      INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (mission_id, tag)
         );
 
         CREATE TABLE flights (
@@ -312,6 +344,8 @@ internal static class Migrations
             name         TEXT    NOT NULL,
             flight_json  TEXT    NOT NULL,   -- Flight (burns, start orbit, the plan's inputs)
             ksp_save     TEXT,               -- the KSP save it belongs to; NULL = shared by every save
+            mission_id   INTEGER,            -- the mission it's one vessel's part of; NULL = a quick flight
+            vessel_tag   TEXT,               -- which of the mission's vessels flies it
             created_utc  TEXT    NOT NULL
         );
 

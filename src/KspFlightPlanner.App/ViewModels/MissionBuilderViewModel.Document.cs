@@ -8,6 +8,35 @@ namespace KspFlightPlanner.App.ViewModels;
 public sealed record SavedMissionItem(SavedMission Mission, string Route, string Saved, bool IsOpen)
 {
     public string Name => Mission.Name;
+
+    /// <summary>"JE III  Relays", or just the name without a number.</summary>
+    public string Title => Mission.Info.Number is { } number ? $"{number}  {Mission.Name}" : Mission.Name;
+
+    /// <summary>Records of past missions say so instead of a route.</summary>
+    public string Detail => Mission.Info.IsRecord ? "Record" + (Mission.Info.Outcome is { } o ? ": " + o : "") : Route;
+}
+
+/// <summary>One mission in a program's overview.</summary>
+public sealed record ProgramOverviewRow(string Number, string Name, string State, string Needs, string? Blocked)
+{
+    public bool IsBlocked => Blocked is not null;
+}
+
+/// <summary>A program (or "No program") in the Saved missions tree, with its missions grouped by state.</summary>
+public sealed class ProgramNode(MissionProgram? program, string title, IReadOnlyList<StateNode> states) : ObservableObject
+{
+    private string _title = title;
+
+    public MissionProgram? Program { get; internal set; } = program;
+    public string Title { get => _title; internal set => SetProperty(ref _title, value); }
+    public IReadOnlyList<StateNode> States { get; } = states;
+    public bool IsExpanded { get; set; } = true;
+}
+
+/// <summary>"In flight (2)": one state's missions under a program.</summary>
+public sealed record StateNode(MissionState State, string Title, IReadOnlyList<SavedMissionItem> Missions)
+{
+    public bool IsExpanded { get; set; } = State is not (MissionState.Done or MissionState.Failed);
 }
 
 /// <summary>
@@ -80,6 +109,144 @@ public sealed partial class MissionBuilderViewModel
     /// <summary>Every saved mission, most recently saved first.</summary>
     public ObservableCollection<SavedMissionItem> SavedMissions { get; } = [];
 
+    /// <summary>The Saved missions tree: programs (and "No program"), each with its missions by state.</summary>
+    public ObservableCollection<ProgramNode> MissionTree { get; } = [];
+
+    private ProgramNode? _selectedProgramNode;
+
+    /// <summary>The program picked in the tree (to edit it, or to add a mission to it); null for a mission or "No program".</summary>
+    public ProgramNode? SelectedProgramNode
+    {
+        get => _selectedProgramNode;
+        private set
+        {
+            if (!SetProperty(ref _selectedProgramNode, value)) return;
+            foreach (var name in new[] { nameof(HasSelectedProgram), nameof(ProgramName), nameof(ProgramCode), nameof(ProgramNotes), nameof(ProgramOverview) })
+                OnPropertyChanged(name);
+        }
+    }
+
+    /// <summary>
+    /// The picked program's missions in number order, one line each: "JE II   In flight   needs JE I", with "⚠" when a
+    /// needed one isn't done or flying.
+    /// </summary>
+    public IReadOnlyList<ProgramOverviewRow> ProgramOverview
+    {
+        get
+        {
+            if (_selectedProgramNode?.Program is not { } program || _missions is null) return [];
+            var all = _missions.GetAll();
+            var infos = all.ToDictionary(m => m.Id, m => new MissionNeedInfo(m.Id, m.Info.Number ?? m.Name, m.Info.State));
+            return all.Where(m => m.Info.ProgramId == program.Id)
+                .OrderBy(m => m.Info.Number is null).ThenBy(m => NumberKey(m.Info.Number)).ThenBy(m => m.Name)
+                .Select(m => new ProgramOverviewRow(m.Info.Number ?? "—", m.Name, MissionStateChoice.TextOf(m.Info.State),
+                    MissionNeeds.List(m.Info.Needs, infos), m.Info.State is MissionState.Done or MissionState.Failed ? null : MissionNeeds.Unmet(m.Info.Needs, infos)))
+                .ToList();
+        }
+    }
+
+    public bool HasSelectedProgram => _selectedProgramNode?.Program is not null;
+
+    // The program the tree's selection is in: a program node, or the program of a mission picked.
+    private MissionProgram? _treeProgram;
+
+    /// <summary>The tree's selection changed (set by the view: TreeView.SelectedItem can't be bound).</summary>
+    public void TreeSelected(object? item)
+    {
+        SelectedSavedMission = item as SavedMissionItem;
+        SelectedProgramNode = item as ProgramNode;
+        _treeProgram = item switch
+        {
+            ProgramNode node => node.Program,
+            SavedMissionItem mission => mission.Mission.Info.ProgramId is { } id ? _missions?.GetPrograms().FirstOrDefault(p => p.Id == id) : null,
+            _ => _treeProgram,
+        };
+    }
+
+    public string ProgramName
+    {
+        get => _selectedProgramNode?.Program?.Name ?? "";
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            EditProgram(p => p with { Name = value.Trim() });
+        }
+    }
+
+    public string ProgramCode
+    {
+        get => _selectedProgramNode?.Program?.Code ?? "";
+        set => EditProgram(p => p with { Code = (value ?? "").Trim().ToUpperInvariant() });
+    }
+
+    public string ProgramNotes
+    {
+        get => _selectedProgramNode?.Program?.Notes ?? "";
+        set => EditProgram(p => p with { Notes = string.IsNullOrWhiteSpace(value) ? null : value.TrimEnd() });
+    }
+
+    private void EditProgram(Func<MissionProgram, MissionProgram> edit)
+    {
+        if (_selectedProgramNode is not { Program: { } program } node || _missions is null) return;
+        var edited = edit(program);
+        if (edited == program) return;
+        _missions.UpdateProgram(edited);
+        node.Program = edited;
+        node.Title = edited.Name;
+        _treeProgram = edited;
+        RefreshPrograms();
+    }
+
+    public RelayCommand NewProgramCommand { get; private set; } = null!;
+    public RelayCommand DeleteProgramCommand { get; private set; } = null!;
+    public RelayCommand NewMissionInProgramCommand { get; private set; } = null!;
+    public RelayCommand RecordMissionCommand { get; private set; } = null!;
+
+    private void InitTree()
+    {
+        NewProgramCommand = new RelayCommand(() =>
+        {
+            if (_missions is null) return;
+            var id = _missions.AddProgram("New program");
+            RefreshPrograms();
+            RefreshSavedMissions();
+            TreeSelected(MissionTree.FirstOrDefault(n => n.Program?.Id == id));
+            ProgramAdded?.Invoke(id);
+        }, () => _missions is not null);
+        DeleteProgramCommand = new RelayCommand(() =>
+        {
+            if (_selectedProgramNode?.Program is not { } program || _missions is null) return;
+            if (Confirm is not null && !Confirm($"Delete the program “{program.Name}”? Its missions are kept, with no program.")) return;
+            _missions.DeleteProgram(program.Id);
+            if (_info.ProgramId == program.Id) _info = _info with { ProgramId = null }; // as stored now
+            _treeProgram = null;
+            SelectedProgramNode = null;
+            RefreshPrograms();
+            RefreshSavedMissions();
+            HeaderChanged();
+            MarkSaved();
+        }, () => HasSelectedProgram);
+        // A new mission in the program picked in the tree, numbered next in it.
+        NewMissionInProgramCommand = new RelayCommand(() =>
+        {
+            if (!ConfirmDiscard()) return;
+            NewMission(InfoInTreeProgram(new MissionInfo()));
+        });
+        // A past mission written up after the fact: done, its date and outcome typed in, vessels linked from the save.
+        RecordMissionCommand = new RelayCommand(() =>
+        {
+            if (!ConfirmDiscard()) return;
+            NewMission(InfoInTreeProgram(new MissionInfo(State: MissionState.Done, IsRecord: true)));
+            MissionName = "Past mission";
+        }, () => _missions is not null);
+    }
+
+    /// <summary>A program was just added (its id), so the view can put the name box in front.</summary>
+    public event Action<long>? ProgramAdded;
+
+    private MissionInfo InfoInTreeProgram(MissionInfo info) =>
+        _treeProgram is { } program && _missions is not null ? info with { ProgramId = program.Id, Number = _missions.NextNumber(program) } : info;
+
     public SavedMissionItem? SelectedSavedMission
     {
         get => _selectedSavedMission;
@@ -95,9 +262,10 @@ public sealed partial class MissionBuilderViewModel
         Legs.Select(l => l.Setting(Phases)).ToList(),
         UseAerobraking,
         IncludePlaneChanges,
-        _designPath,
+        Vessels.Count > 0 ? null : _designPath, // the vessels carry the design
         string.IsNullOrWhiteSpace(_notes) ? null : _notes.TrimEnd(),
-        UsedPlaces());
+        UsedPlaces(),
+        VesselsForSave());
 
     /// <summary>
     /// Before something replaces the open mission (New, Open, closing the app): offers to save unsaved changes.
@@ -123,18 +291,18 @@ public sealed partial class MissionBuilderViewModel
     }
 
     /// <summary>A fresh, unsaved mission: a clean slate on Kerbin's surface, waiting for its first stop.</summary>
-    private void NewMission()
+    private void NewMission(MissionInfo? info = null)
     {
-        Load(null, DefaultName, new MissionDefinition([new("kerbin.surface")], [], []));
+        Load(null, DefaultName, new MissionDefinition([new("kerbin.surface")], [], []), info);
     }
 
     private void OpenMission(SavedMission mission)
     {
-        Load(mission.Id, mission.Name, mission.Definition);
+        Load(mission.Id, mission.Name, mission.Definition, mission.Info);
         _settings?.SaveLastMissionId(mission.Id);
     }
 
-    private void Load(long? id, string name, MissionDefinition definition)
+    private void Load(long? id, string name, MissionDefinition definition, MissionInfo? info = null)
     {
         if (_map is null) return;
         _missionId = id;
@@ -142,7 +310,7 @@ public sealed partial class MissionBuilderViewModel
         _notes = definition.Notes ?? "";
         _useAerobraking = definition.UseAerobraking;
         _includePlaneChanges = definition.IncludePlaneChanges;
-        _designPath = definition.DesignPath;
+        _designPath = definition.AllVessels[0].DesignPath;
         _selectedDesign = SelectDesign(_designPath);
         SetPlaces(definition.Places ?? []);
 
@@ -164,6 +332,7 @@ public sealed partial class MissionBuilderViewModel
         var (phases, settings) = definition.Phases.Count > 0
             ? (definition.Phases, definition.Legs)
             : (defaults.Phases, defaultLegs);
+        LoadVessels(definition, info ?? new MissionInfo());
         Apply(segments, phases, settings);
 
         foreach (var property in new[] { nameof(MissionId), nameof(MissionName), nameof(Notes), nameof(UseAerobraking),
@@ -180,7 +349,7 @@ public sealed partial class MissionBuilderViewModel
         if (_missions is null || _map is null) return false;
         var name = DisplayName;
         var definition = ToDefinition();
-        if (_missionId is not { } id || !_missions.Update(id, name, definition)) _missionId = _missions.Add(name, definition);
+        if (_missionId is not { } id || !_missions.Update(id, name, definition, _info)) _missionId = _missions.Add(name, definition, _info);
         _missionName = name;
         OnPropertyChanged(nameof(MissionName));
         OnPropertyChanged(nameof(MissionId));
@@ -221,7 +390,7 @@ public sealed partial class MissionBuilderViewModel
     private void MarkSaved()
     {
         _savedName = _missionName;
-        _savedJson = MissionRepository.Serialize(ToDefinition());
+        _savedJson = Snapshot();
         IsDirty = false;
         OnPropertyChanged(nameof(WindowTitle));
     }
@@ -229,8 +398,11 @@ public sealed partial class MissionBuilderViewModel
     private void UpdateDirty()
     {
         if (_suspend) return;
-        IsDirty = _missionName != _savedName || MissionRepository.Serialize(ToDefinition()) != _savedJson;
+        IsDirty = _missionName != _savedName || Snapshot() != _savedJson;
     }
+
+    // What Save would store: the definition and the program, state and dates.
+    private string Snapshot() => MissionRepository.Serialize(ToDefinition()) + "\n" + System.Text.Json.JsonSerializer.Serialize(_info);
 
     private DesignChoice SelectDesign(string? path) =>
         DesignChoices.FirstOrDefault(c => !c.IsNone && c.Path == path) ?? DesignChoices[0];
@@ -245,6 +417,54 @@ public sealed partial class MissionBuilderViewModel
         _selectedSavedMission = SavedMissions.FirstOrDefault(i => i.Mission.Id == selectedId);
         OnPropertyChanged(nameof(SelectedSavedMission));
         OnPropertyChanged(nameof(HasNoSavedMissions));
+        RefreshTree();
+        OnPropertyChanged(nameof(ProgramOverview));
+        RefreshNeeds(); // the states of the missions it needs may have changed
+    }
+
+    // Programs in their order, then "No program" when any mission has none; in each, the missions by state (in flight
+    // first), numbered ones in number order and the rest most recently saved first.
+    private void RefreshTree()
+    {
+        MissionTree.Clear();
+        var programs = _missions?.GetPrograms() ?? [];
+        var known = programs.Select(p => p.Id).ToHashSet();
+        foreach (var program in programs.Cast<MissionProgram?>().Append(null))
+        {
+            var missions = SavedMissions.Where(m => program is null
+                ? m.Mission.Info.ProgramId is not { } id || !known.Contains(id)
+                : m.Mission.Info.ProgramId == program.Id).ToList();
+            if (program is null && missions.Count == 0) continue;
+            var states = new[] { MissionState.InFlight, MissionState.Ready, MissionState.Draft, MissionState.Done, MissionState.Failed }
+                .Select(state => (state, list: missions.Where(m => m.Mission.Info.State == state)
+                    .OrderBy(m => m.Mission.Info.Number is null).ThenBy(m => NumberKey(m.Mission.Info.Number)).ToList()))
+                .Where(g => g.list.Count > 0)
+                .Select(g => new StateNode(g.state, $"{MissionStateChoice.TextOf(g.state)} ({g.list.Count})", g.list))
+                .ToList();
+            MissionTree.Add(new ProgramNode(program, program?.Name ?? "No program", states));
+        }
+    }
+
+    // "JE X" after "JE IX": sorts by the Roman numeral's value when the number ends in one.
+    private static (string, int, string) NumberKey(string? number)
+    {
+        if (number is null) return ("", 0, "");
+        var space = number.LastIndexOf(' ');
+        var tail = space < 0 ? number : number[(space + 1)..];
+        var value = RomanValue(tail);
+        return value > 0 ? (number[..Math.Max(space, 0)], value, "") : ("", 0, number);
+    }
+
+    private static int RomanValue(string text)
+    {
+        var values = new Dictionary<char, int> { ['I'] = 1, ['V'] = 5, ['X'] = 10, ['L'] = 50, ['C'] = 100, ['D'] = 500, ['M'] = 1000 };
+        var total = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (!values.TryGetValue(text[i], out var v)) return 0;
+            total += i + 1 < text.Length && values.TryGetValue(text[i + 1], out var next) && next > v ? -v : v;
+        }
+        return total;
     }
 
     /// <summary>The route by stop names; a mission's own places (not on this mission's map) by their saved name.</summary>

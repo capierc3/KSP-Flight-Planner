@@ -52,7 +52,6 @@ public static class Panes
     // Tool panes
     public const string Mission = "mission";
     public const string Missions = "missions";
-    public const string Calculators = "calculators";
     public const string Notes = "notes";
     public const string Locations = "locations";
     public const string Vessels = "vessels";
@@ -85,6 +84,7 @@ public static class Panes
     public const string Survey = "survey";
     public const string Science = "science";
     public const string RelayGroups = "relaygroups";
+    public const string Overview = "overview";
 
     private const Workspace Control = Workspace.MissionControl;
     private const Workspace Build = Workspace.Engineering;
@@ -94,6 +94,8 @@ public static class Panes
     public static readonly IReadOnlyList<PaneInfo> All =
     [
         // Mission Control: the fleet, places, the flight record and the agency's standing work.
+        new(Overview, "Overview", true, Control, vm => new MissionControlView { DataContext = vm.Control })
+            { Hint = "Missions by program, the fleet, operations, what's coming up and alerts" },
         new(Vessels, "Vessels", false, Control, vm => new VesselListView { DataContext = vm.Vessels }) { Shared = true },
         new(Locations, "Locations", false, Control, vm => new LocationListView { DataContext = vm.Locations }) { Shared = true },
         new(FlightLog, "Flight log", false, Control, vm => new FlightLogListView { DataContext = vm.FlightLog })
@@ -124,9 +126,6 @@ public static class Panes
         // Mission Planning: the mission and its leg planners.
         new(Mission, "Mission", false, Plan, vm => new MissionStopsView { DataContext = vm.Mission }),
         new(Missions, "Saved missions", false, Plan, vm => new MissionListView { DataContext = vm.Mission }),
-        // The engineering documents keep their inputs here too (until phase 3), so it opens wherever it's asked for.
-        new(Calculators, "Calculators", false, Plan, vm => new CalculatorsView { DataContext = vm })
-            { Shared = true, Hint = "Inputs for the tool you looked at last" },
         new(Notes, "Notes", false, Plan, vm => new MissionNotesView { DataContext = vm.Mission }) { OpensOnRight = true },
         new(Windows, "Transfer windows", false, Plan, vm => new TransferWindowsView { DataContext = vm.Windows })
             { Shared = true, OpensOnRight = true, Hint = "The next launch window to each planet, soonest first" },

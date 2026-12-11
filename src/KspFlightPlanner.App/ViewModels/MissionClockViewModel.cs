@@ -5,8 +5,9 @@ using KspFlightPlanner.Core.Ksp;
 namespace KspFlightPlanner.App.ViewModels;
 
 /// <summary>
-/// The strip under the menu: game time, the next event with a T-minus countdown, and the vessel being flown. Bound to what
-/// the live link and the save already report; updated every time the game is read.
+/// The strip under the menu: game time, the next event across every flight with a T-minus countdown, and the vessel
+/// being flown. Bound to what the live link and the save already report; updated every time the game is read. While KSP
+/// is warping it stops the warp before that event (unless turned off), for any vessel, not only the one being flown.
 /// </summary>
 public sealed class MissionClockViewModel : ObservableObject
 {
@@ -28,6 +29,8 @@ public sealed class MissionClockViewModel : ObservableObject
             if (e.PropertyName == nameof(SaveSync.Save)) Refresh();
         };
         flight.Burns.CollectionChanged += (_, _) => Refresh();
+        flight.Flights.CollectionChanged += (_, _) => Refresh();
+        _stopWarp = sync.SettingsRepository.LoadStopWarp();
         Refresh();
     }
 
@@ -41,6 +44,27 @@ public sealed class MissionClockViewModel : ObservableObject
     public string CountdownText { get; private set; } = "";
     public string ActiveVesselText { get; private set; } = "";
 
+    /// <summary>Time warp stops before the next event (a burn of any flight), saved as a setting.</summary>
+    public bool StopWarp
+    {
+        get => _stopWarp;
+        set
+        {
+            if (!SetProperty(ref _stopWarp, value)) return;
+            _sync.SettingsRepository.SaveStopWarp(value);
+        }
+    }
+
+    /// <summary>"warp ×1,000" while KSP is warping; empty otherwise.</summary>
+    public string WarpText { get; private set; } = "";
+
+    /// <summary>Game seconds before a burn at which the warp is stopped, however fast it's going: KSP needs a moment to slow down.</summary>
+    public const double WarpLeadS = 120;
+
+    private bool _stopWarp;
+    private double? _warpStoppedFor; // the event the warp was last stopped for: stopped once, then left to the player
+    private bool _stopping;
+
     private void Refresh()
     {
         var live = _sync.Link.Game;
@@ -50,17 +74,54 @@ public sealed class MissionClockViewModel : ObservableObject
 
         (NextEventText, CountdownText) = NextEvent(now, live);
         ActiveVesselText = live?.Active?.Name ?? (_sync.Link.IsConnected ? "not in flight" : "—");
+        WarpText = live is { WarpRate: > 1 } ? $"warp ×{live.WarpRate:#,0}" : "";
+        if (now is { } t2 && live is { WarpRate: > 1 } && _stopWarp) _ = StopWarpBeforeAsync(t2, live.WarpRate);
 
-        foreach (var name in new[] { nameof(TimeText), nameof(TimeSource), nameof(NextEventText), nameof(CountdownText), nameof(ActiveVesselText) })
+        foreach (var name in new[] { nameof(TimeText), nameof(TimeSource), nameof(NextEventText), nameof(CountdownText), nameof(ActiveVesselText), nameof(WarpText) })
             OnPropertyChanged(name);
     }
 
-    // The open flight's next burn, else the next node on the vessel being flown.
+    /// <summary>The next burn of any flight's own craft (not a released satellite's): when, and "Flight · craft: burn".</summary>
+    private (double Ut, string Text)? NextBurn(double now)
+    {
+        var next = _flight.Flights
+            .SelectMany(f => f.Burns.Where(b => !b.ByReleasedCraft && b.Ut >= now).Select(b => (Flight: f, Burn: b)))
+            .MinBy(x => x.Burn.Ut);
+        if (next.Burn is null) return null;
+        var who = next.Flight.Craft is { } craft ? $"{next.Flight.Name} · {craft.Name}" : next.Flight.Name;
+        return (next.Burn.Ut, $"{who}: {next.Burn.Title}");
+    }
+
+    /// <summary>
+    /// Stops KSP's warp when the next burn is closer than the lead (more at high warp: the game moves on that far between
+    /// two reads), once per burn, so warping on past it again is the player's choice.
+    /// </summary>
+    private async Task StopWarpBeforeAsync(double now, double rate)
+    {
+        if (_stopping || NextBurn(now) is not { Ut: var ut } || ut == _warpStoppedFor) return;
+        var lead = Math.Max(WarpLeadS, rate * _sync.Settings.KrpcPollSeconds * 2);
+        if (ut - now > lead) return;
+        _stopping = true;
+        try
+        {
+            await _sync.Link.StopWarpAsync();
+            _warpStoppedFor = ut;
+        }
+        catch (Exception)
+        {
+            // Lost the game meanwhile, or KSP refused: the next read tries again.
+        }
+        finally
+        {
+            _stopping = false;
+        }
+    }
+
+    // The next burn of any flight, else the next node on the vessel being flown.
     private (string Text, string Countdown) NextEvent(double? now, LiveGame? live)
     {
         if (now is not { } t) return ("—", "");
-        var burn = _flight.Burns.Where(b => b.Burn.Ut >= t).MinBy(b => b.Burn.Ut);
-        if (burn is not null) return (burn.Title, TMinus(burn.Burn.Ut - t));
+        if (NextBurn(t) is { } next) return (next.Text, TMinus(next.Ut - t));
         var node = live?.ActiveNodes.Where(n => n.Ut >= t).MinBy(n => n.Ut);
         if (node is not null) return ("Node on " + (live!.Active?.Name ?? "the craft"), TMinus(node.Ut - t));
         return ("No events planned", "");

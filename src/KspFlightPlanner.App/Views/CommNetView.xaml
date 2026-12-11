@@ -16,98 +16,179 @@
         </Style>
     </UserControl.Resources>
 
-    <!-- How far the craft's antennas reach, and whether it can talk home from each body; inputs in the Calculators pane. -->
-    <ScrollViewer Padding="24,12,8,16" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,16,0">
-            <TextBlock Text="CommNet planner" FontSize="20" FontWeight="Bold" />
-            <TextBlock Style="{StaticResource Note}" FontSize="13"
-                       Text="How far your craft's antennas reach, and whether it can still talk home from each body. Antennas, the relay and the game's settings are in the Calculators pane." />
-
-            <!-- Ranges -->
-            <ItemsControl ItemsSource="{Binding Cards}" Margin="0,12,0,0">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
+    <!-- How far the craft's antennas reach, and whether it can talk home from each body; inputs on the left. -->
+    <!-- Inputs on the left, results on the right (one document, no separate inputs pane) -->
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" MinWidth="220" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <ScrollViewer Padding="12,10,0,10" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,14,0">
+            <TextBlock Text="CommNet planner" Style="{StaticResource SectionHeader}" Margin="0,0,0,6" />
+            <TextBlock Text="Craft antennas" Style="{StaticResource Label}" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding CraftAntennas}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Margin="0,0,10,10" Padding="14,8" CornerRadius="4" BorderThickness="1" Width="240"
-                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
-                            <StackPanel>
-                                <TextBlock Text="{Binding Title}" Style="{StaticResource ColumnHeader}" />
-                                <TextBlock Text="{Binding Range}" FontFamily="Cascadia Mono, Consolas" FontSize="20" FontWeight="Bold" />
-                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" />
-                            </StackPanel>
-                        </Border>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="48" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox ItemsSource="{Binding DataContext.AntennaChoices, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                      SelectedItem="{Binding Antenna}" AutomationProperties.Name="Antenna" />
+                            <TextBox Grid.Column="1" Text="{Binding CountText, UpdateSourceTrigger=PropertyChanged, Delay=300}" Margin="4,0,0,0"
+                                     AutomationProperties.Name="How many" ToolTip="How many of this antenna" />
+                            <Button Grid.Column="2" Content="✕" Command="{Binding RemoveCommand}" Margin="4,0,0,0" Padding="8,4"
+                                    ToolTip="Remove" AutomationProperties.Name="Remove antenna" />
+                        </Grid>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Button Content="＋ Add antenna" Command="{Binding AddCraftAntennaCommand}" HorizontalAlignment="Left" AutomationProperties.Name="Add craft antenna" />
+            <Button Content="{Binding UseDesignText}" Command="{Binding UseDesignCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
+                    ToolTip="Take the antennas from the design open in the Engineering document" />
 
-            <!-- Each body at its farthest -->
-            <TextBlock Text="Talking home from each body" Style="{StaticResource SectionHeader}" />
-            <TextBlock Text="{Binding Summary}" Style="{StaticResource Note}" Margin="0,0,0,8" />
-            <Grid Margin="0,0,0,4">
+            <TextBlock Text="Relay antennas" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,14,0,3" />
+            <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
+                       Text="A relay satellite to pass the craft's signal on (only relay antennas count). Leave empty for none." />
+            <ItemsControl ItemsSource="{Binding RelayAntennas}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="48" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox ItemsSource="{Binding DataContext.AntennaChoices, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                      SelectedItem="{Binding Antenna}" AutomationProperties.Name="Antenna" />
+                            <TextBox Grid.Column="1" Text="{Binding CountText, UpdateSourceTrigger=PropertyChanged, Delay=300}" Margin="4,0,0,0"
+                                     AutomationProperties.Name="How many" ToolTip="How many of this antenna" />
+                            <Button Grid.Column="2" Content="✕" Command="{Binding RemoveCommand}" Margin="4,0,0,0" Padding="8,4"
+                                    ToolTip="Remove" AutomationProperties.Name="Remove antenna" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Content="＋ Add antenna" Command="{Binding AddRelayAntennaCommand}" HorizontalAlignment="Left" AutomationProperties.Name="Add relay antenna" />
+
+            <TextBlock Text="Antennas to choose from" Style="{StaticResource Label}" Margin="0,14,0,3" />
+            <ComboBox ItemsSource="{Binding PartsChoices}" SelectedItem="{Binding PartsChoice}" AutomationProperties.Name="Antennas to choose from" />
+
+            <TextBlock Text="Tracking station" Style="{StaticResource Label}" />
+            <ComboBox ItemsSource="{Binding Levels}" SelectedItem="{Binding Level}" AutomationProperties.Name="Tracking station" />
+            <Grid Margin="0,4,0,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="80" /><ColumnDefinition Width="90" /><ColumnDefinition Width="*" MinWidth="260" />
-                    <ColumnDefinition Width="110" /><ColumnDefinition Width="110" />
+                    <ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Body" Style="{StaticResource ColumnHeader}" />
-                <TextBlock Grid.Column="1" Text="Farthest" Style="{StaticResource ColumnHeader}" />
-                <controls:RangeBarView Grid.Column="2" Height="16" Margin="0,0,16,0" Ticks="{Binding ScaleTicks}"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <TextBlock Grid.Column="3" Style="{StaticResource ColumnHeader}">
-                    <Run Text="■" Foreground="#4E79A7" /><Run Text=" Craft signal" />
-                </TextBlock>
-                <TextBlock Grid.Column="4" Style="{StaticResource ColumnHeader}" Visibility="{Binding HasRelay, Converter={StaticResource BoolToVisibility}}">
-                    <Run Text="■" Foreground="#F28E2B" /><Run Text=" Relay signal" />
-                </TextBlock>
+                <StackPanel>
+                    <TextBlock Text="Range ×" Style="{StaticResource Label}" />
+                    <TextBox Text="{Binding RangeModifierText, UpdateSourceTrigger=PropertyChanged, Delay=300}" AutomationProperties.Name="Range modifier"
+                             ToolTip="The game's Range Modifier (difficulty settings): scales every antenna" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Station power ×" Style="{StaticResource Label}" />
+                    <TextBox Text="{Binding DsnModifierText, UpdateSourceTrigger=PropertyChanged, Delay=300}" AutomationProperties.Name="DSN modifier"
+                             ToolTip="The game's DSN Modifier (difficulty settings): scales the tracking station" />
+                </StackPanel>
             </Grid>
-            <ItemsControl ItemsSource="{Binding Bodies}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,5">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="80" /><ColumnDefinition Width="90" /><ColumnDefinition Width="*" MinWidth="260" />
-                                    <ColumnDefinition Width="110" /><ColumnDefinition Width="110" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Body}" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="{Binding Farthest}" Style="{StaticResource Mono}" />
-                                <controls:RangeBarView Grid.Column="2" Height="18" Margin="0,0,16,0" Fraction="{Binding DistanceFraction}"
-                                                       CraftMarker="{Binding CraftRangeFraction}" RelayMarker="{Binding RelayRangeFraction}"
-                                                       Foreground="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                                <TextBlock Grid.Column="3" Text="{Binding CraftSignal}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Mono}">
-                                            <Setter Property="Foreground" Value="#66BB6A" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding CraftReaches}" Value="False">
-                                                    <Setter Property="Foreground" Value="#EF5350" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Grid.Column="4" Text="{Binding RelaySignal}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Mono}">
-                                            <Setter Property="Foreground" Value="#66BB6A" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding RelayReaches}" Value="False">
-                                                    <Setter Property="Foreground" Value="#EF5350" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                       Text="Grey bar: the body's farthest from home, on a log scale. Blue tick: how far the craft reaches the tracking station; orange: how far the relay does. Signal is what's left at that distance (100% close by, 50% at half the range). Planets and moons can also block the line of sight. How it's worked out: ROCKETS-AND-MISSIONS.md (“Antenna range and signal (CommNet planner)”)." />
-        </StackPanel>
-    </ScrollViewer>
+            <TextBlock Text="{Binding SaveSettingsText}" Style="{StaticResource Note}" Margin="0,6,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+        <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+        <Grid Grid.Column="2">
+            <ScrollViewer Padding="24,12,8,16" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="CommNet planner" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Style="{StaticResource Note}" FontSize="13"
+                               Text="How far your craft's antennas reach, and whether it can still talk home from each body. Antennas, the relay and the game's settings are on the left." />
+
+                    <!-- Ranges -->
+                    <ItemsControl ItemsSource="{Binding Cards}" Margin="0,12,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,10,10" Padding="14,8" CornerRadius="4" BorderThickness="1" Width="240"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource ColumnHeader}" />
+                                        <TextBlock Text="{Binding Range}" FontFamily="Cascadia Mono, Consolas" FontSize="20" FontWeight="Bold" />
+                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Each body at its farthest -->
+                    <TextBlock Text="Talking home from each body" Style="{StaticResource SectionHeader}" />
+                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Note}" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="80" /><ColumnDefinition Width="90" /><ColumnDefinition Width="*" MinWidth="260" />
+                            <ColumnDefinition Width="110" /><ColumnDefinition Width="110" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Body" Style="{StaticResource ColumnHeader}" />
+                        <TextBlock Grid.Column="1" Text="Farthest" Style="{StaticResource ColumnHeader}" />
+                        <controls:RangeBarView Grid.Column="2" Height="16" Margin="0,0,16,0" Ticks="{Binding ScaleTicks}"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Grid.Column="3" Style="{StaticResource ColumnHeader}">
+                            <Run Text="■" Foreground="#4E79A7" /><Run Text=" Craft signal" />
+                        </TextBlock>
+                        <TextBlock Grid.Column="4" Style="{StaticResource ColumnHeader}" Visibility="{Binding HasRelay, Converter={StaticResource BoolToVisibility}}">
+                            <Run Text="■" Foreground="#F28E2B" /><Run Text=" Relay signal" />
+                        </TextBlock>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Bodies}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,5">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="80" /><ColumnDefinition Width="90" /><ColumnDefinition Width="*" MinWidth="260" />
+                                            <ColumnDefinition Width="110" /><ColumnDefinition Width="110" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Body}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Farthest}" Style="{StaticResource Mono}" />
+                                        <controls:RangeBarView Grid.Column="2" Height="18" Margin="0,0,16,0" Fraction="{Binding DistanceFraction}"
+                                                               CraftMarker="{Binding CraftRangeFraction}" RelayMarker="{Binding RelayRangeFraction}"
+                                                               Foreground="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                                        <TextBlock Grid.Column="3" Text="{Binding CraftSignal}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Mono}">
+                                                    <Setter Property="Foreground" Value="#66BB6A" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CraftReaches}" Value="False">
+                                                            <Setter Property="Foreground" Value="#EF5350" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="4" Text="{Binding RelaySignal}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Mono}">
+                                                    <Setter Property="Foreground" Value="#66BB6A" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RelayReaches}" Value="False">
+                                                            <Setter Property="Foreground" Value="#EF5350" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                               Text="Grey bar: the body's farthest from home, on a log scale. Blue tick: how far the craft reaches the tracking station; orange: how far the relay does. Signal is what's left at that distance (100% close by, 50% at half the range). Planets and moons can also block the line of sight. How it's worked out: ROCKETS-AND-MISSIONS.md (“Antenna range and signal (CommNet planner)”)." />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
 </UserControl>

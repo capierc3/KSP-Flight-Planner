@@ -39,8 +39,11 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <StackPanel>
-                            <TextBlock Text="{Binding SectionHeader}" FontWeight="SemiBold" Margin="0,10,0,4" TextWrapping="Wrap"
-                                       Visibility="{Binding HasSectionHeader, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock FontWeight="SemiBold" Margin="0,10,0,4" TextWrapping="Wrap"
+                                       Visibility="{Binding HasSectionHeader, Converter={StaticResource BoolToVisibility}}">
+                                <Run Text="{Binding SectionHeader, Mode=OneWay}" /><Run Text="   " /><Run Text="{Binding StepText, Mode=OneWay}" FontWeight="Normal"
+                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </TextBlock>
                             <Border BorderThickness="0,0,0,1" BorderBrush="#30808080" Padding="0,10">
                                 <Grid>
                                     <Grid.ColumnDefinitions>

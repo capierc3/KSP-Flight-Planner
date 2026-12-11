@@ -14,7 +14,7 @@ Each section has the formulas, a worked example, the code that implements them a
 - **4. Meeting a craft in orbit (rendezvous)** — 4.1 How a rendezvous is planned; 4.2 Matching planes; 4.3 Phase angle, waiting, and phasing orbits; 4.4 The intercept: Lambert's problem again; 4.5 When and where to launch; 4.6 Starting from a craft around another body; 4.7 Meeting from an orbit still on its way in; 4.8 Sweeping debris: the cheapest a meeting can be, deorbit and climb back
 - **5. Deploying a satellite constellation** — 5.1 Resonant orbits for satellite constellations; 5.2 Burn times and node values; 5.3 Respacing satellites in one orbit
 - **6. Budgeting a mission** — 6.1 The Δv map and mission budgets; 6.2 Transfer legs: a chosen launch window; 6.3 Deploy steps: a constellation released at a stop; 6.4 Rendezvous legs: meeting a placed craft
-- **7. Your rocket: Δv and TWR** — 7.1 A vessel's remaining Δv (rocket equation); 7.2 TWR at every landing and lift-off; 7.3 Which engine for a stage? (engine chart); 7.4 Δv as fuel: what each phase burns, and refuelling a craft
+- **7. Your rocket: Δv and TWR** — 7.1 A vessel's remaining Δv (rocket equation); 7.2 TWR at every landing and lift-off; 7.3 Which engine for a stage? (engine chart); 7.4 Δv as fuel: what each phase burns, and refuelling a craft; 7.5 A design carrying other vessels (stacks)
 - **8. Flights: following a plan and looking back** — 8.1 Flying a plan: how far off it you are; 8.2 Re-planning a rendezvous; 8.3 The flight log: Δv a flight used; 8.4 The flight report: ascent losses, burns and touchdowns; 8.5 Filling a warp from the orbit; 8.6 The flight map; 8.7 Ascent coach: what the climb did; 8.8 Ascent coach: the best climb for this rocket; 8.9 Re-planning a trip: keep, cheapest or soonest
 - **9. Aerobraking** — 9.1 Air density and temperature with height; 9.2 Pass by pass; 9.3 Choosing the periapsis; 9.4 Flying it: following a pass and measuring the drag; 9.5 Aerobraking at the end of a trip
 - **10. Background trips** — 10.1 Flying a burn without flying the craft; 10.2 The fuel a background burn uses; 10.3 Staying on course, and planning again; 10.4 Trips that end in an orbit
@@ -1630,6 +1630,20 @@ Worked example (the tests): an Ant (Isp 315 s, so vₑ = 3,089.1 m/s; liquid fue
 - Code: `FuelPlan.AsDesign`, `PerPhase`, `ForTrip` (`Core/Ksp/FuelPlan.cs`), `StageResult.Burned` (`StagingSimulation`); the Rocket pane (`MissionBuilderViewModel.RefuelText`); tested in `FuelPlanTests`
 - Source: the rocket equation (Tsiolkovsky); KSP's resource densities and engine `PROPELLANT` ratios from the part data
 
+### 7.5 A design carrying other vessels (stacks)
+
+A mission step can be flown by a vessel with others aboard: a carrier with a relay on top, or a tug docked to a lander. The pushing vessel's design is checked with the others' mass added as payload. Each stage keeps its own effective exhaust speed, taken back out of the design's numbers, and the payload is added to both ends of the burn:
+
+```
+vₑ  = Δv_stage / ln(m_start / m_end)              (Isp·g₀ of the stage, from the design check)
+Δv' = vₑ · ln((m_start + m_p) / (m_end + m_p))     (same stage, m_p tonnes aboard)
+```
+
+Worked example: a stage going from 10 t to 4 t at vₑ = 3,000 m/s gives 3,000 × ln 2.5 = **2,748.9 m/s** alone. With a 2 t relay aboard it gives 3,000 × ln(12 / 6) = **2,079.4 m/s**.
+
+- Code: `StackDeltaV.WithPayload`; tested in `StackDeltaVTests`
+- Source: [Tsiolkovsky rocket equation (Wikipedia)](https://en.wikipedia.org/wiki/Tsiolkovsky_rocket_equation), as in §7.1
+
 ## 8. Flights: following a plan and looking back
 
 How far a flight has drifted from its plan, re-planning on the way, and reading back what a flight did. How the planner reads orbits from the save and the live game is in docs/SAVE-AND-LIVE-GAME.md.
@@ -1890,7 +1904,7 @@ and arrives after 20.5 days. The Δv moved by over 100 m/s from the plan, so the
 
 ## 9. Aerobraking
 
-Dip the periapsis into a planet's air and drag slows the craft at the bottom of each orbit. Each pass takes speed off where the craft is fastest, so the apoapsis comes down while the periapsis stays put (it drops a little). Speed taken off for free is Δv not burned. The **Aerobraking** pane (Tools menu, inputs in the Calculators pane) shows what each pass does, and can pick the periapsis (§9.3).
+Dip the periapsis into a planet's air and drag slows the craft at the bottom of each orbit. Each pass takes speed off where the craft is fastest, so the apoapsis comes down while the periapsis stays put (it drops a little). Speed taken off for free is Δv not burned. The **Aerobraking** pane (inputs on its left) shows what each pass does, and can pick the periapsis (§9.3).
 
 ### 9.1 Air density and temperature with height
 
@@ -1943,7 +1957,7 @@ What it leaves out: lift (a winged craft that pitches up can change a pass a lot
 
 ### 9.3 Choosing the periapsis
 
-The Calculators pane can pick the periapsis for you. Every pick allows for the drag being **30% more** than worked out (`AerobrakeAims.DragMargin`): each pass, flown from the orbit the passes before it leave, must still come back out of the air with 30% more drag. It's checked pass by pass, not all at once, because you see each pass's real result and can nudge the periapsis at apoapsis before the next. Searches are by bisection to 50 m, then rounded to 0.1 km on the safe side.
+The Aerobraking pane can pick the periapsis for you. Every pick allows for the drag being **30% more** than worked out (`AerobrakeAims.DragMargin`): each pass, flown from the orbit the passes before it leave, must still come back out of the air with 30% more drag. It's checked pass by pass, not all at once, because you see each pass's real result and can nudge the periapsis at apoapsis before the next. Searches are by bisection to 50 m, then rounded to 0.1 km on the safe side.
 
 - **Fewest passes:** the lowest periapsis whose first pass still comes back out with 30% more drag. The most speed off each pass. It stops after the last pass that's still safe, and a burn at apoapsis lifts the periapsis just out of the air (1 km above it).
 - **Gentlest:** the highest periapsis that still brings the apoapsis down to a height you give (7× the air's height to start with: 490 km at Kerbin), within a number of passes you give (10), every pass safe. The least drag each pass. After the last pass, a burn at apoapsis lifts the periapsis just out of the air.

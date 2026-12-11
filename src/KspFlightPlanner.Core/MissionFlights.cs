@@ -19,6 +19,11 @@ public enum MissionStepKind
     Land,
     /// <summary>A stop the planner doesn't fly (a flyby, an escape orbit): fly it by hand, then go on to the next step.</summary>
     ByHand,
+    /// <summary>
+    /// Something done at a stop with no burn (a release, a docking, a task): ticked by hand. The steps after it are
+    /// planned through it; a released vessel starts from where its carrier is.
+    /// </summary>
+    Event,
 }
 
 /// <summary>
@@ -50,6 +55,16 @@ public sealed record MissionStep(MissionStepKind Kind, string Title, string Body
 
     /// <summary>Land: the spot; null to come down anywhere.</summary>
     public LandingLeg? Landing { get; init; }
+
+    /// <summary>
+    /// The mission vessel that flies it: its stop's "flown by", or what carries that vessel there (for an event, the
+    /// vessel it's about). Null in flights from before vessels.
+    /// </summary>
+    public string? VesselTag { get; init; }
+
+    /// <summary>An event step's event, and its place in the stop's events.</summary>
+    public StopEvent? Event { get; init; }
+    public int? EventIndex { get; init; }
 }
 
 /// <summary>Where a mission starts: a body, and the orbit's height there (null on the surface).</summary>
@@ -167,6 +182,19 @@ public static class MissionFlights
         double? altitude = landed ? null : Periapsis(first);
         double? inclination = Place(first)?.InclinationDeg ?? (landed ? (double?)null : 0);
         var steps = new List<MissionStep>();
+        string Name(string tag) => mission.AllVessels.FirstOrDefault(v => v.Tag == tag)?.Name ?? tag;
+        void AddEvents(int i, string body)
+        {
+            var events = mission.Stops[i].Events ?? [];
+            for (var e = 0; e < events.Count; e++)
+                steps.Add(new MissionStep(MissionStepKind.Event, events[e].Title(Name), body, i)
+                {
+                    // A release is done from the carrier (decouple, undock); a docking or task by the vessel itself.
+                    Event = events[e], EventIndex = e,
+                    VesselTag = events[e] is { Kind: StopEventKind.Release, Other: { } carrier } ? carrier : events[e].Vessel,
+                });
+        }
+        AddEvents(0, first.BodyName);
 
         for (var i = 1; i < nodes.Count; i++)
         {
@@ -181,6 +209,7 @@ public static class MissionFlights
                 if (to.Kind == "Surface" && there == here)
                 {
                     steps.Add(new MissionStep(MissionStepKind.ByHand, $"Fly to {to.DisplayName}", there, i));
+                    AddEvents(i, there);
                     continue;
                 }
                 var height = there == here && to.Kind == "LowOrbit" && to.AltitudeM is { } low ? low : LowOrbit(here);
@@ -269,8 +298,9 @@ public static class MissionFlights
                     PreferDiveOrbit = deploy.PreferDiveOrbit,
                     UseOcclusion = deploy.UseOcclusion,
                 });
+            AddEvents(i, there);
         }
-        return (start, steps);
+        return (start, steps.Select(s => s.Kind == MissionStepKind.Event ? s : s with { VesselTag = mission.Flyer(s.StopIndex) }).ToList());
     }
 
     /// <summary>A placed craft to meet, with its orbit; null when its orbit can't be worked out.</summary>
@@ -296,39 +326,56 @@ public static class MissionFlights
     /// </summary>
     public static IReadOnlyList<MissionStepPlan> Plan(IReadOnlyList<MissionStep> steps, int from, MissionSituation here, MissionPlanContext context)
     {
+        // Each vessel goes on from where its own last step left it; one with no step yet from where the step before
+        // left whichever craft flew it (as a single craft would). A released vessel starts where its carrier is.
         var plans = new List<MissionStepPlan>();
-        var (body, orbit, landed, ut) = (here.BodyName, here.Orbit, here.Landed, here.Now);
-        var earliest = here.Now + context.LeadS;
-        var assumed = false;
-        int? waitingFor = null;
+        var last = new Where(here.BodyName, here.Orbit, here.Landed, here.Now, here.Now + context.LeadS, false, null);
+        var vessels = new Dictionary<string, Where>();
+        Where At(string? tag) => vessels.GetValueOrDefault(tag ?? "") ?? last;
         for (var i = from; i < steps.Count; i++)
         {
-            if (waitingFor is { } w)
+            var step = steps[i];
+            var at = At(step.VesselTag);
+            if (at.WaitingFor is { } w)
             {
-                plans.Add(new MissionStepPlan(i, body, null, ut, []) { EndBodyName = steps[i].BodyName, Problem = $"Planned once step {w + 1} is flown." });
+                plans.Add(new MissionStepPlan(i, at.Body, null, at.Ut, []) { EndBodyName = step.BodyName, Problem = $"Planned once step {w + 1} is flown." });
+                if (step.Event is { Kind: StopEventKind.Release, Other: { } carrier }) vessels[step.Event.Vessel] = At(carrier);
+                continue;
+            }
+            if (step.Kind == MissionStepKind.Event)
+            {
+                // No burn: the craft stays where it is. A released vessel starts from its carrier.
+                var from_ = step.Event is { Kind: StopEventKind.Release, Other: { } carrier } ? At(carrier) : at;
+                plans.Add(new MissionStepPlan(i, from_.Body, from_.Landed ? null : from_.Orbit, from_.Ut, [])
+                {
+                    EndBodyName = from_.Body, EndOrbit = from_.Orbit, EndsLanded = from_.Landed, EndUt = from_.Ut, Assumed = from_.Assumed,
+                    Note = "No burn: do it in KSP, then click Next step.",
+                });
+                if ((step.Event?.Vessel ?? step.VesselTag) is { } tag) vessels[tag] = from_;
+                last = from_;
                 continue;
             }
             MissionStepPlan plan;
             try
             {
-                plan = PlanStep(steps[i], i, body, orbit, landed, ut, earliest, i == from ? context : context with { TripGoal = null });
+                plan = PlanStep(step, i, at.Body, at.Orbit, at.Landed, at.Ut, at.Earliest, i == from ? context : context with { TripGoal = null });
             }
             catch (ArgumentException ex)
             {
-                plan = new MissionStepPlan(i, body, orbit, ut, []) { EndBodyName = steps[i].BodyName, Problem = ex.Message };
+                plan = new MissionStepPlan(i, at.Body, at.Orbit, at.Ut, []) { EndBodyName = step.BodyName, Problem = ex.Message };
             }
-            plans.Add(plan = plan with { Assumed = plan.Assumed || assumed });
-            if (!plan.IsPlanned || steps[i].Kind == MissionStepKind.ByHand)
-            {
-                waitingFor = i;
-                continue;
-            }
-            assumed = plan.Assumed;
-            (body, orbit, landed, ut) = (plan.EndBodyName, plan.EndOrbit, plan.EndsLanded, plan.EndUt);
-            earliest = ut + Rendezvous.BurnGapS;
+            plans.Add(plan = plan with { Assumed = plan.Assumed || at.Assumed });
+            var next = !plan.IsPlanned || step.Kind == MissionStepKind.ByHand
+                ? at with { WaitingFor = i }
+                : new Where(plan.EndBodyName, plan.EndOrbit, plan.EndsLanded, plan.EndUt, plan.EndUt + Rendezvous.BurnGapS, plan.Assumed, null);
+            vessels[step.VesselTag ?? ""] = next;
+            last = next;
         }
         return plans;
     }
+
+    /// <summary>Where a vessel is as far as planning knows: after its last step, and the step it waits for (flown by hand, or not planned).</summary>
+    private sealed record Where(string Body, OrbitalElements? Orbit, bool Landed, double Ut, double Earliest, bool Assumed, int? WaitingFor);
 
     /// <summary>One step from the craft around <paramref name="body"/> on <paramref name="orbit"/> (null: landed) at <paramref name="ut"/>.</summary>
     private static MissionStepPlan PlanStep(MissionStep step, int index, string body, OrbitalElements? orbit, bool landed, double ut, double earliest,

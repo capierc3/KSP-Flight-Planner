@@ -25,5 +25,10 @@ public sealed class PlannerEvents
     public void RaiseSurfaceDataChanged(string bodyName) => SurfaceDataChanged?.Invoke(bodyName);
     public void RaiseSaveChanged() => SaveChanged?.Invoke();
     public void RequestOpenFlight(long flightId) => OpenFlightRequested?.Invoke(flightId);
+
+    /// <summary>A saved mission's state or done marks changed outside the Mission pane (flying it): the pane shows them.</summary>
+    public event Action<long>? MissionProgressed;
+
+    public void RaiseMissionProgressed(long missionId) => MissionProgressed?.Invoke(missionId);
     public void RequestFlyMission(long missionId) => FlyMissionRequested?.Invoke(missionId);
 }

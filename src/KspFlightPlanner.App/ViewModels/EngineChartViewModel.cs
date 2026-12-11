@@ -48,7 +48,7 @@ public sealed record EngineOptionRow(EngineOption Option, string Engine, string 
 
 /// <summary>
 /// The engine chart: which engine makes the lightest (or cheapest) stage for a payload and the Δv it needs, across a
-/// range of payloads and Δv, using the parts the save can build. Inputs are in the Calculators pane; picking an engine
+/// range of payloads and Δv, using the parts the save can build. Inputs are on the document's left; picking an engine
 /// in the table shows it in the Part pane.
 /// </summary>
 public sealed class EngineChartViewModel : ObservableObject
@@ -107,7 +107,7 @@ public sealed class EngineChartViewModel : ObservableObject
         Rebuild();
     }
 
-    // ---------------- Inputs (Calculators pane) ----------------
+    // ---------------- Inputs (left of the document) ----------------
 
     public string PayloadText { get => _payloadText; set { if (SetProperty(ref _payloadText, value)) Recalculate(chart: false); } }
     public string DeltaVText { get => _deltaVText; set { if (SetProperty(ref _deltaVText, value)) Recalculate(chart: false); } }

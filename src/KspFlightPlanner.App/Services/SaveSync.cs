@@ -192,6 +192,27 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Makes KSP fly a save vessel, found through the live match by save id. Returns null when done (or it's already the
+    /// one flown), else why it couldn't: not in the live game (KSP not in flight, or the craft is gone), or KSP said no.
+    /// </summary>
+    public async Task<string?> SwitchToAsync(string saveId)
+    {
+        if (!_link.IsConnected) return "Connect to KSP first (KSP › Connect).";
+        if (Live?.SaveIds.FirstOrDefault(p => p.Value == saveId).Key is not { } vessel)
+            return _link.InFlight ? "That craft isn't in the game now." : "Go to the flight view in KSP first: craft can only be switched to from there.";
+        if (vessel.IsActive) return null;
+        try
+        {
+            await _link.SetActiveVesselAsync(vessel.KrpcId);
+            return null;
+        }
+        catch (Exception ex) when (ex is KRPC.Client.RPCException or ArgumentException or InvalidOperationException)
+        {
+            return $"KSP didn't switch to {vessel.Name}: {ex.Message}";
+        }
+    }
+
     /// <summary>The vessel targeted in KSP, or null.</summary>
     public FlightCraft? TargetCraft =>
         _link.Game?.Target is { } target ? new FlightCraft(target.Name, SaveIdOf(target)) : null;

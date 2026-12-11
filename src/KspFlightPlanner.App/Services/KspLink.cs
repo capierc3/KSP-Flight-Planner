@@ -452,7 +452,9 @@ public sealed partial class KspLink : ObservableObject, IDisposable
                 if (active is not null)
                     try { engine = new LiveEngine(active.Mass / 1000, active.AvailableThrust / 1000, active.VacuumSpecificImpulse); }
                     catch (RPCException) { }
-                return (scene, new LiveGame(space.UT, vessels, targetBody) { ActiveNodes = nodes, ActiveEngine = engine });
+                double warp = 1;
+                try { warp = space.WarpRate; } catch (RPCException) { }
+                return (scene, new LiveGame(space.UT, vessels, targetBody) { ActiveNodes = nodes, ActiveEngine = engine, WarpRate = warp });
             });
 
             // Between full reads keep the vessels from the last one, so the game always has some while in flight.

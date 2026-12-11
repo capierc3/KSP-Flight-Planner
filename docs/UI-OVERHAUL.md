@@ -1,6 +1,7 @@
 # UI overhaul: four workspaces, programs and multi-ship missions
 
-Status: **phase 1 built** on branch `ui-workspaces` (0.3.8), waiting for an in-game test. Plan written 2026-12-11.
+Status: **phase 1 committed** on `ui-workspaces` (0.3.8); **phases 2–5 and 7 built** on
+`mission-data` (0.3.9, stacked on phase 1, uncommitted). They wait for an in-game test. Plan written 2026-12-11.
 
 Mockups (private design canvas): https://claude.ai/artifact/6n8STMg4hFSxPz5kovKREZ — Mission Control, Mission
 Planning (program + multi-ship mission), Flight (one mission, several vessels), Engineering, Layouts, and
@@ -144,6 +145,22 @@ user data yet.
 Done when you can rebuild your own save's in-progress program by hand: a program, past missions as records,
 a mission in flight with linked vessels and the steps already flown ticked off.
 
+As built (2026-12-11):
+- A mission's vessels, who flies each step and the done marks live in its `definition_json`, like the rest of
+  the mission, so unsaved changes are found the same way. `mission_vessels` is an index of the vessels, rewritten
+  on every save, so "vessels other missions use" is one query. Program, number, state, dates, outcome and the
+  record flag are columns on `saved_missions`.
+- "Flown by" and "Done" are on the **stop** (the leg into it), since a stop is the step you see in the Mission pane.
+  The first vessel's design is the one the Rocket pane checks; old missions read as one vessel, A, with their design.
+- Done marks are `Flown` or `Marked` with the game time (no time when no save or game is linked). Flying a mission
+  starts at the first step of a stop not done. Marking steps Flown as a flight passes them comes with phase 3.
+- Right-click a stop: *Mark done up to here*, *Start from here instead…* (drops the stops before it, sets the start
+  date to now if there's none, and moves a Draft or Ready mission to In flight).
+- Each vessel shows the Δv it flies and what's left after the done steps (`MissionPlanner.DvByVessel`). Phases
+  are still one rocket's stages; per-vessel phases come with docking in phase 4.
+- Dates are typed as game dates ("Year 1, Day 23", "Y1 D23 3:15").
+- Program numbers count the program's missions and add a Roman numeral (JE IV).
+
 ### Phase 3: Mission Planning editor and Flight rebuilt
 
 1. **Leg planners inside the step.** Split `MissionBuilderViewModel` (≈1,750 lines). Each step owns its
@@ -162,6 +179,38 @@ a mission in flight with linked vessels and the steps already flown ticked off.
 5. The debris sweep's "fly in the background" moves out of From here into Mission Control › Operations
    (phase 5), and From here keeps a "Sweep debris" action that starts it.
 
+As built so far (2026-12-11, on `mission-data` with phase 2, uncommitted). The Flight side was done first:
+- Each mission step carries its stop's vessel (`MissionStep.VesselTag`); a mission flight keeps every vessel's
+  craft (`Flight.Vessels`). When the flight moves to a step another vessel flies, the flight's craft becomes that
+  vessel's (`Flight.WithStepVessel`) and the step is planned from it; the steps after it still follow on from where
+  the step before leaves *a* craft, until release and dock steps (phase 4) say how vessels split and join.
+- Flight document: a big next-burn readout; vessel cards (when a mission has more than one vessel) with the craft,
+  the step it flies next, **Switch KSP to it** (kRPC `ActiveVessel`, flight view only) and **It's this one** (the
+  craft being flown is that vessel).
+- Flights pane: missions in flight first, then quick flights; a mission's line says its step and vessel.
+- As a flight moves past a stop's last step, the saved mission marks that stop **flown** (a hand tick stays
+  "marked by you") and the Mission pane shows it without making the mission unsaved. Fly this mission moves a
+  Draft or Ready mission to In flight, started now.
+- Clock strip: the next burn of any flight, with its craft; **Stop warp** (on by default, a setting) drops KSP's
+  time warp before it, once per burn, with a lead of 2 min or two polls at the warp rate.
+
+Then the Mission Planning side:
+- The **Calculators pane is gone.** Each planner and engineering tool (Transfer Planner, Rendezvous, Resonant
+  Orbits, Engine chart, CommNet, Power budget, Aerobraking) has its inputs on its left, behind a splitter, and its
+  results on the right: one document. A step's leg tool (Open on the step) shows that planner locked to the step,
+  as before, with its banner and Stop button; adding a leg opens the planner set up from where the mission is.
+  Layout files went to v3, so each workspace starts from its new default once.
+- Planners stay one instance each rather than one per step: a step's plan is saved in the mission, so opening
+  another step just re-points the planner. Several steps' planners open at once is left for later if it's missed.
+- **Check the ship** on the Mission pane opens Engineering (the first vessel's design against the mission).
+- Legs & phases shows each step's vessel (with several) and its done mark beside "To stop N".
+- `MissionBuilderViewModel.cs` is split: `StopViewModel.cs`, `LegRowViewModel.cs` (leg and deploy rows) and
+  `MissionRows.cs` (phase rows and small records) moved out unchanged; the class itself is ~1,000 lines in four
+  partial files. The flight's vessel parts are in `FlightViewModel.Vessels.cs`.
+
+Left from phase 3: "Fly it in the background" (needs release steps, phase 4), item 5 (with phase 5), and splitting
+`FromHereViewModel` further.
+
 ### Phase 4: multi-ship steps
 
 1. **Dock** and **undock / release** steps. Docking makes a named stack; its Δv and TWR come from the combined
@@ -174,6 +223,27 @@ a mission in flight with linked vessels and the steps already flown ticked off.
    You accept or ignore each one.
 5. Engineering checks a stack against the mission (not just one design).
 
+As built (2026-12-11, on `mission-data`, uncommitted):
+
+- **Events at a stop** (`StopEvent`: Release, Dock, Task) instead of separate dock/release steps: they happen once
+  the stop is reached, each with its vessels, a note and its own Done tick. Added from a stop's right-click menu.
+- **Who really flies a step** (`MissionDefinition.CarrierOf` / `Flyer`): a vessel whose first event is a release
+  rides its carrier from the start; a docking puts it on the one docked with until released. The Mission pane warns
+  when the vessel picked for a stop is riding ("Relay B rides on Carrier here: Carrier flies this step"), and each
+  vessel's Δv counts only what it flies.
+- **Flight per vessel:** `MissionFlights.Plan` keeps a place per vessel. A released vessel starts from its carrier's
+  place, and each vessel goes on from its own. Event steps have no burn, and passing one ticks its event. Flying a
+  mission again replaces its last flight.
+- **Needs:** a mission ticks the missions of its program it needs first (`needs` column); the header warns while one
+  isn't done or flying. Picking a program shows its missions in order, with what each needs and a ⚠ when blocked.
+- **Suggest from save** (`MissionDoneHints`): a linked vessel landed or in orbit where a later stop it goes to is
+  offers "tick the steps up to stop N?" — *Tick them* or *Not now*. It matches body and landed/orbiting only, not
+  the altitude.
+- **Stack check** (`StackDeltaV`, docs/MATH.md §7.5): each vessel card shows its design's Δv, and with the vessels it
+  carries counted as payload; red when that's less than it flies. The payload counts the whole way (on the safe
+  side). It's on the Mission pane's vessel cards rather than in Engineering, which still checks one design.
+- Not done: the add-on ticking tasks itself; dock/release as kRPC actions.
+
 ### Phase 5: Mission Control
 
 1. Fleet tree by body and orbit, with the mission or operation each vessel is on.
@@ -184,6 +254,22 @@ a mission in flight with linked vessels and the steps already flown ticked off.
    and Traffic windows become read-outs.
 4. **Coming up** (every burn, arrival, window and officer run, T-minus) and **Alerts** (relay out of slot,
    low fuel, officer off duty).
+
+As built (2026-12-11, on `mission-data`, uncommitted): one **Overview** document, first in Mission Control
+(`MissionControlViewModel`, logic in `MissionControlBoard`):
+
+- **Missions** grid grouped by program, with state, steps done and what blocks each; double-click opens it in
+  Mission Planning.
+- **Fleet** tree by body (Kerbin first; landed before orbiting; debris, flags and asteroids left out), each craft
+  with the mission that links it.
+- **Operations**, read from the add-on with *Ask the game* (and on connecting): background trips, relay keeping
+  (with Stop), Survey Engineers and Science Officers on duty. Starting one stays in its own pane. The add-on's
+  trips are still free text, shown as they come.
+- **Coming up**: every flight's own burns and the launch windows, soonest first, with T-minus.
+- **Alerts**: a mission's linked craft gone from the save, a mission ready or flying while one it needs isn't, a
+  mission in flight with no flight following it.
+- Not done: low-fuel and relay-out-of-slot alerts (they need the add-on's numbers on a timer), the officers' next
+  runs in Coming up, and turning the in-game Station and Traffic windows into read-outs.
 
 ### Phase 6: Engineering
 
@@ -196,6 +282,12 @@ a mission in flight with linked vessels and the steps already flown ticked off.
 
 Ctrl+K palette: open any vessel, mission, program, location or tool by name. The calculators, Δv map,
 transfer windows and Math guide live here, so they're one keystroke away in any workspace.
+
+As built (2026-12-11, on `mission-data`, uncommitted): *Window › Go to…* (Ctrl+K) opens a palette over the window.
+It lists every workspace, pane and document, saved mission, program, vessel and design, body and custom location.
+Typing narrows it (`PaletteSearch`: every word must match; a name starting with it first, then a word in it, then
+letters in order, so "trp" finds Transfer Planner). Enter opens the pick in its home workspace; Esc or clicking
+away closes it. The tools stay where they are in their workspaces too: the palette is a way to them, not a new home.
 
 ## Checking each phase
 

@@ -16,7 +16,7 @@ namespace KspFlightPlanner.App;
 public sealed class DockWorkspace
 {
     // Bump when the default layouts change enough that old saved layouts should be dropped.
-    private const int LayoutVersion = 2;
+    private const int LayoutVersion = 4;
 
     private readonly DockingManager _dock;
     private readonly MainViewModel _viewModel;
@@ -187,16 +187,16 @@ public sealed class DockWorkspace
         {
             case Workspace.MissionControl:
                 panel.Children.Add(SideColumn(320, [Panes.Vessels, Panes.Locations]));
-                panel.Children.Add(Documents(Panes.Vessel, Panes.Location, Panes.RelayGroups, Panes.Survey, Panes.Science, Panes.FlightReport, Panes.FlightCompare));
+                panel.Children.Add(Documents(Panes.Overview, Panes.Vessel, Panes.Location, Panes.RelayGroups, Panes.Survey, Panes.Science, Panes.FlightReport, Panes.FlightCompare));
                 panel.Children.Add(SideColumn(320, [Panes.FlightLog], [Panes.Windows]));
                 break;
             case Workspace.Engineering:
                 panel.Children.Add(SideColumn(320, [Panes.Rocket, Panes.Parts]));
                 panel.Children.Add(Documents(Panes.Engineering, Panes.EngineChart, Panes.CommNet, Panes.PowerBudget, Panes.TechTree));
-                panel.Children.Add(SideColumn(320, [Panes.Calculators], [Panes.Part]));
+                panel.Children.Add(SideColumn(320, [Panes.Part]));
                 break;
             case Workspace.MissionPlanning:
-                panel.Children.Add(SideColumn(320, [Panes.Mission, Panes.Calculators, Panes.Missions], [Panes.Locations, Panes.Vessels]));
+                panel.Children.Add(SideColumn(320, [Panes.Mission, Panes.Missions], [Panes.Locations, Panes.Vessels]));
                 panel.Children.Add(Documents(Panes.Legs, Panes.DvMap, Panes.Transfer, Panes.Rendezvous, Panes.Resonant, Panes.Aerobraking));
                 panel.Children.Add(SideColumn(300, [Panes.Rocket], [Panes.Notes, Panes.Windows]));
                 break;

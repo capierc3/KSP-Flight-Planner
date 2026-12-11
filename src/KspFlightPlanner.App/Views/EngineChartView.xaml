@@ -19,113 +19,187 @@
         </ControlTemplate>
     </UserControl.Resources>
 
-    <!-- Which engine makes the lightest (or cheapest) stage for each payload and Δv; inputs in the Calculators pane. -->
-    <ScrollViewer Padding="24,12,8,16" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,16,0">
-            <TextBlock Text="Engine chart" FontSize="20" FontWeight="Bold" />
-            <TextBlock Style="{StaticResource Note}" FontSize="13"
-                       Text="The engine that makes the best stage for each payload and Δv, with the TWR, place and parts set in the Calculators pane. Click the chart to pick a payload and Δv." />
-            <TextBlock Text="{Binding Summary}" Style="{StaticResource Note}" Margin="0,2,0,0" />
-
-            <controls:EngineChartPlotView x:Name="Chart" Height="380" Margin="0,12,0,0" Plot="{Binding Plot}" Marker="{Binding Marker}"
-                                          Foreground="{DynamicResource TextFillColorSecondaryBrush}" Cursor="Cross"
-                                          AutomationProperties.Name="Engine chart" />
-
-            <!-- Legend: the engines that win somewhere, biggest share first -->
-            <ItemsControl ItemsSource="{Binding Plot.Legend}" Margin="56,6,0,0">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal" Margin="0,2,16,2">
-                            <Border Width="12" Height="12" CornerRadius="2" Background="{Binding Color}" VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding Title}" Margin="6,0,4,0" VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding Share}" Style="{StaticResource Note}" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Style="{StaticResource Note}" Margin="56,4,0,0"
-                       Text="Grey: nothing can do it. Each stage gets the propellant and tanks it needs (solid boosters only come whole), starting with full tanks for the TWR. How it's worked out: Math guide §7.3." />
-
-            <!-- Every engine sized for the payload and Δv typed in -->
-            <TextBlock Text="{Binding OptionsTitle}" Style="{StaticResource SectionHeader}" />
-            <TextBlock Text="{Binding OptionsEmpty}" Style="{StaticResource Note}" />
-            <StackPanel Visibility="{Binding HasOptions, Converter={StaticResource BoolToVisibility}}">
-                <Grid Margin="12,0,0,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="200" /><ColumnDefinition Width="50" /><ColumnDefinition Width="90" />
-                        <ColumnDefinition Width="90" /><ColumnDefinition Width="90" /><ColumnDefinition Width="60" /><ColumnDefinition Width="70" />
-                        <ColumnDefinition Width="80" /><ColumnDefinition Width="220" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Engine" Style="{StaticResource ColumnHeader}" />
-                    <TextBlock Grid.Column="1" Text="Count" Style="{StaticResource ColumnHeader}" />
-                    <TextBlock Grid.Column="2" Text="Stage" Style="{StaticResource ColumnHeader}" ToolTip="Engines, tanks and propellant: everything but the payload" />
-                    <TextBlock Grid.Column="3" Text="With payload" Style="{StaticResource ColumnHeader}" />
-                    <TextBlock Grid.Column="4" Text="Propellant" Style="{StaticResource ColumnHeader}" />
-                    <TextBlock Grid.Column="5" Text="TWR" Style="{StaticResource ColumnHeader}" ToolTip="At ignition, full, where the stage fires" />
-                    <TextBlock Grid.Column="6" Text="Burn" Style="{StaticResource ColumnHeader}" ToolTip="At full thrust" />
-                    <TextBlock Grid.Column="7" Text="Cost" Style="{StaticResource ColumnHeader}" ToolTip="Engines and full tanks" />
-                </Grid>
-                <ListBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}" Template="{StaticResource PlainList}"
-                         AutomationProperties.Name="Engines">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                            <Setter Property="AutomationProperties.Name" Value="{Binding Engine}" />
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsUnlocked}" Value="False">
-                                    <Setter Property="Opacity" Value="0.6" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" MinWidth="200" /><ColumnDefinition Width="50" /><ColumnDefinition Width="90" />
-                                    <ColumnDefinition Width="90" /><ColumnDefinition Width="90" /><ColumnDefinition Width="60" /><ColumnDefinition Width="70" />
-                                    <ColumnDefinition Width="80" /><ColumnDefinition Width="220" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                                    <Run Text="{Binding Engine, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Status, Mode=OneWay}" FontStyle="Italic"
-                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                </TextBlock>
-                                <TextBlock Grid.Column="1" Text="{Binding Count}" Style="{StaticResource Mono}" />
-                                <TextBlock Grid.Column="2" Text="{Binding StageMass}" Style="{StaticResource Mono}" FontWeight="Bold" />
-                                <TextBlock Grid.Column="3" Text="{Binding TotalMass}" Style="{StaticResource Mono}" />
-                                <TextBlock Grid.Column="4" Text="{Binding Propellant}" Style="{StaticResource Mono}" />
-                                <TextBlock Grid.Column="5" Text="{Binding Twr}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Mono}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Rating}" Value="Good">
-                                                    <Setter Property="Foreground" Value="#66BB6A" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Rating}" Value="Low">
-                                                    <Setter Property="Foreground" Value="#FFB300" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Rating}" Value="TooLow">
-                                                    <Setter Property="Foreground" Value="#EF5350" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Grid.Column="6" Text="{Binding BurnTime}" Style="{StaticResource Mono}" />
-                                <TextBlock Grid.Column="7" Text="{Binding Cost}" Style="{StaticResource Mono}" />
-                                <TextBlock Grid.Column="8" Text="{Binding Note}" Style="{StaticResource Note}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0"
-                           Text="Best first. Each engine at the count that does best (up to the most allowed). Pick one to see it in the Part pane." />
+    <!-- Which engine makes the lightest (or cheapest) stage for each payload and Δv; inputs on the left. -->
+    <!-- Inputs on the left, results on the right (one document, no separate inputs pane) -->
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" MinWidth="220" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <ScrollViewer Padding="12,10,0,10" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,14,0">
+            <TextBlock Text="Engine chart" Style="{StaticResource SectionHeader}" Margin="0,0,0,6" />
+            <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
+                       Text="The stage to size: what it pushes, the Δv it gives and where it fires." />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Payload (t)" Style="{StaticResource Label}" />
+                    <TextBox Text="{Binding PayloadText, UpdateSourceTrigger=PropertyChanged, Delay=300}" AutomationProperties.Name="Payload"
+                             ToolTip="Everything above this stage: later stages, the probe or crew pod, the lander…" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Δv (m/s)" Style="{StaticResource Label}" />
+                    <TextBox Text="{Binding DeltaVText, UpdateSourceTrigger=PropertyChanged, Delay=300}" AutomationProperties.Name="Delta-v"
+                             ToolTip="Vacuum Δv this stage must give (take it from the mission's phases or the Δv map)" />
+                </StackPanel>
+            </Grid>
+            <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Fires" Style="{StaticResource Label}" />
+                    <ComboBox ItemsSource="{Binding Bodies}" SelectedItem="{Binding Body}" AutomationProperties.Name="Fires"
+                              ToolTip="In space: no air, TWR against Kerbin's gravity. On a body: its gravity and surface air (lifting off or landing)." />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Least TWR" Style="{StaticResource Label}" />
+                    <TextBox Text="{Binding MinTwrText, UpdateSourceTrigger=PropertyChanged, Delay=300}" AutomationProperties.Name="Least TWR"
+                             ToolTip="With full tanks. About 1.3 or more to lift off; 0.3 to 0.5 is plenty in space" />
+                </StackPanel>
+            </Grid>
+            <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Engines" Style="{StaticResource Label}" />
+                    <ComboBox ItemsSource="{Binding MaxEnginesChoices}" SelectedItem="{Binding MaxEngines}" AutomationProperties.Name="Engines"
+                              ToolTip="The most engines of one kind on the stage" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Best is" Style="{StaticResource Label}" />
+                    <ComboBox ItemsSource="{Binding Goals}" SelectedItem="{Binding Goal}" AutomationProperties.Name="Best is" />
+                </StackPanel>
+            </Grid>
+            <TextBlock Text="Parts" Style="{StaticResource Label}" />
+            <ComboBox ItemsSource="{Binding PartsChoices}" SelectedItem="{Binding PartsChoice}" AutomationProperties.Name="Parts"
+                      ToolTip="Engines and tanks to choose from: what this save can build, or with your research plan, or everything" />
+            <TextBlock Text="Chart shows" Style="{StaticResource Label}" Margin="0,8,0,0" FontWeight="SemiBold" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition /><ColumnDefinition Width="8" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <ComboBox ItemsSource="{Binding PayloadRanges}" SelectedItem="{Binding PayloadRange}" AutomationProperties.Name="Payload range" />
+                <ComboBox Grid.Column="2" ItemsSource="{Binding DeltaVRanges}" SelectedItem="{Binding DeltaVRange}" AutomationProperties.Name="Delta-v range" />
+            </Grid>
+            <TextBlock Text="{Binding InputProblem}" Style="{StaticResource Note}" Foreground="#EF5350" Margin="0,6,0,0" />
             </StackPanel>
-        </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+        <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+        <Grid Grid.Column="2">
+            <ScrollViewer Padding="24,12,8,16" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Engine chart" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Style="{StaticResource Note}" FontSize="13"
+                               Text="The engine that makes the best stage for each payload and Δv, with the TWR, place and parts set on the left. Click the chart to pick a payload and Δv." />
+                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Note}" Margin="0,2,0,0" />
+
+                    <controls:EngineChartPlotView x:Name="Chart" Height="380" Margin="0,12,0,0" Plot="{Binding Plot}" Marker="{Binding Marker}"
+                                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}" Cursor="Cross"
+                                                  AutomationProperties.Name="Engine chart" />
+
+                    <!-- Legend: the engines that win somewhere, biggest share first -->
+                    <ItemsControl ItemsSource="{Binding Plot.Legend}" Margin="56,6,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,16,2">
+                                    <Border Width="12" Height="12" CornerRadius="2" Background="{Binding Color}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Title}" Margin="6,0,4,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Share}" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{StaticResource Note}" Margin="56,4,0,0"
+                               Text="Grey: nothing can do it. Each stage gets the propellant and tanks it needs (solid boosters only come whole), starting with full tanks for the TWR. How it's worked out: Math guide §7.3." />
+
+                    <!-- Every engine sized for the payload and Δv typed in -->
+                    <TextBlock Text="{Binding OptionsTitle}" Style="{StaticResource SectionHeader}" />
+                    <TextBlock Text="{Binding OptionsEmpty}" Style="{StaticResource Note}" />
+                    <StackPanel Visibility="{Binding HasOptions, Converter={StaticResource BoolToVisibility}}">
+                        <Grid Margin="12,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MinWidth="200" /><ColumnDefinition Width="50" /><ColumnDefinition Width="90" />
+                                <ColumnDefinition Width="90" /><ColumnDefinition Width="90" /><ColumnDefinition Width="60" /><ColumnDefinition Width="70" />
+                                <ColumnDefinition Width="80" /><ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Engine" Style="{StaticResource ColumnHeader}" />
+                            <TextBlock Grid.Column="1" Text="Count" Style="{StaticResource ColumnHeader}" />
+                            <TextBlock Grid.Column="2" Text="Stage" Style="{StaticResource ColumnHeader}" ToolTip="Engines, tanks and propellant: everything but the payload" />
+                            <TextBlock Grid.Column="3" Text="With payload" Style="{StaticResource ColumnHeader}" />
+                            <TextBlock Grid.Column="4" Text="Propellant" Style="{StaticResource ColumnHeader}" />
+                            <TextBlock Grid.Column="5" Text="TWR" Style="{StaticResource ColumnHeader}" ToolTip="At ignition, full, where the stage fires" />
+                            <TextBlock Grid.Column="6" Text="Burn" Style="{StaticResource ColumnHeader}" ToolTip="At full thrust" />
+                            <TextBlock Grid.Column="7" Text="Cost" Style="{StaticResource ColumnHeader}" ToolTip="Engines and full tanks" />
+                        </Grid>
+                        <ListBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}" Template="{StaticResource PlainList}"
+                                 AutomationProperties.Name="Engines">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Engine}" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsUnlocked}" Value="False">
+                                            <Setter Property="Opacity" Value="0.6" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" MinWidth="200" /><ColumnDefinition Width="50" /><ColumnDefinition Width="90" />
+                                            <ColumnDefinition Width="90" /><ColumnDefinition Width="90" /><ColumnDefinition Width="60" /><ColumnDefinition Width="70" />
+                                            <ColumnDefinition Width="80" /><ColumnDefinition Width="220" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                            <Run Text="{Binding Engine, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Status, Mode=OneWay}" FontStyle="Italic"
+                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="1" Text="{Binding Count}" Style="{StaticResource Mono}" />
+                                        <TextBlock Grid.Column="2" Text="{Binding StageMass}" Style="{StaticResource Mono}" FontWeight="Bold" />
+                                        <TextBlock Grid.Column="3" Text="{Binding TotalMass}" Style="{StaticResource Mono}" />
+                                        <TextBlock Grid.Column="4" Text="{Binding Propellant}" Style="{StaticResource Mono}" />
+                                        <TextBlock Grid.Column="5" Text="{Binding Twr}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Mono}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Rating}" Value="Good">
+                                                            <Setter Property="Foreground" Value="#66BB6A" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Rating}" Value="Low">
+                                                            <Setter Property="Foreground" Value="#FFB300" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Rating}" Value="TooLow">
+                                                            <Setter Property="Foreground" Value="#EF5350" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="6" Text="{Binding BurnTime}" Style="{StaticResource Mono}" />
+                                        <TextBlock Grid.Column="7" Text="{Binding Cost}" Style="{StaticResource Mono}" />
+                                        <TextBlock Grid.Column="8" Text="{Binding Note}" Style="{StaticResource Note}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0"
+                                   Text="Best first. Each engine at the count that does best (up to the most allowed). Pick one to see it in the Part pane." />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
 </UserControl>

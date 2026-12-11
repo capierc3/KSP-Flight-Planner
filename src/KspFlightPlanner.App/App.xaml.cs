@@ -66,6 +66,7 @@ public partial class App : Application
                 FlightsOf = v => sync.Save is { } save ? Core.Ksp.FlightLogs.LogsOf(v, save, logs.GetAll()).ToList() : [],
             };
             recorder.LogsChanged += vessels.RefreshDetail;
+            var windows = new TransferWindowsViewModel(bodies, sync);
             var viewModel = new MainViewModel(
                 mission,
                 new LocationsViewModel(bodies, maps, locations, events, bakes),
@@ -88,7 +89,8 @@ public partial class App : Application
                 FlightLog = new FlightLogViewModel(new FlightLogRepository(database), recorder, sync, events,
                     new FlightReportViewModel(new FlightLogRepository(database), sync),
                     new FlightCompareViewModel(new FlightLogRepository(database), sync)),
-                Windows = new TransferWindowsViewModel(bodies, sync),
+                Windows = windows,
+                Control = new MissionControlViewModel(missions, sync, link, flight, windows, mission),
                 Survey = new SurveyViewModel(survey, sync, link),
                 RelayGroups = new RelayGroupsViewModel(new RelayGroupRepository(database), new ConstellationRepository(database), sync, link),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link),

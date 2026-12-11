@@ -45,6 +45,7 @@
         <CommandBinding Command="{x:Static app:MainCommands.ReadPartData}" Executed="ReadPartData_Executed" CanExecute="HasSaveChosen_CanExecute" />
         <CommandBinding Command="{x:Static app:MainCommands.OpenDataFolder}" Executed="OpenDataFolder_Executed" />
         <CommandBinding Command="{x:Static app:MainCommands.ConnectKsp}" Executed="ConnectKsp_Executed" />
+        <CommandBinding Command="{x:Static app:MainCommands.GoTo}" Executed="GoTo_Executed" />
         <CommandBinding Command="{x:Static app:MainCommands.BakeSurface}" Executed="BakeSurface_Executed" />
         <CommandBinding Command="{x:Static app:MainCommands.Settings}" Executed="Settings_Executed" />
         <CommandBinding Command="{x:Static app:MainCommands.ShowPane}" Executed="ShowPane_Executed" />
@@ -61,6 +62,7 @@
         <KeyBinding Key="D3" Modifiers="Control" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="MissionPlanning" />
         <KeyBinding Key="D4" Modifiers="Control" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="Flight" />
         <KeyBinding Key="F1" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Guide}" />
+        <KeyBinding Key="K" Modifiers="Control" Command="{x:Static app:MainCommands.GoTo}" />
         <KeyBinding Key="N" Modifiers="Control" Command="{Binding Mission.NewMissionCommand}" />
         <KeyBinding Key="O" Modifiers="Control" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Missions}" />
         <KeyBinding Key="S" Modifiers="Control" Command="{Binding Mission.SaveMissionCommand}" />
@@ -101,6 +103,8 @@
                 </MenuItem>
                 <!-- The pane submenus (one per workspace) are added in code after PaneMenusStart, from Panes.All. -->
                 <MenuItem x:Name="WindowMenu" Header="_Window">
+                    <MenuItem Header="_Go to…" Command="{x:Static app:MainCommands.GoTo}" InputGestureText="Ctrl+K" />
+                    <Separator />
                     <MenuItem Header="_Mission Control" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="MissionControl"
                               InputGestureText="Ctrl+1" IsChecked="{Binding IsMissionControl, Mode=OneWay}" />
                     <MenuItem Header="_Engineering" Command="{x:Static app:MainCommands.SetWorkspace}" CommandParameter="Engineering"
@@ -147,11 +151,17 @@
                 <TextBlock Text="{Binding TimeSource}" Margin="6,0,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Text="│" Margin="12,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <TextBlock Text="NEXT " Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                <TextBlock Text="{Binding NextEventText}" ToolTip="The open flight's next burn, or the next node on the craft" />
+                <TextBlock Text="{Binding NextEventText}" ToolTip="The next burn of any flight (whichever craft flies it), or the next node on the craft" />
                 <TextBlock Text="{Binding CountdownText}" Margin="8,0,0,0" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                 <TextBlock Text="│" Margin="12,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <TextBlock Text="ACTIVE " Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock Text="{Binding ActiveVesselText}" ToolTip="The vessel KSP is flying" />
+                <TextBlock Text="│" Margin="12,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <CheckBox IsChecked="{Binding StopWarp}" MinWidth="0" MinHeight="0" Padding="4,0,0,0" FontSize="12" VerticalAlignment="Center"
+                          ToolTip="Stop KSP's time warp shortly before the next burn of any flight, even one for a craft you aren't flying">
+                    <TextBlock Text="STOP WARP" FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </CheckBox>
+                <TextBlock Text="{Binding WarpText}" Margin="8,0,0,0" Foreground="{StaticResource StatusWarnBrush}" />
             </StackPanel>
         </Border>
 
