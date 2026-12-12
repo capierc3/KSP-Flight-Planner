@@ -24,41 +24,6 @@ public sealed class PackageExportChoice(string what, bool hasProgram, int missio
     public string SuggestedFileName { get; init; } = "mission" + MissionPackage.Extension;
 }
 
-/// <summary>What the Import window shows and gives back.</summary>
-public sealed class PackageImportChoice(MissionPackage package, IReadOnlyList<MissionProgram> programs, string? saveName, bool canCopyCrafts)
-{
-    public MissionPackage Package { get; } = package;
-
-    /// <summary>Where the missions can go: a new program from the file (when it has one), a program here, or none.</summary>
-    public IReadOnlyList<Option> Targets { get; } =
-    [
-        .. package.Program is { } p ? [new Option(null, $"A new program: {p.Name}{(p.Code.Length > 0 ? $" ({p.Code})" : "")}", true)] : Array.Empty<Option>(),
-        .. programs.Select(x => new Option(x, $"{x.Name}{(x.Code.Length > 0 ? $" ({x.Code})" : "")}: numbered after its missions", false)),
-        new Option(null, "No program", false),
-    ];
-
-    public Option Target { get; set; } = null!;
-
-    /// <summary>The missions in the file, a line each.</summary>
-    public IReadOnlyList<string> MissionLines { get; } = package.Missions
-        .Select(m => (m.Number is { Length: > 0 } n ? n + "  " : "") + m.Name + (m.Report.Purpose is { Length: > 0 } purpose ? $": {purpose}" : "")).ToList();
-
-    public bool HasCrafts => Package.Crafts.Count > 0;
-    public bool CanCopyCrafts { get; } = canCopyCrafts;
-
-    /// <summary>"Copy 2 craft files into Protogen's Ships folder (never over a craft there)".</summary>
-    public string CopyCraftsText => CanCopyCrafts
-        ? $"Copy {Package.Crafts.Count} craft file{(Package.Crafts.Count == 1 ? "" : "s")} into {saveName}'s Ships folder (VAB/SPH; never over a craft there: a clash gets “(imported)”)"
-        : "The file carries craft files: set the KSP folder and save in File › Settings to copy them in.";
-
-    public bool CopyCrafts { get; set; } = canCopyCrafts;
-
-    public sealed record Option(MissionProgram? Program, string Text, bool NewFromFile)
-    {
-        public override string ToString() => Text;
-    }
-}
-
 public sealed partial class MissionBuilderViewModel
 {
     public RelayCommand ExportCommand { get; private set; } = null!;
@@ -70,8 +35,8 @@ public sealed partial class MissionBuilderViewModel
     /// <summary>Set by the window: picks a .kspmission file to import (null: cancelled).</summary>
     public Func<string?>? PickImportFile { get; set; }
 
-    /// <summary>Set by the window: shows what a file holds and where it goes; true when Import was clicked.</summary>
-    public Func<PackageImportChoice, bool>? ShowImport { get; set; }
+    /// <summary>Set by the window: shows the import wizard (what a file holds, where it goes, fixes); true when Import was clicked.</summary>
+    public Func<ImportWizardViewModel, bool>? ShowImport { get; set; }
 
     /// <summary>Set by the window: tells the user something went wrong (title, message).</summary>
     public Action<string, string>? ShowProblem { get; set; }
@@ -107,7 +72,9 @@ public sealed partial class MissionBuilderViewModel
         try
         {
             using var file = File.Create(path);
-            package.Write(file);
+            // A .json file is the single-file form (no craft files or flags); anything else the zip.
+            if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && choice.Level != PackageLevel.Full) package.WriteJson(file);
+            else package.Write(file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -141,14 +108,15 @@ public sealed partial class MissionBuilderViewModel
         }
         var ships = _sync?.InstallPath is { } install && _sync.SaveName is { } save && Directory.Exists(Path.Combine(install, "saves", save))
             ? CraftReader.ShipsFolder(install, save) : null;
-        var choice = new PackageImportChoice(package, _missions.GetPrograms(), _sync?.SaveName, ships is not null);
-        choice.Target = choice.Targets.FirstOrDefault(t => t.Program is not null && t.Program.Id == _treeProgram?.Id) ?? choice.Targets[0];
-        if (!ShowImport(choice)) return;
+        if (_map is null) return;
+        var wizard = new ImportWizardViewModel(package, _missions.GetPrograms(), _missions.GetAll(), _map, _sync?.SaveName, ships,
+            _sync?.Crafts ?? [], _treeProgram?.Id, FlyingCraft());
+        if (!ShowImport(wizard)) return;
 
         PackageImportResult result;
         try
         {
-            result = package.Import(_missions, choice.Target.Program, choice.CopyCrafts ? ships : null);
+            result = wizard.Result().Import(_missions, wizard.IntoProgram, wizard.CopyCraftsTo);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

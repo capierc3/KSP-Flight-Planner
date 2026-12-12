@@ -1,0 +1,85 @@
+{
+  "format": "kspmission",
+  "version": 1,
+  "level": "Plan",
+  "program": {
+    "name": "Outer Relay Network",
+    "code": "ORN",
+    "overview": "Build a relay chain from Kerbin to Jool so later crewed missions keep a link home.",
+    "report": {
+      "motto": "Every whisper carries home",
+      "status": "Proposed",
+      "crew": "Uncrewed",
+      "classification": "Communications",
+      "numbering": "Numbered",
+      "destinations": [
+        { "body": "Duna", "focus": "Relay in high orbit" },
+        { "body": "Jool", "focus": "Relay pair in polar orbit" }
+      ],
+      "objectives": [
+        { "title": "Relay coverage at Duna", "description": "A relay that sees both Duna and Ike" },
+        { "title": "Relay coverage at Jool" }
+      ],
+      "milestones": [
+        { "title": "First relay in Duna orbit", "body": "Duna", "event": "Orbit" },
+        { "title": "Network complete" }
+      ],
+      "risks": [
+        { "risk": "Signal too weak at Jool", "dependency": "RA-100 antennas researched" }
+      ],
+      "successCriteria": "A probe at Jool keeps a connection to KSC through the network."
+    }
+  },
+  "missions": [
+    {
+      "name": "Duna Relay",
+      "number": "ORN-01",
+      "report": {
+        "type": "Relay",
+        "purpose": "Put one relay in a high Duna orbit.",
+        "objectives": [
+          { "title": "Reach Duna orbit", "serves": "OBJ-01" },
+          { "title": "Deploy antennas" }
+        ],
+        "risks": [ { "risk": "Capture burn longer than planned" } ],
+        "successCriteria": "The relay links Duna's surface to Kerbin."
+      },
+      "definition": {
+        "stops": [
+          { "nodeKey": "kerbin.surface" },
+          { "nodeKey": "kerbin.lo" },
+          { "nodeKey": "duna.lo", "note": "Raise to 2,000 km after capture" }
+        ],
+        "vessels": [ { "tag": "A", "name": "Duna Relay 1" } ]
+      }
+    },
+    {
+      "name": "Jool Relay Pair",
+      "number": "ORN-02",
+      "report": {
+        "type": "Relay",
+        "purpose": "Carry two relays to Jool and release them in polar orbit.",
+        "objectives": [ { "title": "Both relays in Jool orbit", "serves": "OBJ-02" } ]
+      },
+      "definition": {
+        "stops": [
+          { "nodeKey": "kerbin.surface" },
+          { "nodeKey": "kerbin.lo" },
+          {
+            "nodeKey": "jool.lo",
+            "events": [
+              { "kind": "Release", "vessel": "B", "other": "A" },
+              { "kind": "Release", "vessel": "C", "other": "A" }
+            ]
+          }
+        ],
+        "vessels": [
+          { "tag": "A", "name": "Carrier" },
+          { "tag": "B", "name": "Jool Relay 1" },
+          { "tag": "C", "name": "Jool Relay 2" }
+        ]
+      },
+      "needs": [ 0 ]
+    }
+  ]
+}

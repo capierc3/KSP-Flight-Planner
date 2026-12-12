@@ -76,7 +76,12 @@
                     <GroupStyle>
                         <GroupStyle.HeaderTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" Margin="2,6,0,2" />
+                                <!-- A program's heading opens its report; "No program" is plain text. -->
+                                <TextBlock FontWeight="SemiBold" FontSize="12" Margin="2,6,0,2">
+                                    <Hyperlink Click="ProgramHeading_Click" Tag="{Binding Items[0].ProgramId}" ToolTip="Open the program report"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextDecorations="{x:Null}"
+                                               IsEnabled="{Binding Items[0].HasProgram}"><Run Text="{Binding Name, Mode=OneWay}" /></Hyperlink>
+                                </TextBlock>
                             </DataTemplate>
                         </GroupStyle.HeaderTemplate>
                     </GroupStyle>

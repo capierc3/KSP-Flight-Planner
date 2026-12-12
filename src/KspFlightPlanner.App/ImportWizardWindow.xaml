@@ -1,0 +1,355 @@
+<Window x:Class="KspFlightPlanner.App.ImportWizardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:KspFlightPlanner.App"
+        Icon="/Assets/app.ico"
+        Title="Import missions" Width="960" Height="620" MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontSize="{DynamicResource ControlContentThemeFontSize}">
+    <Window.Resources>
+        <app:EnumWordsConverter x:Key="Words" />
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <Style x:Key="Head" TargetType="TextBlock" BasedOn="{StaticResource Note}">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,3" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+            <Setter Property="Padding" Value="0,8" />
+        </Style>
+        <Style x:Key="Mono" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style x:Key="MissionHead" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+        </Style>
+    </Window.Resources>
+
+    <!-- What a .kspmission file holds and a page for each kind of thing that won't import as meant, each with a fix.
+         docs/KSPMISSION-FORMAT.md, "The import wizard". -->
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Padding="20,12">
+            <DockPanel>
+                <Button DockPanel.Dock="Left" Content="Cancel" IsCancel="True" MinWidth="90" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="‹ Back" Command="{Binding BackCommand}" MinWidth="90" Margin="0,0,8,0" />
+                    <Button Content="Next ›" Command="{Binding NextCommand}" MinWidth="90" Margin="0,0,8,0" IsDefault="True" />
+                    <Button Content="Import" Click="Import_Click" MinWidth="110"
+                            ToolTip="Add the missions as Drafts as shown here; anything can be changed later in Mission Planning" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Left" Width="200" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                Background="{DynamicResource LayerFillColorDefaultBrush}">
+            <StackPanel Margin="12,16">
+                <TextBlock Text="IMPORT" Style="{StaticResource SectionHeader}" Margin="4,0,0,8" />
+                <ListBox ItemsSource="{Binding Pages}" SelectedIndex="{Binding Page}" BorderThickness="0" Background="Transparent"
+                         AutomationProperties.Name="Steps" />
+                <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="4,16,0,0"
+                           Text="Each page shows what the file holds, ready to edit. ⚠ marks what won't import as written; the best fix is already picked." />
+            </StackPanel>
+        </Border>
+
+        <DockPanel Margin="24,16,24,8">
+            <TextBlock DockPanel.Dock="Top" Text="{Binding PageTitle}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8" />
+            <TabControl SelectedIndex="{Binding Page}" BorderThickness="0" Padding="0" Background="Transparent"
+                        Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                <TabControl.ItemContainerStyle>
+                    <Style TargetType="TabItem">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                    </Style>
+                </TabControl.ItemContainerStyle>
+
+                <!-- File -->
+                <TabItem>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <StackPanel DockPanel.Dock="Bottom">
+                            <TextBlock Text="Add them to" Style="{StaticResource Head}" Margin="0,12,0,3" />
+                            <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding SelectedTarget}" AutomationProperties.Name="Add them to" />
+                            <CheckBox IsChecked="{Binding CopyCrafts}" IsEnabled="{Binding CanCopyCrafts}" Margin="0,10,0,0"
+                                      Visibility="{Binding HasCrafts, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Copy craft files">
+                                <TextBlock Text="{Binding CopyCraftsText}" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,10,0,0"
+                                       Text="They arrive as Drafts, unless a vessel is linked to a craft already flying (on Vessels &amp; craft): then the mission comes in as In flight." />
+                        </StackPanel>
+                        <ListBox ItemsSource="{Binding Missions}" DisplayMemberPath="Label" BorderThickness="1" FontSize="12"
+                                 BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" AutomationProperties.Name="Missions in the file" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Route: every stop of each mission; an unknown place ⚠ with the place meant picked. -->
+                <TabItem>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Missions}" AutomationProperties.Name="Routes">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,14">
+                                        <TextBlock Text="{Binding Label}" Style="{StaticResource MissionHead}" />
+                                        <TextBlock Text="{Binding RouteNote}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                                        <ItemsControl ItemsSource="{Binding Stops}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource Card}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="48" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding Number}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                            <StackPanel Grid.Column="1">
+                                                                <TextBlock Text="{Binding Place}" FontWeight="SemiBold"
+                                                                           Visibility="{Binding IsKnown, Converter={StaticResource BoolToVisibility}}" />
+                                                                <DockPanel Visibility="{Binding IsUnknown, Converter={StaticResource BoolToVisibility}}">
+                                                                    <TextBlock DockPanel.Dock="Left" Foreground="{StaticResource StatusWarnBrush}" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                        <Run Text="⚠" /> <Run Text="{Binding Key, Mode=OneWay}" FontFamily="{StaticResource MonoFont}" /> <Run Text="isn't a place on the map:" />
+                                                                    </TextBlock>
+                                                                    <ComboBox ItemsSource="{Binding Fix.Options}" SelectedItem="{Binding Fix.Choice}" AutomationProperties.Name="Place meant" />
+                                                                </DockPanel>
+                                                                <TextBlock Text="{Binding Details}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                                                                <ItemsControl ItemsSource="{Binding Events}" Margin="12,2,0,0">
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <TextBlock Text="{Binding StringFormat='↳ {0}'}" FontSize="12" TextWrapping="Wrap" />
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Objectives: every objective, title editable, what it serves in the program picked. -->
+                <TabItem>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="{Binding LinksNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <ItemsControl ItemsSource="{Binding Missions}" AutomationProperties.Name="Objectives">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,14">
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource MissionHead}" />
+                                            <TextBlock Text="No objectives in the file: add them on its Mission report." Style="{StaticResource Note}"
+                                                       Visibility="{Binding HasNoObjectives, Converter={StaticResource BoolToVisibility}}" />
+                                            <ItemsControl ItemsSource="{Binding Objectives}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Style="{StaticResource Card}">
+                                                            <StackPanel>
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="10" />
+                                                                        <ColumnDefinition Width="*" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Objective" />
+                                                                    <ComboBox Grid.Column="2" ItemsSource="{Binding Options}" SelectedItem="{Binding Choice}" AutomationProperties.Name="Serves"
+                                                                              ToolTip="What it serves in the program" />
+                                                                </Grid>
+                                                                <TextBlock Text="{Binding WrittenText}" Foreground="{StaticResource StatusWarnBrush}" FontSize="12" TextWrapping="Wrap"
+                                                                           Visibility="{Binding IsIssue, Converter={StaticResource BoolToVisibility}}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Vessels & craft: every vessel (name, design); then tags steps name that aren't listed. -->
+                <TabItem>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Missions}" AutomationProperties.Name="Vessels">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,14">
+                                        <TextBlock Text="{Binding Label}" Style="{StaticResource MissionHead}" />
+                                        <ItemsControl ItemsSource="{Binding Vessels}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource Card}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="40" />
+                                                                <ColumnDefinition Width="220" />
+                                                                <ColumnDefinition Width="10" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding Tag}" Style="{StaticResource Mono}" FontWeight="SemiBold" VerticalAlignment="Top" Margin="0,6,0,0" />
+                                                            <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Top"
+                                                                     AutomationProperties.Name="Vessel name" />
+                                                            <StackPanel Grid.Column="3">
+                                                                <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}" AutomationProperties.Name="Design"
+                                                                          ToolTip="The craft it flies (its design), from the file or your save" />
+                                                                <TextBlock Text="{Binding DesignText}" FontSize="12" TextWrapping="Wrap">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsIssue}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource StatusWarnBrush}" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <ItemsControl ItemsSource="{Binding Unlisted}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource Card}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="40" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="180" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding Tag}" Style="{StaticResource Mono}" FontWeight="SemiBold" Foreground="{StaticResource StatusWarnBrush}"
+                                                                       VerticalAlignment="Center" ToolTip="Steps name this vessel, but the mission doesn't list it" />
+                                                            <StackPanel Grid.Column="1">
+                                                                <TextBlock Text="⚠ Steps name this vessel, but the mission doesn't list it" Foreground="{StaticResource StatusWarnBrush}" FontSize="12" />
+                                                                <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Choice}" />
+                                                            </StackPanel>
+                                                            <TextBox Grid.Column="2" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" VerticalAlignment="Bottom"
+                                                                     IsEnabled="{Binding IsAdding}" AutomationProperties.Name="New vessel name" />
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Details: name, type, purpose, success criteria, risks, and needs on missions already here. -->
+                <TabItem>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Missions}" AutomationProperties.Name="Mission details">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource StatusWarnBrush}" FontSize="12" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="{Binding Gaps, StringFormat='⚠ missing: {0}'}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Gaps}" Value=""><Setter Property="Text" Value="" /></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Label}" Style="{StaticResource MissionHead}" Margin="0" />
+                                            </DockPanel>
+                                            <Grid Margin="0,6,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="180" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="Name" Style="{StaticResource Head}" />
+                                                    <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Mission name" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Type" Style="{StaticResource Head}" />
+                                                    <ComboBox SelectedItem="{Binding Type}" AutomationProperties.Name="Type"
+                                                              ItemsSource="{Binding DataContext.TypeChoices, RelativeSource={RelativeSource AncestorType=Window}}">
+                                                        <ComboBox.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock>
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Text" Value="{Binding Converter={StaticResource Words}}" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding}" Value="{x:Null}"><Setter Property="Text" Value="(type)" /></DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </DataTemplate>
+                                                        </ComboBox.ItemTemplate>
+                                                    </ComboBox>
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Text="Purpose" Style="{StaticResource Head}" Margin="0,6,0,3" />
+                                            <TextBox Text="{Binding Purpose, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="44"
+                                                     app:Hint.Text="Why it flies" AutomationProperties.Name="Purpose" />
+                                            <TextBlock Text="Success criteria" Style="{StaticResource Head}" Margin="0,6,0,3" />
+                                            <TextBox Text="{Binding SuccessCriteria, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="36"
+                                                     app:Hint.Text="When it counts as a success" AutomationProperties.Name="Success criteria" />
+                                            <StackPanel Visibility="{Binding HasRisks, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0">
+                                                <TextBlock Text="Risks (edit them on its Mission report)" Style="{StaticResource Head}" />
+                                                <ItemsControl ItemsSource="{Binding Risks}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding StringFormat='•  {0}'}" FontSize="12" TextWrapping="Wrap" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                            <StackPanel Visibility="{Binding HasNeedsChoices, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0">
+                                                <TextBlock Text="Needs first (missions already in the program)" Style="{StaticResource Head}" />
+                                                <ItemsControl ItemsSource="{Binding Needs}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <CheckBox Content="{Binding Text}" IsChecked="{Binding IsChecked}" Margin="0,0,14,0" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Review -->
+                <TabItem>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ReviewLines}" AutomationProperties.Name="Review">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding StringFormat='•  {0}'}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </TabItem>
+            </TabControl>
+        </DockPanel>
+    </DockPanel>
+</Window>

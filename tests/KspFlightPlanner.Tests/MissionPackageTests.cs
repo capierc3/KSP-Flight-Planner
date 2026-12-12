@@ -163,4 +163,87 @@ public sealed class MissionPackageTests : IDisposable
         using var stream = new MemoryStream([1, 2, 3, 4]);
         Assert.Throws<InvalidDataException>(() => MissionPackage.Read(stream));
     }
+
+    // ---------------- The single JSON file form (docs/KSPMISSION-FORMAT.md) ----------------
+
+    private static MissionPackage ReadText(string json) => MissionPackage.Read(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json)));
+
+    private static string Example()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "docs", "KSPMISSION-FORMAT.md"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(dir!.FullName, "docs", "examples", "outer-relay-program.kspmission.json"));
+    }
+
+    [Fact]
+    public void The_documented_example_imports_as_written()
+    {
+        var map = new DvMapRepository(_db).GetMap()!;
+        var package = ReadText(Example());
+        Assert.Empty(package.Problems(map));
+        Assert.Equal("Plan of the program ORN (2 missions)", package.Summary);
+        var result = package.Import(_repo, null, null);
+        var program = _repo.GetPrograms().Single(p => p.Id == result.ProgramId);
+        Assert.Equal(("Outer Relay Network", "ORN", ProgramStatus.Proposed, NumberStyle.Numbered), (program.Name, program.Code, program.Report.Status, program.Report.Numbering));
+        Assert.Equal(["Duna", "Jool"], program.Report.Destinations.Select(d => d.Body));
+        Assert.Equal(MilestoneEvent.Orbit, program.Report.Milestones[0].Event);
+        var relay = _repo.Get(result.MissionIds[0])!;
+        var pair = _repo.Get(result.MissionIds[1])!;
+        Assert.Equal(["kerbin.surface", "kerbin.lo", "duna.lo"], relay.Definition.Stops.Select(s => s.NodeKey));
+        Assert.Equal(MissionType.Relay, relay.Info.Report.Type);
+        Assert.Equal("OBJ-01", relay.Info.Report.Objectives[0].Serves);
+        Assert.Equal(["A", "B", "C"], pair.Definition.AllVessels.Select(v => v.Tag));
+        Assert.Equal(StopEventKind.Release, pair.Definition.Stops[2].Events![0].Kind);
+        Assert.Equal([relay.Id], pair.Info.Needs);
+        Assert.Empty(relay.Definition.Phases); // left out of the file, filled in empty
+    }
+
+    [Fact]
+    public void A_minimal_hand_written_file_imports()
+    {
+        var package = ReadText("""
+            { "format": "kspmission", "version": 1,
+              "missions": [ { "name": "Mun hop", "definition": { "stops": [ { "nodeKey": "Mun.Surface" } ] } },
+                            { "name": "Just an idea", "report": { "purpose": "Look at Eeloo" } } ] }
+            """);
+        Assert.Equal(PackageLevel.Plan, package.Level);
+        Assert.Null(package.Program);
+        var ids = package.Import(_repo, null, null).MissionIds;
+        Assert.Equal(["kerbin.surface", "mun.surface"], _repo.Get(ids[0])!.Definition.Stops.Select(s => s.NodeKey)); // starts on Kerbin
+        Assert.Equal(["kerbin.surface", "kerbin.lo"], _repo.Get(ids[1])!.Definition.Stops.Select(s => s.NodeKey));
+        Assert.Null(_repo.Get(ids[1])!.Info.ProgramId);
+    }
+
+    [Fact]
+    public void Problems_name_unknown_places_and_vessels()
+    {
+        var package = ReadText("""
+            { "format": "kspmission", "version": 1,
+              "missions": [ { "name": "Typo", "number": "X-1", "definition": {
+                  "stops": [ { "nodeKey": "kerbin.surface" }, { "nodeKey": "duna.low" }, { "nodeKey": "ike.lo", "flownBy": "Z" } ] } } ] }
+            """);
+        var problems = package.Problems(new DvMapRepository(_db).GetMap()!);
+        Assert.Contains(problems, p => p.Contains("X-1") && p.Contains("duna.low"));
+        Assert.Contains(problems, p => p.Contains("Z"));
+    }
+
+    [Fact]
+    public void Json_that_isnt_a_mission_file_says_so()
+    {
+        Assert.Throws<InvalidDataException>(() => ReadText("""{ "missions": [] }"""));
+        Assert.Throws<InvalidDataException>(() => ReadText("not json"));
+    }
+
+    [Fact]
+    public void An_export_saved_as_json_reads_back()
+    {
+        var (program, missions) = Frost();
+        using var stream = new MemoryStream();
+        MissionPackage.Export(PackageLevel.Plan, program, missions, [Station]).WriteJson(stream);
+        stream.Position = 0;
+        var back = MissionPackage.Read(stream);
+        Assert.Equal(PackageLevel.Plan, back.Level);
+        Assert.Equal(["FROST-01", "FROST-02"], back.Missions.Select(m => m.Number));
+        Assert.Equal([0], back.Missions[1].Needs);
+    }
 }

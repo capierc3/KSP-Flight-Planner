@@ -7,9 +7,10 @@ using KspFlightPlanner.Data;
 namespace KspFlightPlanner.App.ViewModels;
 
 /// <summary>A mission on the desk: program, number, name, state, how far it's got and what blocks it.</summary>
-public sealed record ControlMissionRow(long Id, string Program, string Number, string Name, string State, string Progress, string? Blocked)
+public sealed record ControlMissionRow(long Id, string Program, string Number, string Name, string State, string Progress, string? Blocked, long? ProgramId = null)
 {
     public bool IsBlocked => Blocked is not null;
+    public bool HasProgram => ProgramId is not null;
 }
 
 /// <summary>Standing work the add-on flies or watches: a background trip, relay keeping, survey or science duty.</summary>
@@ -136,6 +137,11 @@ public sealed class MissionControlViewModel : ObservableObject
     /// <summary>Open a mission in Mission Planning (the main window does it).</summary>
     public event Action<long>? OpenRequested;
 
+    /// <summary>A program heading was clicked: show its report (the program's id).</summary>
+    public event Action<long>? OpenProgramRequested;
+
+    public void OpenProgram(long programId) => OpenProgramRequested?.Invoke(programId);
+
     public ObservableCollection<ControlMissionRow> Missions { get; } = [];
     public ObservableCollection<FleetGroup> Fleet { get; } = [];
     public ObservableCollection<OperationRow> Operations { get; } = [];
@@ -172,7 +178,8 @@ public sealed class MissionControlViewModel : ObservableObject
             var progress = m.Info.IsRecord ? "record" : steps <= 0 ? "" : $"{done}/{steps} steps";
             var blocked = m.Info.State is MissionState.Done or MissionState.Failed ? null : MissionNeeds.Unmet(m.Info.Needs, infos);
             Missions.Add(new ControlMissionRow(m.Id, m.Info.ProgramId is { } pid && programs.TryGetValue(pid, out var pn) ? pn : "No program",
-                m.Info.Number ?? "", m.Name, MissionStateChoice.TextOf(m.Info.State), progress, blocked));
+                m.Info.Number ?? "", m.Name, MissionStateChoice.TextOf(m.Info.State), progress, blocked,
+                m.Info.ProgramId is { } programId && programs.ContainsKey(programId) ? programId : null));
         }
 
         var save = _sync.Save;

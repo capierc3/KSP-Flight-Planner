@@ -30,6 +30,15 @@ public sealed record PackageMission(string Name, string? Number, MissionReport R
 
     /// <summary>Its patch (Full).</summary>
     [JsonIgnore] public byte[]? Flag { get; init; }
+
+    /// <summary>Missions already in the planner it needs first (picked in the import wizard), by id.</summary>
+    [JsonIgnore] public IReadOnlyList<long> ExistingNeeds { get; init; } = [];
+
+    /// <summary>
+    /// Set when the import wizard linked one of its vessels to a craft already flying in the save: it comes in as In
+    /// flight, started at the craft's launch (game time), rather than as a Draft.
+    /// </summary>
+    [JsonIgnore] public double? FlyingSinceUt { get; init; }
 }
 
 /// <summary>The program in a package (when a whole program was exported).</summary>
@@ -64,6 +73,22 @@ public sealed class MissionPackage
     public PackageProgram? Program { get; init; }
     public IReadOnlyList<PackageMission> Missions { get; init; } = [];
     public IReadOnlyList<PackageCraft> Crafts { get; init; } = [];
+
+    /// <summary>Milestones (by title) the import wizard adds to the program the missions join, so objectives can serve them.</summary>
+    public IReadOnlyList<string> MilestonesToAdd { get; init; } = [];
+
+    /// <summary>The same package with other missions (the import wizard's fixes).</summary>
+    public MissionPackage With(IReadOnlyList<PackageMission> missions) => new()
+    {
+        Level = Level, AppVersion = AppVersion, Program = Program, Missions = missions, Crafts = Crafts, MilestonesToAdd = MilestonesToAdd,
+    };
+
+    /// <summary>The same package adding a milestone to the program the missions join.</summary>
+    public MissionPackage WithMilestone(string title) => new()
+    {
+        Level = Level, AppVersion = AppVersion, Program = Program, Missions = Missions, Crafts = Crafts,
+        MilestonesToAdd = MilestonesToAdd.Contains(title) ? MilestonesToAdd : [.. MilestonesToAdd, title],
+    };
 
     /// <summary>"Plan of the program FROST (3 missions, 2 craft files)".</summary>
     public string Summary =>
@@ -208,8 +233,122 @@ public sealed class MissionPackage
         foreach (var craft in Crafts) Bytes($"crafts/{craft.Editor}/{craft.FileName}", craft.Bytes);
     }
 
-    /// <summary>Reads a package. Throws <see cref="InvalidDataException"/> for a file that isn't one (or is from a newer app).</summary>
+    /// <summary>
+    /// Reads a package: the zip form, or the single JSON file form (docs/KSPMISSION-FORMAT.md) that people and other tools
+    /// can write by hand. Throws <see cref="InvalidDataException"/> for a file that isn't one (or is from a newer app).
+    /// </summary>
     public static MissionPackage Read(Stream stream)
+    {
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        var bytes = copy.ToArray();
+        var zipped = bytes.Length >= 2 && bytes[0] == (byte)'P' && bytes[1] == (byte)'K';
+        return Normalized(zipped ? ReadZip(new MemoryStream(bytes)) : ReadJson(bytes));
+    }
+
+    private static MissionPackage ReadJson(byte[] bytes)
+    {
+        SingleFile? file;
+        try { file = JsonSerializer.Deserialize<SingleFile>(bytes, Json); }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"This isn't a mission file: {ex.Message}", ex);
+        }
+        if (file is null || !string.Equals(file.Format, Format, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"This isn't a mission file: it needs \"format\": \"{Format}\".");
+        if (file.Version > FormatVersion)
+            throw new InvalidDataException($"This mission file is from a newer version of the planner ({file.App}): update to import it.");
+        var missions = file.Missions ?? [];
+        return new MissionPackage
+        {
+            Level = file.Level ?? (missions.Any(m => m.Definition is not null) ? PackageLevel.Plan : PackageLevel.Brief),
+            AppVersion = file.App,
+            Program = file.Program,
+            Missions = missions.Select((m, i) => m with { Needs = (m.Needs ?? []).Where(n => n >= 0 && n < missions.Count && n != i).ToList() }).ToList(),
+        };
+    }
+
+    /// <summary>A package in one JSON file: no craft files or flags (those need the zip form).</summary>
+    private sealed record SingleFile(string? Format, int Version, PackageLevel? Level, string? App, PackageProgram? Program, IReadOnlyList<PackageMission>? Missions);
+
+    /// <summary>Writes the single JSON file form (Brief or Plan: craft files and flags need the zip form).</summary>
+    public void WriteJson(Stream stream)
+    {
+        using var w = new StreamWriter(stream, leaveOpen: true);
+        w.Write(JsonSerializer.Serialize(new SingleFile(Format, FormatVersion, Level, AppVersion, Program, Missions), Json));
+    }
+
+    /// <summary>
+    /// Fills in what a hand-written file may leave out (lists, reports) and drops what can't be used (stops without a
+    /// place), so the rest of the planner never sees a null list.
+    /// </summary>
+    private static MissionPackage Normalized(MissionPackage p)
+    {
+        static MissionReport Report(MissionReport? r) => (r ?? new MissionReport()) with
+        {
+            Objectives = (r?.Objectives ?? []).Where(o => !string.IsNullOrWhiteSpace(o?.Title)).ToList(),
+            Risks = (r?.Risks ?? []).Where(k => !string.IsNullOrWhiteSpace(k?.Risk)).ToList(),
+        };
+        static MissionDefinition? Definition(MissionDefinition? d)
+        {
+            if (d is null) return null;
+            var stops = (d.Stops ?? []).Where(s => !string.IsNullOrWhiteSpace(s?.NodeKey)).Select(s => s with { NodeKey = s.NodeKey.Trim().ToLowerInvariant() }).ToList();
+            var vessels = (d.Vessels ?? []).Where(v => !string.IsNullOrWhiteSpace(v?.Tag)).Select(v => v with { Name = string.IsNullOrWhiteSpace(v.Name) ? "Vessel " + v.Tag : v.Name }).ToList();
+            // A route starts on a surface: Kerbin's, unless the file starts it on another (and goes on from there).
+            if (stops.Count > 0 && (!stops[0].NodeKey.EndsWith(".surface", StringComparison.Ordinal) || stops.Count == 1 && stops[0].NodeKey != "kerbin.surface"))
+                stops.Insert(0, new MissionStop("kerbin.surface"));
+            if (stops.Count == 0) return null;
+            return d with { Stops = stops, Phases = d.Phases ?? [], Legs = d.Legs ?? [], Vessels = vessels.Count > 0 ? vessels : null };
+        }
+        static ProgramReport ProgramReport(ProgramReport? r) => (r ?? new ProgramReport()) with
+        {
+            Destinations = (r?.Destinations ?? []).Where(d => !string.IsNullOrWhiteSpace(d?.Body)).ToList(),
+            Objectives = (r?.Objectives ?? []).Where(o => !string.IsNullOrWhiteSpace(o?.Title)).ToList(),
+            Milestones = (r?.Milestones ?? []).Where(m => !string.IsNullOrWhiteSpace(m?.Title)).ToList(),
+            Risks = (r?.Risks ?? []).Where(k => !string.IsNullOrWhiteSpace(k?.Risk)).ToList(),
+            Related = [],
+        };
+        return new MissionPackage
+        {
+            Level = p.Level,
+            AppVersion = p.AppVersion,
+            Program = p.Program is { } program
+                ? program with { Name = string.IsNullOrWhiteSpace(program.Name) ? "Imported program" : program.Name.Trim(), Code = (program.Code ?? "").Trim().ToUpperInvariant(), Report = ProgramReport(program.Report) }
+                : null,
+            Missions = p.Missions.Select(m => m with
+            {
+                Name = string.IsNullOrWhiteSpace(m.Name) ? "Imported mission" : m.Name.Trim(),
+                Report = Report(m.Report),
+                Definition = Definition(m.Definition),
+                Needs = m.Needs ?? [],
+            }).ToList(),
+            Crafts = p.Crafts,
+        };
+    }
+
+    /// <summary>
+    /// What won't import as written: places the Δv map doesn't have (those stops are dropped when the mission opens),
+    /// vessels named by steps but not listed. Empty when all is well.
+    /// </summary>
+    public IReadOnlyList<string> Problems(DeltaVMap map)
+    {
+        var problems = new List<string>();
+        foreach (var m in Missions)
+        {
+            if (m.Definition is not { } d) continue;
+            var label = m.Number is { Length: > 0 } n ? n : m.Name;
+            var places = (d.Places ?? []).Select(p => p.Key).ToHashSet();
+            var unknown = d.Stops.Select(s => s.NodeKey).Where(k => !map.TryGet(k, out _) && !places.Contains(k)).Distinct().ToList();
+            if (unknown.Count > 0) problems.Add($"{label}: unknown places {string.Join(", ", unknown)} (dropped when it opens)");
+            var tags = d.AllVessels.Select(v => v.Tag).ToHashSet();
+            var missing = d.Stops.Select(s => s.FlownBy).Concat(d.Stops.SelectMany(s => s.Events ?? []).SelectMany(e => new[] { e.Vessel, e.Other }))
+                .Where(t => t is not null && !tags.Contains(t)).Distinct().ToList();
+            if (missing.Count > 0) problems.Add($"{label}: steps name vessels it doesn't list: {string.Join(", ", missing)}");
+        }
+        return problems;
+    }
+
+    private static MissionPackage ReadZip(Stream stream)
     {
         try
         {
@@ -287,13 +426,23 @@ public sealed class MissionPackage
         }
 
         long? programId = intoProgram?.Id;
+        var newMilestones = MilestonesToAdd.Select(t => new ProgramMilestone(t)).ToList();
         if (intoProgram is null && Program is { } p)
         {
             var code = UniqueCode(p.Code, repo.GetPrograms());
-            programId = repo.AddProgram(p.Name, code, p.Overview, p.Report);
+            var report = p.Report with { Milestones = [.. p.Report.Milestones, .. newMilestones.Where(n => p.Report.Milestones.All(m => m.Title != n.Title))] };
+            programId = repo.AddProgram(p.Name, code, p.Overview, report);
             if (p.Flag is { } flag) repo.SetProgramFlag(programId.Value, flag);
         }
         var program = programId is { } pid ? repo.GetPrograms().FirstOrDefault(x => x.Id == pid) : null;
+        if (intoProgram is not null && program is not null && newMilestones.Any(n => program.Report.Milestones.All(m => m.Title != n.Title)))
+        {
+            program = program with
+            {
+                Report = program.Report with { Milestones = [.. program.Report.Milestones, .. newMilestones.Where(n => program.Report.Milestones.All(m => m.Title != n.Title))] },
+            };
+            repo.UpdateProgram(program);
+        }
 
         var ids = new List<long>();
         foreach (var m in Missions)
@@ -306,8 +455,9 @@ public sealed class MissionPackage
             {
                 Vessels = definition.AllVessels.Select(v => v with { DesignPath = Design(v.DesignPath, designs, shipsFolder) }).ToList(),
             };
-            var needs = m.Needs.Where(n => n < ids.Count).Select(n => ids[n]).ToList(); // needs come before in the file
-            var id = repo.Add(m.Name, definition, new MissionInfo(programId, number) { Report = m.Report, Needs = needs });
+            var needs = m.Needs.Where(n => n < ids.Count).Select(n => ids[n]).Concat(m.ExistingNeeds).Distinct().ToList(); // needs come before in the file
+            var info = m.FlyingSinceUt is { } since ? new MissionInfo(programId, number, MissionState.InFlight, since) : new MissionInfo(programId, number);
+            var id = repo.Add(m.Name, definition, info with { Report = m.Report, Needs = needs });
             if (m.Flag is { } flag) repo.SetMissionFlag(id, flag);
             ids.Add(id);
         }
@@ -316,7 +466,7 @@ public sealed class MissionPackage
         {
             if (!Missions[i].Needs.Any(n => n >= i)) continue;
             if (repo.Get(ids[i]) is not { } saved) continue;
-            repo.Update(ids[i], saved.Name, saved.Definition, saved.Info with { Needs = Missions[i].Needs.Select(n => ids[n]).ToList() });
+            repo.Update(ids[i], saved.Name, saved.Definition, saved.Info with { Needs = Missions[i].Needs.Select(n => ids[n]).Concat(Missions[i].ExistingNeeds).Distinct().ToList() });
         }
         return new PackageImportResult(programId, ids, written);
     }
@@ -325,6 +475,7 @@ public sealed class MissionPackage
     private static string? Design(string? name, IReadOnlyDictionary<string, string> copied, string? shipsFolder)
     {
         if (name is null) return null;
+        if (name.StartsWith("vessel:", StringComparison.Ordinal)) return name; // a craft in flight, linked in the import wizard
         if (copied.TryGetValue(name, out var path)) return path;
         if (shipsFolder is null) return null;
         var there = Path.Combine(shipsFolder, name.Replace('/', Path.DirectorySeparatorChar));

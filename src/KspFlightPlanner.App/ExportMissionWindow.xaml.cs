@@ -30,7 +30,9 @@ public partial class ExportMissionWindow : Window
             Title = "Export",
             FileName = string.Concat(_choice.SuggestedFileName.Split(Path.GetInvalidFileNameChars())),
             DefaultExt = MissionPackage.Extension,
-            Filter = $"Mission files (*{MissionPackage.Extension})|*{MissionPackage.Extension}",
+            Filter = _choice.Level == PackageLevel.Full
+                ? $"Mission files (*{MissionPackage.Extension})|*{MissionPackage.Extension}"
+                : $"Mission files (*{MissionPackage.Extension})|*{MissionPackage.Extension}|One JSON file, readable and editable (*.json)|*.json",
         };
         if (dialog.ShowDialog(this) != true) return;
         _choice.Path = dialog.FileName;

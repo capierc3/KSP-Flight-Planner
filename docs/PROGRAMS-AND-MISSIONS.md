@@ -132,7 +132,8 @@ Missions can be written up after launch, for a craft already in the save (0.3.12
 A program and a mission each get a page that reads as their report and is edited in place after creation (built in
 0.3.13; phases 2 and 5 below). The Program report opens from **Program report** under a program picked in Saved
 missions, or from "program report ›" on a Mission report; it shows the program picked in the tree, or the open
-mission's. Double-click a mission in its registry to open that mission's report.
+mission's. Double-click a mission in its registry to open that mission's report. In Mission Control's Overview,
+double-clicking a mission opens its Mission report, and clicking a program heading opens its Program report.
 
 **Mission report** (document "Mission report", in Mission Planning and Mission Control, for the open mission):
 - *Header:* patch, number, name, program, type, state, launch date and mission time; the stops done of the stops.
@@ -178,6 +179,12 @@ after its own), or none. What a mission needs first is kept between missions in 
 missions start as Kerbin › low Kerbin orbit. Craft files are copied into the save's `Ships/VAB` (or `SPH`) only when
 ticked, never over a file there (a clash gets " (imported)"); a vessel's design then points at the copy, or at a
 craft of that name already in the save, else none. Built in 0.3.14 (`MissionPackage`, Data project).
+
+A file can also be one plain JSON file (no craft files or flags), written by hand or by another tool: see
+[KSPMISSION-FORMAT.md](KSPMISSION-FORMAT.md), with an example that a test imports. Export saves that form when the
+file name ends in `.json`. Import is a wizard that walks through what won't import as meant: unknown places, objectives
+serving what the program doesn't have, unlisted vessels, missing designs, gaps, and needs on missions already here
+(see [KSPMISSION-FORMAT.md, "The import wizard"](KSPMISSION-FORMAT.md#the-import-wizard)).
 
 ## Flags
 

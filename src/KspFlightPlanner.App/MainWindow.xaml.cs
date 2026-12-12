@@ -107,9 +107,12 @@ public sealed class MainViewModel : ObservableObject
             _control = value;
             value.OpenRequested += id =>
             {
-                if (Mission.SavedMissions.FirstOrDefault(m => m.Mission.Id == id) is { } item && Mission.OpenMissionCommand.CanExecute(item))
-                    Mission.OpenMissionCommand.Execute(item);
-                RequestPane(Panes.Mission);
+                // Opens the mission's report, the page that says what it is and where it stands.
+                if (Mission.OpenMissionById(id)) RequestPane(Panes.MissionReport);
+            };
+            value.OpenProgramRequested += id =>
+            {
+                if (Mission.ShowProgramReport(id)) RequestPane(Panes.ProgramReport);
             };
         }
     }
@@ -267,7 +270,7 @@ public partial class MainWindow : Window
         viewModel.Mission.ShowExport = choice => new ExportMissionWindow(choice) { Owner = this }.ShowDialog() == true;
         viewModel.Mission.ShowImport = choice =>
         {
-            if (new ImportMissionWindow(choice) { Owner = this }.ShowDialog() != true) return false;
+            if (new ImportWizardWindow(choice) { Owner = this }.ShowDialog() != true) return false;
             ShowPane(Panes.Missions); // the imported missions, in Saved missions
             return true;
         };
@@ -276,7 +279,7 @@ public partial class MainWindow : Window
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Import missions",
-                Filter = $"Mission files (*{KspFlightPlanner.Data.MissionPackage.Extension})|*{KspFlightPlanner.Data.MissionPackage.Extension}|All files (*.*)|*.*",
+                Filter = $"Mission files (*{KspFlightPlanner.Data.MissionPackage.Extension};*.json)|*{KspFlightPlanner.Data.MissionPackage.Extension};*.json|All files (*.*)|*.*",
             };
             return dialog.ShowDialog(this) == true ? dialog.FileName : null;
         };

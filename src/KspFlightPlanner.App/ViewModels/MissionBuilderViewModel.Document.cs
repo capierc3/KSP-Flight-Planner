@@ -306,12 +306,7 @@ public sealed partial class MissionBuilderViewModel
     {
         if (_missions is null || _map is null || ShowMissionWizard is null) return false;
         var designs = DesignChoices.Where(c => c.Design is not null).Select(c => (c.Path, c.Title)).ToList();
-        var used = _missions.LinkedVessels();
-        var craft = _sync?.Save?.Vessels
-            .Where(v => v.Id.Length > 0 && v.Type is not ("Debris" or "Flag" or "SpaceObject" or "Unknown"))
-            .OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(v => new MissionWizardViewModel.WizardCraft(v.Id, v.Name, used.GetValueOrDefault(v.Id), CraftNowOf(v), v.LaunchUt))
-            .ToList() ?? [];
+        var craft = FlyingCraft();
         var wizard = new MissionWizardViewModel(_map, _missions.GetPrograms(), programId, p => _missions.NextNumber(p), _missions.GetAll(), designs, craft,
             _sync?.Now, flyingCraftId);
         if (!ShowMissionWizard(wizard)) return true; // cancelled: the open mission stays
@@ -333,6 +328,18 @@ public sealed partial class MissionBuilderViewModel
     }
 
     /// <summary>Where a craft of the save is, for writing up a mission it's already flying; null for one not launched.</summary>
+    /// <summary>The save's craft a mission can be flown by (no debris, flags or asteroids), with the mission already using each.</summary>
+    private IReadOnlyList<MissionWizardViewModel.WizardCraft> FlyingCraft()
+    {
+        if (_missions is null) return [];
+        var used = _missions.LinkedVessels();
+        return _sync?.Save?.Vessels
+            .Where(v => v.Id.Length > 0 && v.Type is not ("Debris" or "Flag" or "SpaceObject" or "Unknown"))
+            .OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(v => new MissionWizardViewModel.WizardCraft(v.Id, v.Name, used.GetValueOrDefault(v.Id), CraftNowOf(v), v.LaunchUt))
+            .ToList() ?? [];
+    }
+
     private static CraftNow? CraftNowOf(SavedVessel v)
     {
         if (v.Orbit?.BodyName is not { } body) return null;
@@ -403,6 +410,14 @@ public sealed partial class MissionBuilderViewModel
         // The Program report shows the open mission's program.
         if (mission.Info.ProgramId is { } programId && ProgramReport?.ProgramId != programId)
             ProgramReport?.Show(_missions?.GetPrograms().FirstOrDefault(p => p.Id == programId));
+    }
+
+    /// <summary>Shows a program in the Program report (from Mission Control); false if it no longer exists.</summary>
+    public bool ShowProgramReport(long programId)
+    {
+        if (ProgramReport is null || _missions?.GetPrograms().FirstOrDefault(p => p.Id == programId) is not { } program) return false;
+        ProgramReport.Show(program);
+        return true;
     }
 
     /// <summary>Opens a saved mission by id (from the Program report's registry); false if it couldn't be opened.</summary>
