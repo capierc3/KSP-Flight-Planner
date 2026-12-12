@@ -264,6 +264,23 @@ public partial class MainWindow : Window
             ShowPane(Panes.Missions); // the new program, picked in Saved missions (which switches to Mission Planning)
             return true;
         };
+        viewModel.Mission.ShowExport = choice => new ExportMissionWindow(choice) { Owner = this }.ShowDialog() == true;
+        viewModel.Mission.ShowImport = choice =>
+        {
+            if (new ImportMissionWindow(choice) { Owner = this }.ShowDialog() != true) return false;
+            ShowPane(Panes.Missions); // the imported missions, in Saved missions
+            return true;
+        };
+        viewModel.Mission.PickImportFile = () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import missions",
+                Filter = $"Mission files (*{KspFlightPlanner.Data.MissionPackage.Extension})|*{KspFlightPlanner.Data.MissionPackage.Extension}|All files (*.*)|*.*",
+            };
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        };
+        viewModel.Mission.ShowProblem = (title, message) => MessageBox.Show(this, message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
         viewModel.Mission.Confirm = message => MessageBox.Show(this, message, "KSP Flight Planner",
             MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
         viewModel.Mission.PickVessels = rows =>

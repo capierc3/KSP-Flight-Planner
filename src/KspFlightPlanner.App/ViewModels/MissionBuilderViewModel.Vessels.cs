@@ -319,6 +319,7 @@ public sealed partial class MissionBuilderViewModel
     private void InitVessels()
     {
         InitTree();
+        InitPackages();
         AddVesselCommand = new RelayCommand(AddVessel);
         RemoveVesselCommand = new RelayCommand<MissionVesselViewModel>(RemoveVessel, v => v is not null && Vessels.Count > 1);
         TakeDoneHintCommand = new RelayCommand(() => { if (DoneHint is { } h && h.StopIndex < Stops.Count) MarkDoneUpTo(Stops[h.StopIndex]); });

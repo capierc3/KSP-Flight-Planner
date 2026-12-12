@@ -1,0 +1,37 @@
+<Window x:Class="KspFlightPlanner.App.ExportMissionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Export" Width="500" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="{DynamicResource ControlContentThemeFontSize}">
+    <!-- How much goes in a .kspmission file (docs/PROGRAMS-AND-MISSIONS.md, "Import and export"). -->
+    <StackPanel Margin="16">
+        <TextBlock x:Name="What" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,10" />
+        <RadioButton x:Name="Brief" GroupName="Level" Margin="0,0,0,2" AutomationProperties.Name="Brief">
+            <StackPanel>
+                <TextBlock Text="Brief" FontWeight="SemiBold" />
+                <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap"
+                           Text="Names, numbers, purpose, objectives, success criteria and risks (and the program's report). No route." />
+            </StackPanel>
+        </RadioButton>
+        <RadioButton x:Name="Plan" GroupName="Level" Margin="0,6,0,2" IsChecked="True" AutomationProperties.Name="Plan">
+            <StackPanel>
+                <TextBlock Text="Plan" FontWeight="SemiBold" />
+                <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap"
+                           Text="Brief, plus each route: stops, places, leg tools, phases, vessels (designs by name) and what each mission needs first." />
+            </StackPanel>
+        </RadioButton>
+        <RadioButton x:Name="Full" GroupName="Level" Margin="0,6,0,2" AutomationProperties.Name="Full">
+            <StackPanel>
+                <TextBlock Text="Full" FontWeight="SemiBold" />
+                <TextBlock x:Name="FullNote" Style="{StaticResource Note}" TextWrapping="Wrap" />
+            </StackPanel>
+        </RadioButton>
+        <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,10,0,0"
+                   Text="Never in the file: links to vessels in your save, ticks, flight logs, dates and outcomes. Imported missions start as Drafts." />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="Export…" IsDefault="True" MinWidth="80" Click="Export_Click" Margin="0,0,8,0" />
+            <Button Content="Cancel" IsCancel="True" MinWidth="80" />
+        </StackPanel>
+    </StackPanel>
+</Window>

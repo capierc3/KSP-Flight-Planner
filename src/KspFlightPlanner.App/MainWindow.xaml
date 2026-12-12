@@ -97,6 +97,11 @@
                     <MenuItem Header="Save Mission _As…" Command="{Binding Mission.SaveMissionAsCommand}" InputGestureText="Ctrl+Shift+S"
                               ToolTip="Save a copy and keep editing the copy" />
                     <Separator />
+                    <MenuItem Header="_Import Missions…" Command="{Binding Mission.ImportCommand}"
+                              ToolTip="Add the missions (and program) in a .kspmission file, as Drafts" />
+                    <MenuItem Header="_Export…" Command="{Binding Mission.ExportCommand}"
+                              ToolTip="The program or mission picked in Saved missions, to a .kspmission file: Brief, Plan or Full (with craft files and flags)" />
+                    <Separator />
                     <MenuItem Header="Se_ttings…" Command="{x:Static app:MainCommands.Settings}"
                               ToolTip="Your KSP folder and save, the live connection, units" />
                     <MenuItem Header="Open _Data Folder" Command="{x:Static app:MainCommands.OpenDataFolder}"

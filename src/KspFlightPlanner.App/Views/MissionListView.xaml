@@ -21,6 +21,10 @@
                 <Button Content="Fly" Command="{Binding FlySavedMissionCommand}" CommandParameter="{Binding SelectedSavedMission}" Style="{StaticResource ToolButton}"
                         ToolTip="Open this mission and fly it in the Flight workspace, each step planned from your craft's real orbit" />
                 <Button Content="Delete" Command="{Binding DeleteMissionCommand}" CommandParameter="{Binding SelectedSavedMission}" Style="{StaticResource ToolButton}" />
+                <Button Content="Export…" Command="{Binding ExportCommand}" Style="{StaticResource ToolButton}"
+                        ToolTip="The program or mission picked here, to a .kspmission file to share: Brief, Plan or Full (with craft files and flags)" />
+                <Button Content="Import…" Command="{Binding ImportCommand}" Style="{StaticResource ToolButton}"
+                        ToolTip="Add the missions in a .kspmission file, as Drafts" />
             </WrapPanel>
         </Border>
 

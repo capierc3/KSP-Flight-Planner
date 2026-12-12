@@ -166,10 +166,18 @@ version) and JSON for what it holds. Three levels, picked on export:
 | **Plan** | Brief, plus the route (stops, places it uses, leg tools), phases, vessels (tags, names, design names) and what each mission needs (by number). |
 | **Full** | Plan, plus each vessel's craft file and the program and mission flags. |
 
-Never exported: links to vessels in a save, done ticks, flight logs, dates and outcome (they belong to the save they
-happened in). Importing shows what the file holds, then adds the missions as Drafts to a program picked (or one made
-from the file), numbered after the program's own; places become the mission's own; craft files are copied into the
-linked save's `Ships/VAB` (or `SPH`), never over an existing file (a clash gets " (imported)"), after asking.
+Never exported: links to vessels in a save, done ticks (stops, events, objectives, milestones), flight logs, dates,
+outcome, and a program's related programs (they belong to the database they were made in). Designs travel by file
+name (`VAB/Probe.craft`); a craft in flight has none. A stop at a Locations-pane place carries the place as one of the
+mission's own.
+
+**Export…** (Saved missions toolbar, or File) exports what's picked there: a program with all its missions, or one
+mission. **Import…** shows what the file holds, then adds the missions as Drafts to the program picked: a new one made
+from the file (keeping its numbers; a code already used here gets a number, FROST → FROST2), a program here (numbered
+after its own), or none. What a mission needs first is kept between missions in the file. A Brief has no route: its
+missions start as Kerbin › low Kerbin orbit. Craft files are copied into the save's `Ships/VAB` (or `SPH`) only when
+ticked, never over a file there (a clash gets " (imported)"); a vessel's design then points at the copy, or at a
+craft of that name already in the save, else none. Built in 0.3.14 (`MissionPackage`, Data project).
 
 ## Flags
 
@@ -195,5 +203,5 @@ the app needs the add-on (see [UI-OVERHAUL.md, "Add-on work still needed"](UI-OV
 5. **Mission report:** its page (see "Report pages"): sections, objectives ticked, outcome, now, logs. *Built in
    0.3.13.*
 6. **Worked-out ticks:** milestones and destination status from missions and the save.
-7. **Import and export** (see above): Brief, Plan, Full.
+7. **Import and export** (see above): Brief, Plan, Full. *Built in 0.3.14.*
 8. Later: science results per mission and program; suggested risks.
