@@ -249,7 +249,7 @@
                         <RadioButton Content="Create the first mission now" IsChecked="{Binding FirstMissionNow}" Margin="0,4" />
                         <RadioButton Content="Add missions later" IsChecked="{Binding MissionsLater}" Margin="0,4" />
                         <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                   Text="The first mission opens in Mission Planning, numbered in this program." />
+                                   Text="The New Mission wizard opens next, with this program picked and the mission numbered in it." />
                     </StackPanel>
                 </TabItem>
             </TabControl>

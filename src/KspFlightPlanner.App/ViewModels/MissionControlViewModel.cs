@@ -98,6 +98,7 @@ public sealed class MissionControlViewModel : ObservableObject
         _link = link;
         _flight = flight;
         _windows = windows;
+        _mission = mission;
         RefreshCommand = new RelayCommand(Refresh);
         RefreshOperationsCommand = new RelayCommand(() => _ = RefreshOperationsAsync(), () => _link.IsConnected && !_refreshingOps);
         StopOperationCommand = new RelayCommand<OperationRow>(o => _ = StopAsync(o!), o => o is { CanStop: true } && _link.IsConnected);
@@ -191,8 +192,11 @@ public sealed class MissionControlViewModel : ObservableObject
         foreach (var name in new[] { nameof(HasAlerts), nameof(HasNoFleet), nameof(FleetNote), nameof(HasNoMissions) }) OnPropertyChanged(name);
     }
 
+    private readonly MissionBuilderViewModel _mission;
+
     private void RefreshUpcoming()
     {
+        _mission.SetAlarms(_alarms);
         var now = _sync.Now ?? 0;
         var calendar = GameCalendar.Kerbin;
         Upcoming.Clear();

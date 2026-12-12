@@ -93,7 +93,11 @@ public sealed partial class MissionBuilderViewModel : ObservableObject
         AddLandingCommand = new RelayCommand<StopViewModel>(AddLanding, s => s?.OffersLanding == true);
         RemoveLandingCommand = new RelayCommand<StopViewModel>(s => s.Landing = null, s => s?.HasLanding == true);
         FlyLandingCommand = new RelayCommand<StopViewModel>(FlyLanding, s => _flights is not null && s is { HasLanding: true, LandingBodyName: not null });
-        NewMissionCommand = new RelayCommand(() => { if (ConfirmDiscard()) NewMission(); });
+        NewMissionCommand = new RelayCommand(() =>
+        {
+            if (!ConfirmDiscard()) return;
+            if (!NewMissionFromWizard(_treeProgram?.Id)) NewMission();
+        });
         SaveMissionCommand = new RelayCommand(() => SaveMission(), () => _missions is not null && _map is not null);
         SaveMissionAsCommand = new RelayCommand(SaveMissionAs, () => _missions is not null && _map is not null);
         OpenMissionCommand = new RelayCommand<SavedMissionItem>(item => { if (ConfirmDiscard()) OpenMission(item.Mission); },
@@ -643,7 +647,7 @@ public sealed partial class MissionBuilderViewModel : ObservableObject
 
     /// <summary>A craft already in orbit, checked against a mission that starts with a launch: say how to start where it is.</summary>
     public string StartHint =>
-        SelectedDesign?.Vessel is { } v && v.IsOrbiting && Legs.FirstOrDefault()?.Leg.From.Kind == "Surface"
+        SelectedDesign?.Vessel is { } v && v.IsOrbiting && LegsToCheck.FirstOrDefault()?.Leg.From.Kind == "Surface"
             ? $"{v.Name} is already in orbit, but this mission starts on the ground, so it counts a launch. To plan from where it is, " +
               "make the first stop the place it's at (import it from the Vessels pane: it shows as a place)."
             : "";
@@ -667,7 +671,7 @@ public sealed partial class MissionBuilderViewModel : ObservableObject
     {
         var events = new List<SurfaceEvent>();
         var offset = new double[Phases.Count];
-        foreach (var row in Legs)
+        foreach (var row in LegsToCheck)
         {
             var setting = row.Setting(Phases);
             var phase = Math.Clamp(setting.PhaseIndex, 0, Phases.Count - 1);
@@ -690,7 +694,8 @@ public sealed partial class MissionBuilderViewModel : ObservableObject
     public string DesignHint => _designs is null || DesignChoices.Count <= 1
         ? "Link a KSP save (File › Settings) to check one of your saved designs or craft."
         : SelectedDesign?.Vessel is not null
-            ? "A craft in flight is checked with what's in its tanks now (as KSP last saved it), all as one stage."
+            ? "A craft in flight is checked with what's in its tanks now (as KSP last saved it), all as one stage" +
+              (ChecksOnlyWhatsLeft ? ", against the legs it hasn't flown yet (stops ticked done are behind it)." : ".")
             : "Stages fill the phases in order; vacuum Δv (the Δv map already counts atmospheric losses).";
 
     private void RefreshDesignChoices()
@@ -725,11 +730,32 @@ public sealed partial class MissionBuilderViewModel : ObservableObject
         if (Phases.Count > 0) Recalculate();
     }
 
+    /// <summary>The leg row's stop is ticked: the leg there has been flown.</summary>
+    private bool IsFlown(LegRowViewModel row) => row.ToStop > 0 && row.ToStop < Stops.Count && Stops[row.ToStop].IsDone;
+
+    /// <summary>
+    /// The legs the Rocket pane checks: all of them for a design, only those not flown yet for a craft in flight (what's
+    /// in its tanks now has to fly what's left, not the launch it made already).
+    /// </summary>
+    private IReadOnlyList<LegRowViewModel> LegsToCheck =>
+        SelectedDesign?.Vessel is not null ? Legs.Where(l => !IsFlown(l)).ToList() : Legs.ToList();
+
+    /// <summary>Some legs are left out of the check: flown already by the craft being checked.</summary>
+    public bool ChecksOnlyWhatsLeft => SelectedDesign?.Vessel is not null && Legs.Any(IsFlown);
+
     private void CheckDesign(double missionTotal)
     {
-        _check = SelectedDesign?.Report is { } report
-            ? DesignCheck.Check(Phases.Select(p => new PhaseNeed(p.Name, p.RequiredDv, p.MarginDv)).ToList(), report, SurfaceEvents())
-            : null;
+        var needs = Phases.Select(p => new PhaseNeed(p.Name, p.RequiredDv, p.MarginDv)).ToList();
+        if (ChecksOnlyWhatsLeft)
+        {
+            // Each phase's Δv over the legs still to fly, with its margin.
+            var left = LegsToCheck;
+            var summaries = MissionPlanner.Summarize(Phases.Select(p => p.ToDefinition()).ToList(), left.Select(l => l.Leg).ToList(),
+                left.Select(l => l.Setting(Phases)).ToList(),
+                left.Where(l => l.Deploy is not null).Select(l => (Phases.IndexOf(l.Deploy!.Phase), l.Deploy!.Result.CarrierDv)).ToList());
+            needs = Phases.Select((p, i) => new PhaseNeed(p.Name, summaries[i].RequiredDv, summaries[i].MarginDv)).ToList();
+        }
+        _check = SelectedDesign?.Report is { } report ? DesignCheck.Check(needs, report, SurfaceEvents()) : null;
 
         Refuel = null;
         if (_check is { } c && SelectedDesign?.Report is { } design)
@@ -786,7 +812,7 @@ public sealed partial class MissionBuilderViewModel : ObservableObject
         }
         foreach (var p in new[] { nameof(HasDesign), nameof(StageBlocksTopDown), nameof(PhaseChecks), nameof(DesignVerdict),
                      nameof(DesignStatus), nameof(DesignDeltaVText), nameof(SurfaceChecks), nameof(HasSurfaceChecks),
-                     nameof(RefuelText), nameof(HasRefuel), nameof(StartHint), nameof(HasStartHint), nameof(DesignHint) })
+                     nameof(RefuelText), nameof(HasRefuel), nameof(StartHint), nameof(HasStartHint), nameof(DesignHint), nameof(ChecksOnlyWhatsLeft) })
             OnPropertyChanged(p);
     }
 

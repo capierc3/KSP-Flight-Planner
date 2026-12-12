@@ -72,6 +72,9 @@ public sealed class VesselsViewModel : ObservableObject
     /// <summary>The Flight log should open this flight (picked on a vessel's page).</summary>
     public event Action<long>? OpenLogRequested;
 
+    /// <summary>"Make a mission for it…": the New Mission wizard, as a mission this craft is already flying (its save id).</summary>
+    public event Action<string>? MakeMissionRequested;
+
     /// <summary>Picks a vessel by its save pid, showing debris and the like if that's what it is. False if it isn't in the save.</summary>
     public bool SelectVessel(string id)
     {
@@ -120,6 +123,7 @@ public sealed class VesselsViewModel : ObservableObject
         Detail = new VesselDetailViewModel(vessel, _sync.Save!.Ut, _sync.Parts.Catalog, radius, FlightsOf(vessel), piece is null ? null : stack!.Name)
         {
             OpenLogCommand = new RelayCommand<VesselFlightRow>(row => OpenLogRequested?.Invoke(row.Id)),
+            MakeMissionCommand = vessel.Type is "Debris" or "Flag" or "SpaceObject" ? null : new RelayCommand(() => MakeMissionRequested?.Invoke(vessel.Id)),
             DockedNote = piece is not null
                 ? $"Docked at {stack!.Name}. Its parts, fuel and engines are shown on their own, as they'll be once it undocks."
                 : _sync.DockedIn(vessel) is { Count: > 0 } pieces
@@ -371,6 +375,10 @@ public sealed class VesselDetailViewModel
 
     /// <summary>Opens a flight in the Flight log and Flight report (set by the Vessels pane).</summary>
     public RelayCommand<VesselFlightRow>? OpenLogCommand { get; init; }
+
+    /// <summary>Writes up a mission this craft is flying (set by the Vessels pane; null for debris and flags).</summary>
+    public RelayCommand? MakeMissionCommand { get; init; }
+    public bool CanMakeMission => MakeMissionCommand is not null;
 
     private static string Capitalize(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 }

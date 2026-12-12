@@ -8,6 +8,9 @@ using KspFlightPlanner.Data;
 
 namespace KspFlightPlanner.App.ViewModels;
 
+/// <summary>A flight log of a mission vessel's craft: its id and "Moho Sat · Year 1, Day 223 · 3,428 m/s used".</summary>
+public sealed record CraftLogRow(long Id, string Text);
+
 /// <summary>One of the mission's ships in the Mission pane: its tag, name, design, the save vessel it's linked to and its Δv.</summary>
 public sealed class MissionVesselViewModel : ObservableObject
 {
@@ -92,6 +95,31 @@ public sealed class MissionVesselViewModel : ObservableObject
     }
 
     public int? JoinsAtStop { get; }
+
+    /// <summary>The linked craft's flight logs (open one in the Flight report).</summary>
+    public IReadOnlyList<CraftLogRow> CraftLogs { get; private set; } = [];
+
+    /// <summary>The linked craft's KSP alarms and, while it's the one flown, its next maneuver node.</summary>
+    public IReadOnlyList<string> CraftNotes { get; private set; } = [];
+
+    public bool HasCraftLogs => CraftLogs.Count > 0;
+    public bool HasCraftNotes => CraftNotes.Count > 0;
+
+    internal void SetCraftInfo(IReadOnlyList<CraftLogRow> logs, IReadOnlyList<string> notes)
+    {
+        if (!logs.SequenceEqual(CraftLogs))
+        {
+            CraftLogs = logs;
+            OnPropertyChanged(nameof(CraftLogs));
+            OnPropertyChanged(nameof(HasCraftLogs));
+        }
+        if (!notes.SequenceEqual(CraftNotes))
+        {
+            CraftNotes = notes;
+            OnPropertyChanged(nameof(CraftNotes));
+            OnPropertyChanged(nameof(HasCraftNotes));
+        }
+    }
 
     /// <summary>Δv this vessel flies, and what's left of it.</summary>
     public string DvText { get => _dvText; internal set => SetProperty(ref _dvText, value); }
@@ -311,7 +339,13 @@ public sealed partial class MissionBuilderViewModel
             // The Rocket pane's design is the first vessel's.
             if (e.PropertyName == nameof(SelectedDesign) && Vessels.Count > 0) Vessels[0].SyncDesign(_designPath);
         };
-        if (_sync is not null) _sync.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(SaveSync.Save)) RefreshLinkTexts(); };
+        if (_sync is not null) _sync.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SaveSync.Save)) RefreshLinkTexts();
+            if (e.PropertyName == nameof(SaveSync.SaveName)) OnPropertyChanged(nameof(WindowTitle));
+        };
+        // The craft being flown's maneuver nodes come with each read of the game.
+        if (_sync is not null) _sync.Link.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(KspLink.Game)) RefreshCraftInfo(); };
         // Every stop added to the route answers to this mission for its vessel and done mark.
         Stops.CollectionChanged += (_, e) =>
         {
@@ -396,11 +430,13 @@ public sealed partial class MissionBuilderViewModel
             {
                 only.Name = vessel.Name;
                 only.SaveVesselId = vessel.Id;
+                // No design yet: check the craft as it is now.
+                only.DesignPath ??= "vessel:" + vessel.Id;
                 OnPropertyChanged(nameof(Vessels));
                 continue;
             }
             var tag = NextTag();
-            Vessels.Add(NewVessel(new MissionVessel(tag, vessel.Name, SaveVesselId: vessel.Id)));
+            Vessels.Add(NewVessel(new MissionVessel(tag, vessel.Name, "vessel:" + vessel.Id, vessel.Id)));
         }
         VesselsChanged();
     }
@@ -451,10 +487,80 @@ public sealed partial class MissionBuilderViewModel
         {
             vessel.SetLinkText(vessel.SaveVesselId is not { } id ? "Not linked to a save vessel"
                 : save is null ? "Linked (no save read)"
-                : save.Vessels.FirstOrDefault(v => v.Id == id) is { } found ? $"Linked: {found.Name}, {found.Situation.ToLowerInvariant().Replace('_', ' ')}"
+                : save.Vessels.FirstOrDefault(v => v.Id == id) is { } found ? "Linked: " + WhereText(found)
                 : "Linked vessel isn't in the save any more");
         }
+        RefreshCraftInfo();
     }
+
+    /// <summary>"DOS-01 · orbiting Kerbol · launched Year 1, Day 223"</summary>
+    private static string WhereText(SavedVessel v)
+    {
+        var situation = v.Situation switch
+        {
+            "ORBITING" => "orbiting",
+            "SUB_ORBITAL" => "sub-orbital over",
+            "ESCAPING" => "escaping",
+            "LANDED" => "landed on",
+            "SPLASHED" => "splashed down on",
+            "PRELAUNCH" => "on the pad at",
+            "FLYING" => "flying over",
+            "DOCKED" => "docked at",
+            _ => v.Situation.ToLowerInvariant().Replace('_', ' '),
+        };
+        var where = v.Orbit?.BodyName is { } body ? $"{situation} {body}" : situation;
+        return $"{v.Name} · {where}" + (v.LaunchUt > 0 ? $" · launched {Calendar.FormatDate(v.LaunchUt)}" : "");
+    }
+
+    // ---------------- The linked craft: flight logs, alarms, nodes ----------------
+
+    private IReadOnlyList<(string Title, double Ut)> _alarms = [];
+
+    /// <summary>A linked craft's flight logs, found as the Vessels pane finds them (set by the app).</summary>
+    public Func<SavedVessel, IReadOnlyList<FlightLogSummary>> FlightsOf { get; set; } = _ => [];
+
+    /// <summary>Opens a flight log in the Flight report (the app shows it).</summary>
+    public event Action<long>? OpenLogRequested;
+
+    public RelayCommand<CraftLogRow> OpenCraftLogCommand => new(r => { if (r is not null) OpenLogRequested?.Invoke(r.Id); }, r => r is not null);
+
+    /// <summary>KSP's alarms as Mission Control last read them (live, or the kept copy).</summary>
+    public void SetAlarms(IReadOnlyList<(string Title, double Ut)> alarms)
+    {
+        _alarms = alarms;
+        RefreshCraftInfo();
+    }
+
+    /// <summary>Each linked vessel's flight logs, its alarms (titles naming it) and, while it's flown, its next node.</summary>
+    public void RefreshCraftInfo()
+    {
+        var save = _sync?.Save;
+        var now = _sync?.Now ?? 0;
+        var live = _sync?.Link.Game;
+        foreach (var vessel in Vessels)
+        {
+            if (vessel.SaveVesselId is not { } id || save?.Vessels.FirstOrDefault(v => v.Id == id) is not { } craft)
+            {
+                vessel.SetCraftInfo([], []);
+                continue;
+            }
+            var logs = FlightsOf(craft).Select(l => new CraftLogRow(l.Id,
+                $"{l.VesselName} · {Calendar.FormatDate(l.LaunchUt)} · {Format.Speed0(l.DeltaVUsed)} used" +
+                (l.Outcome == FlightLogOutcome.InFlight ? " · still flying" : ""))).ToList();
+            var notes = new List<string>();
+            foreach (var (title, ut) in _alarms.Where(a => a.Ut >= now && a.Title.Contains(craft.Name, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a.Ut))
+                notes.Add($"⏰ {title} · {Calendar.FormatDate(ut)} ({Countdown(ut - now)})");
+            if (live?.Active is { } active && active.Name == craft.Name &&
+                live.ActiveNodes.Where(n => n.Ut >= live.Ut).MinBy(n => n.Ut) is { } node)
+            {
+                var dv = Math.Sqrt(node.Prograde * node.Prograde + node.Normal * node.Normal + node.Radial * node.Radial);
+                notes.Add($"◆ Maneuver node: {Format.Speed0(dv)} · {Calendar.FormatDate(node.Ut)} ({Countdown(node.Ut - live.Ut)})");
+            }
+            vessel.SetCraftInfo(logs, notes);
+        }
+    }
+
+    private static string Countdown(double seconds) => seconds <= 0 ? "now" : "T−" + (seconds < 60 ? $"{seconds:0} s" : Calendar.FormatDuration(seconds));
 
     /// <summary>Each vessel's Δv: what it flies over the whole mission, and what's left after the steps done.</summary>
     private void RefreshVesselDv()
@@ -611,6 +717,8 @@ public sealed partial class MissionBuilderViewModel
     {
         if (_suspend) return;
         RefreshVesselDv();
+        // A craft in flight is checked against the legs it hasn't flown, so a tick changes the Rocket pane's check.
+        if (SelectedDesign?.Vessel is not null && Phases.Count > 0) CheckDesign(Phases.Sum(p => p.TotalDv));
         UpdateDirty();
     }
 

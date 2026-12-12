@@ -66,6 +66,9 @@ public partial class App : Application
                 FlightsOf = v => sync.Save is { } save ? Core.Ksp.FlightLogs.LogsOf(v, save, logs.GetAll()).ToList() : [],
             };
             recorder.LogsChanged += vessels.RefreshDetail;
+            // A mission's linked craft shows its flight logs too.
+            mission.FlightsOf = vessels.FlightsOf;
+            recorder.LogsChanged += mission.RefreshCraftInfo;
             var windows = new TransferWindowsViewModel(bodies, sync);
             var viewModel = new MainViewModel(
                 mission,
@@ -137,6 +140,13 @@ public partial class App : Application
                 if (!vessels.SelectVessel(id)) return;
                 viewModel.RequestPane(Panes.Vessels, activate: false);
                 viewModel.RequestPane(Panes.Vessel);
+            };
+            vessels.MakeMissionRequested += id => mission.NewMissionForCraft(id);
+            mission.OpenLogRequested += id =>
+            {
+                viewModel.FlightLog.SelectLog(id);
+                viewModel.RequestPane(Panes.FlightLog, activate: false);
+                viewModel.RequestPane(Panes.FlightReport);
             };
             vessels.OpenLogRequested += id =>
             {

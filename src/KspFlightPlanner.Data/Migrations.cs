@@ -323,6 +323,7 @@ internal static class Migrations
             outcome          TEXT,               -- how it ended, in a line
             is_record        INTEGER NOT NULL DEFAULT 0,   -- a past mission kept as a record, with no steps to plan
             needs            TEXT,                         -- ids of the missions it needs done first, comma-separated
+            report_json      TEXT,                         -- MissionReport: type, purpose, objectives, risks, outcome summary
             created_utc      TEXT    NOT NULL,
             updated_utc      TEXT    NOT NULL    -- last saved; the Missions list shows the most recent first
         );

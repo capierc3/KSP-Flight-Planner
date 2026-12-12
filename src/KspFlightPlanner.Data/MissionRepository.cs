@@ -22,9 +22,13 @@ public sealed record MissionInfo(long? ProgramId = null, string? Number = null, 
     /// <summary>The missions it needs done (or flying) first, by id ("JE III needs JE I and JE II in orbit").</summary>
     public IReadOnlyList<long> Needs { get; init; } = [];
 
+    /// <summary>Its report: type, purpose, objectives, risks, how it went.</summary>
+    public MissionReport Report { get; init; } = new();
+
     public bool Equals(MissionInfo? other) =>
         other is not null && ProgramId == other.ProgramId && Number == other.Number && State == other.State && StartedUt == other.StartedUt
-        && FinishedUt == other.FinishedUt && Outcome == other.Outcome && IsRecord == other.IsRecord && Needs.SequenceEqual(other.Needs);
+        && FinishedUt == other.FinishedUt && Outcome == other.Outcome && IsRecord == other.IsRecord && Needs.SequenceEqual(other.Needs)
+        && Report.Equals(other.Report);
 
     public override int GetHashCode() => HashCode.Combine(ProgramId, Number, State, StartedUt, FinishedUt, Outcome, IsRecord, Needs.Count);
 }
@@ -209,8 +213,8 @@ public sealed class MissionRepository(PlannerDatabase database)
         cmd.Transaction = tx;
         cmd.CommandText = """
             INSERT INTO saved_missions (name, definition_json, ksp_save, program_id, number, state, started_ut, finished_ut, outcome, is_record,
-                                        needs, created_utc, updated_utc)
-            VALUES ($name, $json, $active_save, $program, $number, $state, $started, $finished, $outcome, $record, $needs, $now, $now) RETURNING id;
+                                        needs, report_json, created_utc, updated_utc)
+            VALUES ($name, $json, $active_save, $program, $number, $state, $started, $finished, $outcome, $record, $needs, $report, $now, $now) RETURNING id;
             """;
         database.AddSave(cmd);
         AddMission(cmd, name, definition, info);
@@ -232,7 +236,7 @@ public sealed class MissionRepository(PlannerDatabase database)
             ? "UPDATE saved_missions SET name = $name, definition_json = $json, updated_utc = $now WHERE id = $id;"
             : """
               UPDATE saved_missions SET name = $name, definition_json = $json, program_id = $program, number = $number, state = $state,
-                  started_ut = $started, finished_ut = $finished, outcome = $outcome, is_record = $record, needs = $needs, updated_utc = $now
+                  started_ut = $started, finished_ut = $finished, outcome = $outcome, is_record = $record, needs = $needs, report_json = $report, updated_utc = $now
               WHERE id = $id;
               """;
         cmd.Parameters.AddWithValue("$id", id);
@@ -395,6 +399,13 @@ public sealed class MissionRepository(PlannerDatabase database)
         catch (JsonException) { return new ProgramReport(); }
     }
 
+    private static MissionReport ReadMissionReport(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new MissionReport();
+        try { return JsonSerializer.Deserialize<MissionReport>(json, Json) ?? new MissionReport(); }
+        catch (JsonException) { return new MissionReport(); }
+    }
+
     private static void AddMission(Microsoft.Data.Sqlite.SqliteCommand cmd, string name, MissionDefinition definition, MissionInfo info)
     {
         cmd.Parameters.AddWithValue("$name", name);
@@ -407,6 +418,7 @@ public sealed class MissionRepository(PlannerDatabase database)
         cmd.Parameters.AddWithValue("$finished", (object?)info.FinishedUt ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$outcome", (object?)info.Outcome ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$record", info.IsRecord ? 1 : 0);
+        cmd.Parameters.AddWithValue("$report", info.Report.IsEmpty ? DBNull.Value : JsonSerializer.Serialize(info.Report, Json));
         cmd.Parameters.AddWithValue("$needs", info.Needs.Count == 0 ? DBNull.Value : string.Join(",", info.Needs.Select(n => n.ToString(CultureInfo.InvariantCulture))));
     }
 
@@ -445,7 +457,7 @@ public sealed class MissionRepository(PlannerDatabase database)
     {
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "SELECT id, name, definition_json, created_utc, updated_utc, program_id, number, state, started_ut, finished_ut, outcome, is_record, needs" +
+        cmd.CommandText = "SELECT id, name, definition_json, created_utc, updated_utc, program_id, number, state, started_ut, finished_ut, outcome, is_record, needs, report_json" +
                           " FROM saved_missions" +
                           $" WHERE {PlannerDatabase.InActiveSave()}" + (id is null ? "" : " AND id = $id") + " ORDER BY updated_utc DESC, id DESC;";
         database.AddSave(cmd);
@@ -468,6 +480,7 @@ public sealed class MissionRepository(PlannerDatabase database)
             {
                 Needs = reader.IsDBNull(12) ? [] : reader.GetString(12).Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(n => long.TryParse(n, NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : 0).Where(v => v > 0).ToList(),
+                Report = ReadMissionReport(reader.IsDBNull(13) ? null : reader.GetString(13)),
             };
             // A mission needs somewhere to start and somewhere to go; a record of a past one only a start.
             if (definition?.Stops is not { Count: >= 1 } || definition.Stops.Count < 2 && !info.IsRecord) continue;

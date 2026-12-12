@@ -252,6 +252,12 @@ public partial class MainWindow : Window
             MessageBoxResult.No => false,
             _ => null,
         };
+        viewModel.Mission.ShowMissionWizard = wizard =>
+        {
+            if (new MissionWizardWindow(wizard) { Owner = this }.ShowDialog() != true) return false;
+            ShowPane(Panes.Mission); // the new mission, open in Mission Planning
+            return true;
+        };
         viewModel.Mission.ShowProgramWizard = wizard =>
         {
             if (new ProgramWizardWindow(wizard) { Owner = this }.ShowDialog() != true) return false;

@@ -127,6 +127,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <TextBox Text="{Binding Tag}" FontFamily="{StaticResource MonoFont}" FontWeight="Bold" FontSize="12" Margin="0,0,4,0" MaxLength="3"
                                          ToolTip="Its tag: steps say which vessel flies them by it" />
@@ -159,8 +160,31 @@
                                         <Hyperlink Command="{Binding DataContext.UnlinkVesselCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                    CommandParameter="{Binding}">unlink</Hyperlink>
                                     </TextBlock>
-                                    <TextBlock Text="{Binding LinkText}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    <TextBlock Text="{Binding LinkText}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                               ToolTip="{Binding LinkText}" />
                                 </DockPanel>
+                                <!-- The linked craft: its flight logs, KSP alarms and next node. -->
+                                <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3,0,0">
+                                    <ItemsControl ItemsSource="{Binding CraftLogs}" Visibility="{Binding HasCraftLogs, Converter={StaticResource BoolToVisibility}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock FontSize="11" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="Flight log: " Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    <Hyperlink Command="{Binding DataContext.OpenCraftLogCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               CommandParameter="{Binding}" ToolTip="Open it in the Flight report"><Run Text="{Binding Text}" /></Hyperlink>
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{Binding CraftNotes}" Visibility="{Binding HasCraftNotes, Converter={StaticResource BoolToVisibility}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" FontFamily="{StaticResource MonoFont}" FontSize="11" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                             </Grid>
                         </Border>
                     </DataTemplate>

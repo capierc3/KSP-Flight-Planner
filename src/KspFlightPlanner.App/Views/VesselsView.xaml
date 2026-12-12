@@ -246,6 +246,9 @@
                     <StackPanel Grid.Column="2" Grid.IsSharedSizeScope="True">
                         <TextBlock Text="Status" Style="{StaticResource SectionHeader}" />
                         <ItemsControl ItemsSource="{Binding Status}" ItemTemplate="{StaticResource FactRow}" />
+                        <Button Content="Make a mission for it…" Command="{Binding MakeMissionCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                Padding="10,2" FontSize="12" Visibility="{Binding CanMakeMission, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="Write up the mission this craft is flying: the New Mission wizard opens with it as vessel A and the stops it has passed ticked" />
 
                         <!-- Its flights in the flight log: pick one to open its report. -->
                         <TextBlock Text="{Binding FlightsTitle}" Style="{StaticResource SectionHeader}" />

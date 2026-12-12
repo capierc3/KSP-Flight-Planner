@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using KspFlightPlanner.Core;
 using KspFlightPlanner.Data;
+using KspFlightPlanner.Core.Ksp;
 
 namespace KspFlightPlanner.App.ViewModels;
 
@@ -104,7 +105,10 @@ public sealed partial class MissionBuilderViewModel
         }
     }
 
-    public string WindowTitle => $"{_missionName}{(IsDirty ? " *" : "")} — KSP Flight Planner {BuildInfo.TitleVersion}";
+    /// <summary>"Protogen — KSP Flight Planner 0.3.12": the linked save, and a note while the open mission has unsaved changes.</summary>
+    public string WindowTitle =>
+        (_sync?.SaveName is { Length: > 0 } save ? $"{save} — " : "") + $"KSP Flight Planner {BuildInfo.TitleVersion}" +
+        (IsDirty ? $"  ·  {_missionName}: unsaved changes" : "");
 
     /// <summary>Every saved mission, most recently saved first.</summary>
     public ObservableCollection<SavedMissionItem> SavedMissions { get; } = [];
@@ -235,7 +239,7 @@ public sealed partial class MissionBuilderViewModel
         NewMissionInProgramCommand = new RelayCommand(() =>
         {
             if (!ConfirmDiscard()) return;
-            NewMission(InfoInTreeProgram(new MissionInfo()));
+            if (!NewMissionFromWizard(_treeProgram?.Id)) NewMission(InfoInTreeProgram(new MissionInfo()));
         });
         // A past mission written up after the fact: done, its date and outcome typed in, vessels linked from the save.
         RecordMissionCommand = new RelayCommand(() =>
@@ -266,6 +270,51 @@ public sealed partial class MissionBuilderViewModel
         RefreshSavedMissions();
         TreeSelected(MissionTree.FirstOrDefault(n => n.Program?.Id == id));
         if (wizard.FirstMissionNow) NewMissionInProgramCommand.Execute(null);
+    }
+
+    /// <summary>Set by the window: shows the New Mission wizard; true when the user pressed Create.</summary>
+    public Func<MissionWizardViewModel, bool>? ShowMissionWizard { get; set; }
+
+    /// <summary>
+    /// The New Mission wizard: makes the mission as a Draft from what was filled in (rough route, vessels, report) and
+    /// opens it. False when there's no wizard to show (tests, no map yet), so the caller makes a blank mission instead.
+    /// </summary>
+    private bool NewMissionFromWizard(long? programId, string? flyingCraftId = null)
+    {
+        if (_missions is null || _map is null || ShowMissionWizard is null) return false;
+        var designs = DesignChoices.Where(c => c.Design is not null).Select(c => (c.Path, c.Title)).ToList();
+        var used = _missions.LinkedVessels();
+        var craft = _sync?.Save?.Vessels
+            .Where(v => v.Id.Length > 0 && v.Type is not ("Debris" or "Flag" or "SpaceObject" or "Unknown"))
+            .OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(v => new MissionWizardViewModel.WizardCraft(v.Id, v.Name, used.GetValueOrDefault(v.Id), CraftNowOf(v), v.LaunchUt))
+            .ToList() ?? [];
+        var wizard = new MissionWizardViewModel(_map, _missions.GetPrograms(), programId, p => _missions.NextNumber(p), _missions.GetAll(), designs, craft,
+            _sync?.Now, flyingCraftId);
+        if (!ShowMissionWizard(wizard)) return true; // cancelled: the open mission stays
+        var id = _missions.Add(wizard.ResultName, wizard.ToDefinition(), wizard.ToInfo());
+        if (_missions.Get(id) is not { } saved) return true;
+        OpenMission(saved);
+        SaveMission(); // keeps the default phases worked out on opening
+        return true;
+    }
+
+    /// <summary>
+    /// "Make a mission for it": the New Mission wizard, started as a mission already flown by this craft of the save. True
+    /// when the wizard could be shown (the user may still cancel).
+    /// </summary>
+    public bool NewMissionForCraft(string vesselId)
+    {
+        if (!ConfirmDiscard()) return true;
+        return NewMissionFromWizard(_treeProgram?.Id, vesselId);
+    }
+
+    /// <summary>Where a craft of the save is, for writing up a mission it's already flying; null for one not launched.</summary>
+    private static CraftNow? CraftNowOf(SavedVessel v)
+    {
+        if (v.Orbit?.BodyName is not { } body) return null;
+        var landed = v.Situation is "LANDED" or "SPLASHED" or "PRELAUNCH";
+        return new CraftNow(v.Name, body, landed, !landed && v.Orbit.IsClosed);
     }
 
     /// <summary>A program was just added (its id), so the view can put the name box in front.</summary>

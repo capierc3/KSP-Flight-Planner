@@ -86,6 +86,47 @@ ticks it).
 
 *Record a past mission* uses pages 1–3, then dates and outcome.
 
+**As built (0.3.12).** File › New Mission (Ctrl+N), ＋ Mission in Saved missions and the New Program wizard's "first
+mission now" all open it, in the program picked in the tree (or just made).
+- *Identity:* name, program, number (the program's next, until typed over), type (follows the route — lands and comes
+  home is a sample return — until picked) and purpose. The patch waits for flags (phase 3).
+- *Route:* starts on the pad or already in low orbit of home; destinations in order, each a body and fly by / orbit
+  (low) / land; comes home to low orbit, to the surface, or not at all. "Use the program's destinations" makes one
+  orbit stop per program destination. The stops it makes show as you pick (`RoughRoute` in
+  `MissionReport.cs`), with a note for a body that isn't on the Δv map. Picking a program moves the untouched first
+  stop to the program's main destination.
+- *Spacecraft:* vessels A, B…, each a name, a design and (optionally) the craft in the save it is; the name falls back
+  to the craft's or design's.
+- *Objectives:* lines, each tagged with a program objective (OBJ-01 …) or milestone it serves; success criteria.
+- *Needs:* the program's other missions, ticked.
+- *Create mission* saves it as a Draft (with its report in `saved_missions.report_json`) and opens it in Mission
+  Planning with the default phases. Not yet: the record path (＋ Record still makes a blank past mission) and showing
+  the report (phase 5).
+
+### A mission already flying
+
+Missions can be written up after launch, for a craft already in the save (0.3.12).
+- *Starting it:* the wizard's route page has a third start, **Already flying: [craft]**, and a craft's Vessel page has
+  **Make a mission for it…**, which opens the wizard with that craft picked.
+- *The route:* the rough route from home's surface, plus a stop where the craft has got to if the route has none, with
+  the stops up to it ticked (`UnderWay` in `MissionReport.cs`). It goes by the body whose sphere the craft is in, and
+  whether it's landed, on a closed orbit or passing:
+  - on home's surface: nothing flown;
+  - in orbit around home: up to home's low orbit;
+  - at a destination: up to its intercept (passing), low orbit (in orbit) or surface (landed);
+  - anywhere else outside home's sphere (escaping home, round the star, a planet off the route): up to home's escape,
+    taken to be on the way to the first destination; destinations already visited are ticked by hand;
+  - at one of home's moons off the route: nothing ticked, with a note to tick by hand.
+- *What's made:* vessel A is linked to the craft; the mission is In flight from the craft's launch time (the save's
+  `lct`); the ticks are "marked by you" at the game time the mission was made.
+- *The linked craft in the Mission pane:* each linked vessel's card shows where it is and when it launched (from the
+  save), its flight logs (found as the Vessels pane finds them, through renames; click to open the Flight report),
+  KSP alarms whose title names it (as Mission Control last read them), and its next maneuver node while it's the craft
+  being flown (kRPC only reads the active vessel's nodes).
+- *The Rocket pane* checks a craft in flight against the legs it hasn't flown: legs to stops ticked done are left
+  out, so a craft already in orbit isn't checked against the launch it made. A saved design is still checked against
+  the whole mission.
+
 ## Flags
 
 KSP reads PNG flags (256 × 160) from any `Flags` folder under GameData, at start-up only. A program's flag (or a
@@ -101,7 +142,7 @@ the app needs the add-on (see [UI-OVERHAUL.md, "Add-on work still needed"](UI-OV
 2. **Program report:** its page in Mission Planning, sections editable in place, statistics and registry worked
    out; Markdown export.
 3. **Flags:** upload, crop, Send to KSP; shown in the reports and Mission Control.
-4. **Mission data and the New Mission wizard**, with the rough route.
+4. **Mission data and the New Mission wizard**, with the rough route. *Built in 0.3.12, see above.*
 5. **Mission report:** sections, outcome, log.
 6. **Worked-out ticks:** milestones and destination status from missions and the save.
 7. Later: science results per mission and program; suggested risks.
