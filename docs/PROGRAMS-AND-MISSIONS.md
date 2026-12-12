@@ -127,11 +127,59 @@ Missions can be written up after launch, for a craft already in the save (0.3.12
   out, so a craft already in orbit isn't checked against the launch it made. A saved design is still checked against
   the whole mission.
 
+## Report pages
+
+A program and a mission each get a page that reads as their report and is edited in place after creation (built in
+0.3.13; phases 2 and 5 below). The Program report opens from **Program report** under a program picked in Saved
+missions, or from "program report ›" on a Mission report; it shows the program picked in the tree, or the open
+mission's. Double-click a mission in its registry to open that mission's report.
+
+**Mission report** (document "Mission report", in Mission Planning and Mission Control, for the open mission):
+- *Header:* patch, number, name, program, type, state, launch date and mission time; the stops done of the stops.
+- *Purpose, objectives* (each ticked done by hand, with what it serves in the program), *success criteria*, *risks &
+  dependencies*, *outcome* (Success / Partial / Failure / Lost, and a summary). All editable; saved with the mission
+  (Ctrl+S, as route edits are).
+- *Now:* each vessel's place from the save, its next node and KSP alarms with countdowns, and the next burn of the
+  flight flying the mission.
+- *Flight logs:* the linked craft's logs, opening in the Flight report.
+- *Route:* the stops, ticked or not, and the Δv still to fly.
+- *Needs:* the missions it needs first, and their state.
+
+**Program report** (document "Program report", for the program picked in Saved missions or Mission Control):
+- *Header:* flag, name, code, motto, status, type, crew, classification, director, established.
+- *Overview, objectives* (ticked by hand), *milestones* (picked ones tick themselves later, phase 6; written ones by
+  hand), *destinations* with their status worked out from missions (Proposed / Initiated / Visited), *risks*, *success
+  criteria*, *related programs*. All editable; a program saves as you edit.
+- *Mission registry:* the program's missions with number, name, type, state, vessels and dates; open one.
+- *Statistics:* missions by state, stops flown, bodies visited (worked out in `ProgramDocument`, Data project).
+- *Export to Markdown.* A destination is *Initiated* once a mission past Draft has a stop there, *Visited* once a
+  stop there is ticked done. The registry sorts numbers as numbers (FROST-2 before FROST-10, JE IV before JE X).
+
+## Import and export
+
+A mission (or a whole program) goes to one file, `<name>.kspmission`, a zip with a `manifest.json` (format, level, app
+version) and JSON for what it holds. Three levels, picked on export:
+
+| Level | What goes in |
+|---|---|
+| **Brief** | Name, number, type, purpose, objectives, success criteria, risks; a program's report. |
+| **Plan** | Brief, plus the route (stops, places it uses, leg tools), phases, vessels (tags, names, design names) and what each mission needs (by number). |
+| **Full** | Plan, plus each vessel's craft file and the program and mission flags. |
+
+Never exported: links to vessels in a save, done ticks, flight logs, dates and outcome (they belong to the save they
+happened in). Importing shows what the file holds, then adds the missions as Drafts to a program picked (or one made
+from the file), numbered after the program's own; places become the mission's own; craft files are copied into the
+linked save's `Ships/VAB` (or `SPH`), never over an existing file (a clash gets " (imported)"), after asking.
+
 ## Flags
 
 KSP reads PNG flags (256 × 160) from any `Flags` folder under GameData, at start-up only. A program's flag (or a
-mission's patch) is uploaded as any image, cropped to 3:2 with a preview, and kept with it. **Send to KSP** writes it
-to `GameData/KspFlightPlanner/Flags/<code>.png` (FROST.png, FROST-01.png); a new flag shows after KSP restarts.
+mission's patch) is picked as any picture on its report page (the box left of the title) and kept with it in the
+database as a 256 × 160 PNG: a picture near that shape is scaled to it; one far off asks whether to crop its middle
+to fill the flag or fit all of it with see-through edges (`Services/FlagImage.cs`). A saved mission's patch is stored
+at once, an unsaved one's with its first save; a program's at once. **Send to KSP** writes it
+to `GameData/KspFlightPlanner/Flags/<code>.png` (FROST.png, FROST-01.png), after asking, replacing one it sent before
+under that name; a new flag shows after KSP restarts.
 It's then in KSP's pickers (agency flag, a craft's flag in the editors, planted flags). Setting a craft's flag from
 the app needs the add-on (see [UI-OVERHAUL.md, "Add-on work still needed"](UI-OVERHAUL.md#add-on-work-still-needed)).
 
@@ -139,10 +187,13 @@ the app needs the add-on (see [UI-OVERHAUL.md, "Add-on work still needed"](UI-OV
 
 1. **Program data and the New Program wizard** (pages 1–4 and 6; the mission choice opens today's blank mission
    until phase 4).
-2. **Program report:** its page in Mission Planning, sections editable in place, statistics and registry worked
-   out; Markdown export.
-3. **Flags:** upload, crop, Send to KSP; shown in the reports and Mission Control.
+2. **Program report:** its page (see "Report pages"), sections editable in place, statistics and registry worked
+   out; Markdown export. *Built in 0.3.13.*
+3. **Flags:** upload, crop, Send to KSP; shown in the reports. *Built in 0.3.13 (Mission Control and the tree don't
+   show them yet).*
 4. **Mission data and the New Mission wizard**, with the rough route. *Built in 0.3.12, see above.*
-5. **Mission report:** sections, outcome, log.
+5. **Mission report:** its page (see "Report pages"): sections, objectives ticked, outcome, now, logs. *Built in
+   0.3.13.*
 6. **Worked-out ticks:** milestones and destination status from missions and the save.
-7. Later: science results per mission and program; suggested risks.
+7. **Import and export** (see above): Brief, Plan, Full.
+8. Later: science results per mission and program; suggested risks.

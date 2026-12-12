@@ -142,6 +142,11 @@ public partial class App : Application
                 viewModel.RequestPane(Panes.Vessel);
             };
             vessels.MakeMissionRequested += id => mission.NewMissionForCraft(id);
+            if (mission.ProgramReport is { } programReport)
+                programReport.OpenMissionRequested += id =>
+                {
+                    if (mission.OpenMissionById(id)) viewModel.RequestPane(Panes.MissionReport);
+                };
             mission.OpenLogRequested += id =>
             {
                 viewModel.FlightLog.SelectLog(id);

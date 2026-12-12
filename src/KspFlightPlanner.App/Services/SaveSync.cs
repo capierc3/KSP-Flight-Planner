@@ -320,6 +320,9 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
 
     public string? SaveName => _settings.KspSaveName;
 
+    /// <summary>The KSP folder (holds GameData and saves), when set.</summary>
+    public string? InstallPath => _settings.KspInstallPath;
+
     public string? PersistentPath =>
         _settings.KspInstallPath is { } install && _settings.KspSaveName is { } save ? KspSaveReader.PersistentPath(install, save) : null;
 

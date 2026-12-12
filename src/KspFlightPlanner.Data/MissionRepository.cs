@@ -370,6 +370,39 @@ public sealed class MissionRepository(PlannerDatabase database)
         cmd.ExecuteNonQuery();
     }
 
+    // ---------------- Flags ----------------
+
+    /// <summary>A program's flag (PNG), or null.</summary>
+    public byte[]? GetProgramFlag(long id) => GetFlag("programs", id);
+
+    /// <summary>Sets (or with null clears) a program's flag.</summary>
+    public void SetProgramFlag(long id, byte[]? png) => SetFlag("programs", id, png);
+
+    /// <summary>A mission's patch (PNG), or null.</summary>
+    public byte[]? GetMissionFlag(long id) => GetFlag("saved_missions", id);
+
+    /// <summary>Sets (or with null clears) a mission's patch.</summary>
+    public void SetMissionFlag(long id, byte[]? png) => SetFlag("saved_missions", id, png);
+
+    private byte[]? GetFlag(string table, long id)
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"SELECT flag_png FROM {table} WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteScalar() as byte[];
+    }
+
+    private void SetFlag(string table, long id, byte[]? png)
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"UPDATE {table} SET flag_png = $png WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$png", (object?)png ?? DBNull.Value);
+        cmd.ExecuteNonQuery();
+    }
+
     /// <summary>Deletes a program; its missions stay, with no program.</summary>
     public void DeleteProgram(long id)
     {

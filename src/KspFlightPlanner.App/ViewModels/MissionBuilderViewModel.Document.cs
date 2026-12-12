@@ -82,6 +82,7 @@ public sealed partial class MissionBuilderViewModel
         {
             if (!SetProperty(ref _missionName, value)) return;
             OnPropertyChanged(nameof(WindowTitle));
+            OnPropertyChanged(nameof(ReportTitle));
             UpdateDirty();
         }
     }
@@ -165,6 +166,27 @@ public sealed partial class MissionBuilderViewModel
             SavedMissionItem mission => mission.Mission.Info.ProgramId is { } id ? _missions?.GetPrograms().FirstOrDefault(p => p.Id == id) : null,
             _ => _treeProgram,
         };
+        // The Program report follows the program picked (or the program of the mission picked).
+        if (_treeProgram is not null) ProgramReport?.Show(_treeProgram);
+    }
+
+    /// <summary>The program picked in Saved missions, or the open mission's, as a report (null without a missions store).</summary>
+    public ProgramReportViewModel? ProgramReport { get; }
+
+    /// <summary>The Program report saved its program: the tree and pickers show its new name and code.</summary>
+    private void ProgramSavedFromReport(MissionProgram program)
+    {
+        if (MissionTree.FirstOrDefault(n => n.Program?.Id == program.Id) is { } node)
+        {
+            node.Program = program;
+            node.Title = program.Name;
+        }
+        if (_treeProgram?.Id == program.Id) _treeProgram = program;
+        if (_selectedProgramNode?.Program?.Id == program.Id)
+            foreach (var name in new[] { nameof(ProgramName), nameof(ProgramCode), nameof(ProgramNotes) }) OnPropertyChanged(name);
+        RefreshPrograms();
+        HeaderChanged(); // the report's subtitle names the program
+        LoadReport();    // what objectives can serve comes from the program
     }
 
     public string ProgramName
@@ -199,6 +221,7 @@ public sealed partial class MissionBuilderViewModel
         node.Title = edited.Name;
         _treeProgram = edited;
         RefreshPrograms();
+        if (ProgramReport?.ProgramId == edited.Id) ProgramReport.Refresh();
     }
 
     public RelayCommand NewProgramCommand { get; private set; } = null!;
@@ -377,12 +400,24 @@ public sealed partial class MissionBuilderViewModel
     {
         Load(mission.Id, mission.Name, mission.Definition, mission.Info);
         _settings?.SaveLastMissionId(mission.Id);
+        // The Program report shows the open mission's program.
+        if (mission.Info.ProgramId is { } programId && ProgramReport?.ProgramId != programId)
+            ProgramReport?.Show(_missions?.GetPrograms().FirstOrDefault(p => p.Id == programId));
+    }
+
+    /// <summary>Opens a saved mission by id (from the Program report's registry); false if it couldn't be opened.</summary>
+    public bool OpenMissionById(long id)
+    {
+        if (SavedMissions.FirstOrDefault(m => m.Mission.Id == id) is not { } item || !OpenMissionCommand.CanExecute(item)) return false;
+        OpenMissionCommand.Execute(item);
+        return true;
     }
 
     private void Load(long? id, string name, MissionDefinition definition, MissionInfo? info = null)
     {
         if (_map is null) return;
         _missionId = id;
+        LoadFlag();
         _missionName = name;
         _notes = definition.Notes ?? "";
         _useAerobraking = definition.UseAerobraking;
@@ -427,12 +462,15 @@ public sealed partial class MissionBuilderViewModel
         var name = DisplayName;
         var definition = ToDefinition();
         if (_missionId is not { } id || !_missions.Update(id, name, definition, _info)) _missionId = _missions.Add(name, definition, _info);
+        if (_flagWaiting) _missions.SetMissionFlag(_missionId.Value, _flagPng);
+        _flagWaiting = false;
         _missionName = name;
         OnPropertyChanged(nameof(MissionName));
         OnPropertyChanged(nameof(MissionId));
         _settings?.SaveLastMissionId(_missionId);
         MarkSaved();
         RefreshSavedMissions();
+        ProgramReport?.RefreshWorkedOut();
         return true;
     }
 

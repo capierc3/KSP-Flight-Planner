@@ -1,7 +1,8 @@
 <UserControl x:Class="KspFlightPlanner.App.Views.MissionListView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="clr-namespace:KspFlightPlanner.App.ViewModels">
+             xmlns:vm="clr-namespace:KspFlightPlanner.App.ViewModels"
+             xmlns:app="clr-namespace:KspFlightPlanner.App">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </UserControl.Resources>
@@ -78,8 +79,13 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Button Content="Delete program" Command="{Binding DeleteProgramCommand}" Style="{StaticResource ToolButton}" HorizontalAlignment="Right" Margin="0,4,0,0"
-                        ToolTip="Its missions are kept, with no program" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+                    <Button Content="Program report" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.ProgramReport}"
+                            Style="{StaticResource ToolButton}" Margin="0,0,6,0"
+                            ToolTip="The program as a report: objectives, milestones, destinations, risks and its missions, all editable" />
+                    <Button Content="Delete program" Command="{Binding DeleteProgramCommand}" Style="{StaticResource ToolButton}"
+                            ToolTip="Its missions are kept, with no program" />
+                </StackPanel>
             </StackPanel>
         </Border>
 

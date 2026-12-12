@@ -216,6 +216,7 @@ public sealed partial class MissionBuilderViewModel
             if (value.Program is { } program && string.IsNullOrWhiteSpace(_info.Number) && _missions is not null)
                 _info = _info with { Number = _missions.NextNumber(program) };
             HeaderChanged();
+            LoadReport(); // what objectives can serve comes from the program
         }
     }
 
@@ -294,6 +295,7 @@ public sealed partial class MissionBuilderViewModel
     {
         foreach (var name in new[] { nameof(SelectedProgram), nameof(Number), nameof(SelectedState), nameof(Outcome), nameof(IsRecord), nameof(ShowsEnd) })
             OnPropertyChanged(name);
+        RefreshReportHeader();
         UpdateDirty();
     }
 
@@ -341,7 +343,7 @@ public sealed partial class MissionBuilderViewModel
         };
         if (_sync is not null) _sync.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(SaveSync.Save)) RefreshLinkTexts();
+            if (e.PropertyName == nameof(SaveSync.Save)) { RefreshLinkTexts(); RefreshReportHeader(); }
             if (e.PropertyName == nameof(SaveSync.SaveName)) OnPropertyChanged(nameof(WindowTitle));
         };
         // The craft being flown's maneuver nodes come with each read of the game.
@@ -368,6 +370,7 @@ public sealed partial class MissionBuilderViewModel
         RefreshNeeds();
         foreach (var name in new[] { nameof(StartedText), nameof(FinishedText), nameof(DateError) }) OnPropertyChanged(name);
         HeaderChanged();
+        LoadReport();
     }
 
     private MissionVesselViewModel NewVessel(MissionVessel vessel) =>
@@ -717,6 +720,7 @@ public sealed partial class MissionBuilderViewModel
     {
         if (_suspend) return;
         RefreshVesselDv();
+        RefreshReportHeader();
         // A craft in flight is checked against the legs it hasn't flown, so a tick changes the Rocket pane's check.
         if (SelectedDesign?.Vessel is not null && Phases.Count > 0) CheckDesign(Phases.Sum(p => p.TotalDv));
         UpdateDirty();

@@ -305,6 +305,7 @@ internal static class Migrations
             code         TEXT    NOT NULL DEFAULT '',   -- short code missions are numbered with (JE)
             notes        TEXT,               -- its overview
             report_json  TEXT,               -- ProgramReport: status, type, destinations, objectives, milestones, risks…
+            flag_png     BLOB,               -- its flag, 256 × 160 PNG as KSP shows flags
             ksp_save     TEXT,               -- the KSP save it belongs to; NULL = shared by every save
             sort_order   INTEGER NOT NULL DEFAULT 0,
             created_utc  TEXT    NOT NULL
@@ -324,6 +325,7 @@ internal static class Migrations
             is_record        INTEGER NOT NULL DEFAULT 0,   -- a past mission kept as a record, with no steps to plan
             needs            TEXT,                         -- ids of the missions it needs done first, comma-separated
             report_json      TEXT,                         -- MissionReport: type, purpose, objectives, risks, outcome summary
+            flag_png         BLOB,                         -- its patch, 256 × 160 PNG as KSP shows flags
             created_utc      TEXT    NOT NULL,
             updated_utc      TEXT    NOT NULL    -- last saved; the Missions list shows the most recent first
         );

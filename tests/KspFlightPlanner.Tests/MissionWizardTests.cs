@@ -157,6 +157,24 @@ public sealed class MissionWizardTests : IDisposable
     }
 
     [Fact]
+    public void Ticking_an_objective_on_the_report_is_kept_and_counts_as_a_change()
+    {
+        var repo = new MissionRepository(_db);
+        var report = new MissionReport { Objectives = [new("Orbit Duna"), new("Map Ike")] };
+        var id = repo.Add("Duna Pathfinder", new MissionDefinition([new("kerbin.surface"), new("duna.lo")], [], []), new MissionInfo { Report = report });
+        var saved = repo.Get(id)!;
+
+        var ticked = saved.Info with { Report = report with { Objectives = [new("Orbit Duna", Done: true), new("Map Ike")] }, Outcome = "Partial success" };
+        Assert.NotEqual(saved.Info, ticked); // the report page's Save lights up
+        repo.Update(id, saved.Name, saved.Definition, ticked);
+
+        var again = repo.Get(id)!.Info;
+        Assert.True(again.Report.Objectives[0].Done);
+        Assert.False(again.Report.Objectives[1].Done);
+        Assert.Equal("Partial success", again.Outcome);
+    }
+
+    [Fact]
     public void A_mission_with_no_report_reads_back_an_empty_one()
     {
         var repo = new MissionRepository(_db);

@@ -193,6 +193,9 @@
 
             <DockPanel Margin="0,0,0,6">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="Report" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.MissionReport}"
+                            Style="{StaticResource SmallButton}" Margin="0,0,6,0"
+                            ToolTip="Open the Mission report: purpose, objectives, risks, outcome, and where its vessels are now" />
                     <Button Content="Reverse" Command="{Binding ReverseStopsCommand}" Style="{StaticResource SmallButton}"
                             ToolTip="Flip the route (e.g. plan the trip home)" />
                     <Button Content="Check the ship" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Engineering}"

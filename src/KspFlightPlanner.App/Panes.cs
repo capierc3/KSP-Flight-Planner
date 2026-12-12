@@ -82,6 +82,8 @@ public static class Panes
     public const string Science = "science";
     public const string RelayGroups = "relaygroups";
     public const string Overview = "overview";
+    public const string MissionReport = "missionreport";
+    public const string ProgramReport = "programreport";
 
     private const Workspace Control = Workspace.MissionControl;
     private const Workspace Build = Workspace.Engineering;
@@ -127,6 +129,10 @@ public static class Panes
         new(Windows, "Transfer windows", false, Plan, vm => new TransferWindowsView { DataContext = vm.Windows })
             { Shared = true, OpensOnRight = true, Hint = "The next launch window to each planet, soonest first" },
         new(Legs, "Legs & phases", true, Plan, vm => new MissionLegsView { DataContext = vm.Mission }),
+        new(MissionReport, "Mission report", true, Plan, vm => new MissionReportView { DataContext = vm.Mission })
+            { Shared = true, Hint = "The open mission as a report: purpose, objectives, risks, outcome, and where its vessels are now" },
+        new(ProgramReport, "Program report", true, Plan, vm => new ProgramReportView { DataContext = vm.Mission.ProgramReport })
+            { Shared = true, Hint = "The program picked in Saved missions (or the open mission's) as a report: objectives, milestones, destinations, its missions" },
         new(DvMap, "Δv map", true, Plan, vm => new DvMapView { DataContext = vm.Mission }),
         new(Transfer, "Transfer Planner", true, Plan, vm => new TransferPlannerView { DataContext = vm.Transfer }),
         new(Rendezvous, "Rendezvous", true, Plan, vm => new RendezvousView { DataContext = vm.Rendezvous }),

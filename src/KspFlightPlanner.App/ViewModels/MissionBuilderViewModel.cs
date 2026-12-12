@@ -8,7 +8,7 @@ using KspFlightPlanner.Data;
 
 namespace KspFlightPlanner.App.ViewModels;
 
-public sealed partial class MissionBuilderViewModel : ObservableObject
+public sealed partial class MissionBuilderViewModel : ObservableObject, IFlagOwner
 {
     private readonly DvMapRepository _maps;
     private readonly CustomLocationRepository _locations;
@@ -39,6 +39,11 @@ public sealed partial class MissionBuilderViewModel : ObservableObject
         _surfaceBakes = bakes;
         _flights = flights;
         _missions = missions;
+        if (missions is not null)
+        {
+            ProgramReport = new ProgramReportViewModel(missions, () => _map, () => sync?.Now, () => sync?.InstallPath);
+            ProgramReport.Saved += ProgramSavedFromReport;
+        }
         // Flags, landed craft and waypoints in the save are landing spots: keep the pickers in step with the game.
         _sync = sync;
         // Craft in flight can be checked too: their fuel changes with the save.
@@ -962,6 +967,7 @@ public sealed partial class MissionBuilderViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(RouteSummary));
+        RefreshReportHeader();
         OnPropertyChanged(nameof(AddAfterText));
         OnPropertyChanged(nameof(RouteEdgeKeys));
         OnPropertyChanged(nameof(StopKeys));

@@ -277,6 +277,7 @@ public partial class MainWindow : Window
         viewModel.Sync.OtherSaveFound += () => Dispatcher.BeginInvoke(AskToSwitchSave);
         Closing += (_, e) =>
         {
+            viewModel.Mission.ProgramReport?.SaveNow(); // a program's last edit, if still waiting
             if (!viewModel.Mission.ConfirmDiscard())
             {
                 e.Cancel = true;
