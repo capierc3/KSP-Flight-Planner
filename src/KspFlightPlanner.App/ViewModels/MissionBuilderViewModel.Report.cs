@@ -53,7 +53,7 @@ public sealed record ReportStopRow(int Number, string Place, bool Done, string D
 /// <summary>
 /// The open mission as a report (docs/PROGRAMS-AND-MISSIONS.md, "Report pages"): its header, the written sections
 /// (purpose, objectives, success criteria, risks, outcome) edited in place, and where it stands now. Edits are part of
-/// the open mission: unsaved until Ctrl+S, like a route change.
+/// the open mission: saved with it (on their own once the mission has been saved), like a route change.
 /// </summary>
 public sealed partial class MissionBuilderViewModel
 {

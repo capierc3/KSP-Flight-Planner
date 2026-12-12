@@ -11,8 +11,25 @@ namespace KspFlightPlanner.App;
 
 public partial class App : Application
 {
+    /// <summary>
+    /// A fault in the window's own code (a click handler, a binding) is written to crash.log beside the database and shown,
+    /// and the app carries on: losing the window over one bad click costs more than the half-done action it was on.
+    /// </summary>
+    private void OnUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        var log = Path.Combine(Path.GetDirectoryName(PlannerDatabase.DefaultPath())!, "crash.log");
+        try { File.AppendAllText(log, $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss}  v{typeof(App).Assembly.GetName().Version}\n{e.Exception}\n\n"); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        e.Handled = true;
+        MessageBox.Show($"Something went wrong: {e.Exception.Message}\n\nThe planner kept running; what you were doing may not have finished. Details are in\n{log}",
+            "KSP Flight Planner", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
     private void OnStartup(object sender, StartupEventArgs e)
     {
+        DispatcherUnhandledException += OnUnhandledException;
+        FieldFocus.Hook();
         SelectAllOnFocus();
         HideClearButtons();
         try

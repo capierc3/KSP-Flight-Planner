@@ -36,10 +36,10 @@ public sealed record ScienceCellView(string Text, string Detail, bool Pays, bool
 public sealed record ScienceRowView(string Biome, string Total, IReadOnlyList<ScienceCellView> Cells, bool IsAnywhere);
 
 /// <summary>One of the best places to scan.</summary>
-public sealed record SciencePlaceView(string Value, string Where, string Experiments);
+public sealed record SciencePlaceView(string Value, string Where, string Experiments, string Detail);
 
 /// <summary>One upcoming pass of the picked vessel: when, over where, and what a run pays then.</summary>
-public sealed record SciencePassView(string When, string Value, string Where, string Experiments, bool IsNow);
+public sealed record SciencePassView(string When, string Value, string Where, string Experiments, bool IsNow, string Detail);
 
 /// <summary>
 /// Tools › Science (docs/SCIENCE.md): what's still left to collect at a body, per biome and situation, for the experiments
@@ -407,6 +407,7 @@ public sealed class ScienceViewModel : ObservableObject
         var table = ScienceGaps.Table(body, experiments, save.ScienceSubjects, ScienceGaps.Carried(save),
             ScienceGaps.TransmitFractions(_vessel?.Vessel, catalog), CountingMode);
         Columns = table.Situations.Select(ScienceGaps.Label).ToList();
+        OnPropertyChanged(nameof(ValueUnit));
         Rows = table.Rows.Select(r => new ScienceRowView(
             r.IsMiniBiome ? $"{r.Biome} (KSC)" : r.Biome,
             Show(r.Recovered, r.Sent),
@@ -418,7 +419,7 @@ public sealed class ScienceViewModel : ObservableObject
             .OrderByDescending(x => x.Cell.NextRun).Take(8)
             .Select(x => new SciencePlaceView(Show(x.Cell.Recovered, x.Cell.Sent),
                 x.Row.Biome == ScienceGapTable.AnywhereRow ? $"{ScienceGaps.Label(x.Cell.Situation)}, anywhere" : $"{x.Row.Biome}, {ScienceGaps.Label(x.Cell.Situation).ToLowerInvariant()}",
-                string.Join(", ", x.Cell.Entries.Where(e => e.NextRun >= 0.05).OrderByDescending(e => e.NextRun).Select(e => $"{e.Title} {Show(e.Recovered, e.Sent)}"))))
+                Top(x.Cell.Entries), Breakdown(x.Cell.Entries)))
             .ToList();
 
         var who = _vessel?.Vessel is { } v ? v.Name : "One run of every experiment";
@@ -481,8 +482,7 @@ public sealed class ScienceViewModel : ObservableObject
             p.StartUt <= now + 1 ? $"now, for {Span(p.EndUt - now)}" : $"in {Span(p.StartUt - now)}, for {Span(p.EndUt - p.StartUt)}",
             Show(p.Entries.Sum(e => e.Recovered), p.Entries.Sum(e => e.Sent)),
             $"{p.Biome ?? "anywhere"}, {ScienceGaps.Label(p.Situation).ToLowerInvariant()}",
-            string.Join(", ", p.Entries.Where(e => e.NextRun >= 0.05).OrderByDescending(e => e.NextRun).Select(e => $"{e.Title} {Show(e.Recovered, e.Sent)}")),
-            p.StartUt <= now + 1)).ToList();
+            Top(p.Entries), p.StartUt <= now + 1, Breakdown(p.Entries))).ToList();
         PassesNote = passes.Count == 0
             ? $"Nothing aboard {vessel.Name} pays {PaysAtLeast:0} or more anywhere on its next {PassOrbits} orbits."
             : $"Next {PassOrbits} orbits of {vessel.Name}, from {(_sync.IsLive ? "the live game" : "the save")}. The game only runs experiments on the vessel you're flying, so switch to it in time.";
@@ -544,6 +544,26 @@ public sealed class ScienceViewModel : ObservableObject
         var pays = cell.NextRun >= PaysAtLeast;
         return new ScienceCellView(pays ? Show(cell.Recovered, cell.Sent) : "✓", detail, pays, false);
     }
+
+    /// <summary>The three experiments paying most, by name, and how many more: the full list is in <see cref="Breakdown"/>.</summary>
+    private static string Top(IEnumerable<ScienceGapEntry> entries)
+    {
+        var paying = entries.Where(e => e.NextRun >= 0.05).OrderByDescending(e => e.NextRun).Select(e => e.Title).ToList();
+        return string.Join(", ", paying.Take(3)) + (paying.Count > 3 ? $"  +{paying.Count - 3} more" : "");
+    }
+
+    /// <summary>Each paying experiment on its own line with its value, for the tooltip.</summary>
+    private string Breakdown(IEnumerable<ScienceGapEntry> entries) =>
+        $"Science per experiment ({ValueUnit}):\n" + string.Join("\n", entries.Where(e => e.NextRun >= 0.05).OrderByDescending(e => e.NextRun)
+            .Select(e => $"{Show(e.Recovered, e.Sent),-12} {e.Title}"));
+
+    /// <summary>What the numbers are, for the column headers: follows the "count as" box.</summary>
+    public string ValueUnit => CountingMode switch
+    {
+        ScienceCounting.Recovered => "recovered",
+        ScienceCounting.Transmitted => "sent home",
+        _ => "recovered / sent",
+    };
 
     /// <summary>A value the way the "count as" box says: recovered, sent, or "recovered / sent".</summary>
     private string Show(double recovered, double sent) => CountingMode switch

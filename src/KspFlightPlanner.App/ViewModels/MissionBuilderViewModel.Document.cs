@@ -1,3 +1,4 @@
+using KspFlightPlanner.App.Services;
 using System.Collections.ObjectModel;
 using KspFlightPlanner.Core;
 using KspFlightPlanner.Data;
@@ -109,7 +110,7 @@ public sealed partial class MissionBuilderViewModel
     /// <summary>"Protogen — KSP Flight Planner 0.3.12": the linked save, and a note while the open mission has unsaved changes.</summary>
     public string WindowTitle =>
         (_sync?.SaveName is { Length: > 0 } save ? $"{save} — " : "") + $"KSP Flight Planner {BuildInfo.TitleVersion}" +
-        (IsDirty ? $"  ·  {_missionName}: unsaved changes" : "");
+        (IsDirty && !CanAutosave ? $"  ·  {_missionName}: unsaved changes" : "");
 
     /// <summary>Every saved mission, most recently saved first.</summary>
     public ObservableCollection<SavedMissionItem> SavedMissions { get; } = [];
@@ -380,7 +381,10 @@ public sealed partial class MissionBuilderViewModel
     /// </summary>
     public bool ConfirmDiscard()
     {
-        if (!IsDirty || AskToSave is null) return true;
+        if (!IsDirty) return true;
+        // A mission that's been saved keeps itself saved: no question, just save what's waiting.
+        if (CanAutosave) return SaveMission();
+        if (AskToSave is null) return true;
         switch (AskToSave($"Save changes to “{DisplayName}”?"))
         {
             case true: return SaveMission();
@@ -479,10 +483,15 @@ public sealed partial class MissionBuilderViewModel
         if (_missionId is not { } id || !_missions.Update(id, name, definition, _info)) _missionId = _missions.Add(name, definition, _info);
         if (_flagWaiting) _missions.SetMissionFlag(_missionId.Value, _flagPng);
         _flagWaiting = false;
-        _missionName = name;
-        OnPropertyChanged(nameof(MissionName));
+        // The box keeps what's typed (a save mid-word mustn't eat a trailing space); a blank name becomes the saved one.
+        if (string.IsNullOrWhiteSpace(_missionName))
+        {
+            _missionName = name;
+            OnPropertyChanged(nameof(MissionName));
+        }
         OnPropertyChanged(nameof(MissionId));
         _settings?.SaveLastMissionId(_missionId);
+        _autosavePending = false;
         MarkSaved();
         RefreshSavedMissions();
         ProgramReport?.RefreshWorkedOut();
@@ -529,6 +538,40 @@ public sealed partial class MissionBuilderViewModel
     {
         if (_suspend) return;
         IsDirty = _missionName != _savedName || Snapshot() != _savedJson;
+        if (IsDirty && CanAutosave) QueueAutosave();
+    }
+
+    private bool _autosavePending;
+    private bool _autosaveHooked;
+
+    /// <summary>
+    /// A mission already saved saves its own changes. A new one waits for Ctrl+S (or the question when it's replaced), so
+    /// trying something out doesn't fill the list. One with a single stop isn't saved on its own: it couldn't be read back
+    /// (only records have no route).
+    /// </summary>
+    private bool CanAutosave => _missionId is not null && _missions is not null && _map is not null && (Stops.Count >= 2 || _info.IsRecord);
+
+    /// <summary>
+    /// Typing in a field: saved when you leave it (a pause mid-sentence doesn't save). Anything else (a stop added, a box
+    /// ticked, a dropdown picked): saved straight after, once the change has settled.
+    /// </summary>
+    private void QueueAutosave()
+    {
+        if (System.Windows.Application.Current is not { } app) return; // tests: no dispatcher
+        if (!_autosaveHooked)
+        {
+            _autosaveHooked = true;
+            FieldFocus.Left += () => { if (_autosavePending) AutosaveNow(); };
+        }
+        if (_autosavePending) return;
+        _autosavePending = true;
+        if (!FieldFocus.Typing) app.Dispatcher.BeginInvoke(AutosaveNow, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private void AutosaveNow()
+    {
+        _autosavePending = false;
+        if (IsDirty && CanAutosave) SaveMission();
     }
 
     // What Save would store: the definition and the program, state and dates.

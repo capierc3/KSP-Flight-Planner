@@ -269,6 +269,10 @@ As built (2026-12-11, on `mission-data`, uncommitted): one **Overview** document
 - **Coming up**: every flight's own burns and the launch windows, soonest first, with T-minus.
 - **Alerts**: a mission's linked craft gone from the save, a mission ready or flying while one it needs isn't, a
   mission in flight with no flight following it.
+- Changed 2026-12-12 (0.3.16): Missions moved out to a **Programs** pane on the left of Mission Control (every
+  program, empty ones too, each with its missions; double-click for the program or mission report; ＋ Program,
+  ＋ Mission, Import), and the Fleet tree was dropped (the Vessels pane shows the same). The Overview is now
+  Alerts, Operations and Coming up. Saved layouts went to v6, so every workspace starts from its default once.
 - Not done: low-fuel and relay-out-of-slot alerts (they need the add-on's numbers on a timer), the officers' next
   runs in Coming up, and turning the in-game Station and Traffic windows into read-outs.
 

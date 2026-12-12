@@ -13,6 +13,24 @@ public sealed record ControlMissionRow(long Id, string Program, string Number, s
     public bool HasProgram => ProgramId is not null;
 }
 
+/// <summary>A program in the Programs pane with its missions; <see cref="Id"/> is null for missions in no program.</summary>
+public sealed record ControlProgramRow(long? Id, string Name, string Code, IReadOnlyList<ControlMissionRow> Missions)
+{
+    public string Title => Code.Length > 0 && !Code.Equals(Name, StringComparison.OrdinalIgnoreCase) ? $"{Name}  ·  {Code}" : Name;
+
+    /// <summary>"3 missions · 2 in flight", or "no missions yet".</summary>
+    public string Summary
+    {
+        get
+        {
+            if (Missions.Count == 0) return "no missions yet";
+            var flying = Missions.Count(m => m.State == MissionStateChoice.TextOf(MissionState.InFlight));
+            var blocked = Missions.Count(m => m.IsBlocked);
+            return $"{Missions.Count} mission{(Missions.Count == 1 ? "" : "s")}" + (flying > 0 ? $" · {flying} in flight" : "") + (blocked > 0 ? $" · {blocked} blocked" : "");
+        }
+    }
+}
+
 /// <summary>Standing work the add-on flies or watches: a background trip, relay keeping, survey or science duty.</summary>
 public sealed class OperationRow(string kind, string name, string state, string detail, Func<Task>? stop = null, string stopText = "Stop")
     : ObservableObject
@@ -71,7 +89,7 @@ public sealed class UpcomingRow(double ut, string when, string kind, string titl
 }
 
 /// <summary>
-/// Mission Control's Overview document (docs/UI-OVERHAUL.md phase 5): missions by program, the fleet by body,
+/// Mission Control's Overview document and Programs pane (docs/UI-OVERHAUL.md phase 5): programs and their missions,
 /// operations, what's coming up and alerts. It sends you elsewhere to edit; nothing is changed here but stopping
 /// an operation.
 /// </summary>
@@ -105,12 +123,16 @@ public sealed class MissionControlViewModel : ObservableObject
         StopOperationCommand = new RelayCommand<OperationRow>(o => _ = StopAsync(o!), o => o is { CanStop: true } && _link.IsConnected);
         OpenMissionCommand = new RelayCommand<ControlMissionRow>(r => { if (r is not null) OpenRequested?.Invoke(r.Id); }, r => r is not null);
 
-        mission.SavedMissions.CollectionChanged += (_, _) => Refresh();
+        // The list is rebuilt one item at a time, and a new program changes only the tree: refresh once, after either settles.
+        mission.SavedMissions.CollectionChanged += (_, _) => RefreshSoon();
+        mission.MissionTree.CollectionChanged += (_, _) => RefreshSoon();
         flight.Flights.CollectionChanged += (_, _) => Refresh();
         windows.Rows.CollectionChanged += (_, _) => RefreshUpcoming();
         sync.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(SaveSync.Save)) Refresh(); };
         link.PropertyChanged += (_, e) =>
         {
+            // Leaving the VAB/SPH: read again straight away rather than at the next 15 s tick.
+            if (e.PropertyName == nameof(KspLink.AddOnsRunHere) && _link.IsConnected) { _ = RefreshOperationsAsync(); return; }
             if (e.PropertyName != nameof(KspLink.IsConnected)) return;
             System.Windows.Input.CommandManager.InvalidateRequerySuggested();
             if (_link.IsConnected) _ = RefreshOperationsAsync();
@@ -143,15 +165,16 @@ public sealed class MissionControlViewModel : ObservableObject
     public void OpenProgram(long programId) => OpenProgramRequested?.Invoke(programId);
 
     public ObservableCollection<ControlMissionRow> Missions { get; } = [];
-    public ObservableCollection<FleetGroup> Fleet { get; } = [];
+
+    /// <summary>Every program, missions or not, then missions in no program: the Programs pane.</summary>
+    public ObservableCollection<ControlProgramRow> Programs { get; } = [];
     public ObservableCollection<OperationRow> Operations { get; } = [];
     public ObservableCollection<UpcomingRow> Upcoming { get; } = [];
     public ObservableCollection<string> Alerts { get; } = [];
 
     public bool HasAlerts => Alerts.Count > 0;
     public bool HasNoMissions => Missions.Count == 0;
-    public bool HasNoFleet => Fleet.Count == 0;
-    public string FleetNote => _sync.Save is null ? "No KSP save linked: File › Settings to choose one." : "No craft in the save yet.";
+    public bool HasNoPrograms => Programs.Count == 0;
 
     /// <summary>"Not connected…", "3 running" or what went wrong reading them.</summary>
     public string OperationsNote => _operationsNote;
@@ -161,11 +184,22 @@ public sealed class MissionControlViewModel : ObservableObject
     public RelayCommand<OperationRow> StopOperationCommand { get; }
     public RelayCommand<ControlMissionRow> OpenMissionCommand { get; }
 
-    /// <summary>Missions, fleet, coming up and alerts from what the app already has (operations need the add-on).</summary>
+    private bool _refreshQueued;
+
+    private void RefreshSoon()
+    {
+        if (_refreshQueued) return;
+        _refreshQueued = true;
+        System.Windows.Application.Current.Dispatcher.BeginInvoke(() => { _refreshQueued = false; Refresh(); },
+            System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Programs, missions, coming up and alerts from what the app already has (operations need the add-on).</summary>
     public void Refresh()
     {
         var all = _missions.GetAll();
-        var programs = _missions.GetPrograms().ToDictionary(p => p.Id, p => p.Name);
+        var programList = _missions.GetPrograms();
+        var programs = programList.ToDictionary(p => p.Id, p => p.Name);
         var infos = all.ToDictionary(m => m.Id, m => new MissionNeedInfo(m.Id, m.Info.Number ?? m.Name, m.Info.State));
         var order = new[] { MissionState.InFlight, MissionState.Ready, MissionState.Draft, MissionState.Done, MissionState.Failed };
 
@@ -182,10 +216,13 @@ public sealed class MissionControlViewModel : ObservableObject
                 m.Info.ProgramId is { } programId && programs.ContainsKey(programId) ? programId : null));
         }
 
+        Programs.Clear();
+        foreach (var program in programList.OrderBy(p => p.SortOrder).ThenBy(p => p.Name, StringComparer.CurrentCulture))
+            Programs.Add(new ControlProgramRow(program.Id, program.Name, program.Code, Missions.Where(m => m.ProgramId == program.Id).ToList()));
+        var loose = Missions.Where(m => m.ProgramId is null).ToList();
+        if (loose.Count > 0) Programs.Add(new ControlProgramRow(null, "No program", "", loose));
+
         var save = _sync.Save;
-        var missionOf = _missions.LinkedVessels();
-        Fleet.Clear();
-        foreach (var group in MissionControlBoard.Fleet(save?.Vessels ?? [], missionOf)) Fleet.Add(group);
 
         var inSave = save?.Vessels.Select(v => v.Id).ToHashSet() ?? [];
         var flying = _flight.Flights.Where(f => f.MissionId is not null).Select(f => f.MissionId!.Value).ToHashSet();
@@ -196,10 +233,15 @@ public sealed class MissionControlViewModel : ObservableObject
         foreach (var a in MissionControlBoard.Alerts(alertMissions, inSave)) Alerts.Add(a);
 
         RefreshUpcoming();
-        foreach (var name in new[] { nameof(HasAlerts), nameof(HasNoFleet), nameof(FleetNote), nameof(HasNoMissions) }) OnPropertyChanged(name);
+        foreach (var name in new[] { nameof(HasAlerts), nameof(HasNoPrograms), nameof(HasNoMissions) }) OnPropertyChanged(name);
     }
 
     private readonly MissionBuilderViewModel _mission;
+
+    /// <summary>The Programs pane's buttons, which are Mission Planning's own.</summary>
+    public RelayCommand NewProgramCommand => _mission.NewProgramCommand;
+    public RelayCommand NewMissionCommand => _mission.NewMissionCommand;
+    public RelayCommand ImportCommand => _mission.ImportCommand;
 
     private void RefreshUpcoming()
     {
@@ -220,6 +262,12 @@ public sealed class MissionControlViewModel : ObservableObject
     public async Task RefreshOperationsAsync()
     {
         if (!_link.IsConnected || _refreshingOps) return;
+        if (!_link.AddOnsRunHere)
+        {
+            // In the VAB or SPH the add-on's controllers aren't loaded and it reports nothing running: keep the last read.
+            LoadSnapshot($"In the {_link.SceneText ?? "this scene"}: the add-on reports trips, relay keeping and duty only in flight, the Tracking Station and the Space Center");
+            return;
+        }
         _refreshingOps = true;
         var rows = new List<OperationRow>();
         var problems = new List<string>();

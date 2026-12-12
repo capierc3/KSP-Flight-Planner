@@ -38,6 +38,7 @@ public sealed class BackgroundTripWatch
     private async void OnGameUpdated(LiveGame? game)
     {
         if (game is null || _vessel is not { } vessel || _busy || DateTime.UtcNow - _askedAt < AskEvery) return;
+        if (!_link.AddOnsRunHere) return; // VAB/SPH: the add-on lists no trips there, which isn't the trip ending
         _busy = true;
         _askedAt = DateTime.UtcNow;
         try

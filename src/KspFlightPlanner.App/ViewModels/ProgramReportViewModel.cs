@@ -1,3 +1,4 @@
+using KspFlightPlanner.App.Services;
 using System.Collections.ObjectModel;
 using System.Windows.Threading;
 using KspFlightPlanner.Core;
@@ -32,6 +33,7 @@ public sealed class ProgramReportViewModel : ObservableObject, IFlagOwner
         _map = map;
         _now = now;
         _saveSoon.Tick += (_, _) => SaveNow();
+        FieldFocus.Left += SaveNow; // leaving a field saves what was typed in it
         AddObjectiveCommand = new RelayCommand(() => Objectives.Add(new ObjectiveLine(Edited)), () => HasProgram);
         RemoveObjectiveCommand = new RelayCommand<ObjectiveLine>(l => Remove(Objectives, l));
         AddMilestoneCommand = new RelayCommand(() => Milestones.Add(new MilestoneLine(Edited)), () => HasProgram);
@@ -271,11 +273,12 @@ public sealed class ProgramReportViewModel : ObservableObject, IFlagOwner
         RefreshWorkedOut();
     }
 
+    /// <summary>Typing in a field: saved when you leave it. A click (a box ticked, a row added): saved a moment later.</summary>
     private void SaveSoon()
     {
         _pending = true;
         _saveSoon.Stop();
-        _saveSoon.Start();
+        if (!FieldFocus.Typing) _saveSoon.Start();
     }
 
     /// <summary>Saves edits waiting to be saved (also when the app closes).</summary>

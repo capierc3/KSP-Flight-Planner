@@ -122,11 +122,26 @@ public sealed partial class KspLink : ObservableObject, IDisposable
     public GameScene? Scene
     {
         get => _scene;
-        private set { if (SetProperty(ref _scene, value)) OnPropertyChanged(nameof(InFlight)); }
+        private set
+        {
+            if (!SetProperty(ref _scene, value)) return;
+            OnPropertyChanged(nameof(InFlight));
+            OnPropertyChanged(nameof(AddOnsRunHere));
+        }
     }
 
     /// <summary>Flying a vessel: the only scene where kRPC lists vessels and nodes can be added.</summary>
     public bool InFlight => Scene == GameScene.Flight;
+
+    /// <summary>
+    /// The planner's add-on keeps its trips, relay keeping and crew duty only in flight, the Tracking Station and the Space
+    /// Center. Anywhere else (VAB, SPH, R&amp;D…) it answers as if nothing were running, so those answers mustn't replace
+    /// what was last read. True while the scene isn't known yet.
+    /// </summary>
+    public bool AddOnsRunHere => Scene is null or GameScene.Flight or GameScene.TrackingStation or GameScene.SpaceCenter;
+
+    /// <summary>The scene as the player would say it ("VAB", "Tracking Station"…), or null when not known.</summary>
+    public string? SceneText => Scene is { } scene ? SceneName(scene) : null;
 
     /// <summary>The game as last read: its time and, in flight, its vessels. Null when not connected.</summary>
     public LiveGame? Game { get => _game; private set => SetProperty(ref _game, value); }

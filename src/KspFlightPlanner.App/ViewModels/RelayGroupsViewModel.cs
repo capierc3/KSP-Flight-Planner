@@ -377,7 +377,7 @@ public sealed class RelayGroupsViewModel : ObservableObject
             GameNote = $"Read from the game at {GameCalendar.Kerbin.FormatDate(ut)}: {craft.Count} craft in orbit round {body}, {craft.Count(c => c.IsRelay)} with a relay antenna.";
             try
             {
-                _jobs = await _link.SpacingJobsAsync();
+                if (_link.AddOnsRunHere) _jobs = await _link.SpacingJobsAsync(); // elsewhere it lists none: keep the last
                 _controller = await _link.SpacingControllerAsync(body);
             }
             catch (RPCException)

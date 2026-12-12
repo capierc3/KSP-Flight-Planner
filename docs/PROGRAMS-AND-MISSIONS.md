@@ -132,14 +132,15 @@ Missions can be written up after launch, for a craft already in the save (0.3.12
 A program and a mission each get a page that reads as their report and is edited in place after creation (built in
 0.3.13; phases 2 and 5 below). The Program report opens from **Program report** under a program picked in Saved
 missions, or from "program report ›" on a Mission report; it shows the program picked in the tree, or the open
-mission's. Double-click a mission in its registry to open that mission's report. In Mission Control's Overview,
-double-clicking a mission opens its Mission report, and clicking a program heading opens its Program report.
+mission's. Double-click a mission in its registry to open that mission's report. In Mission Control's **Programs**
+pane (every program, with or without missions), double-clicking a mission opens its Mission report and
+double-clicking a program opens its Program report.
 
 **Mission report** (document "Mission report", in Mission Planning and Mission Control, for the open mission):
 - *Header:* patch, number, name, program, type, state, launch date and mission time; the stops done of the stops.
 - *Purpose, objectives* (each ticked done by hand, with what it serves in the program), *success criteria*, *risks &
   dependencies*, *outcome* (Success / Partial / Failure / Lost, and a summary). All editable; saved with the mission
-  (Ctrl+S, as route edits are).
+  as route edits are (on their own once the mission has been saved; a new one's first save is Ctrl+S).
 - *Now:* each vessel's place from the save, its next node and KSP alarms with countdowns, and the next burn of the
   flight flying the mission.
 - *Flight logs:* the linked craft's logs, opening in the Flight report.

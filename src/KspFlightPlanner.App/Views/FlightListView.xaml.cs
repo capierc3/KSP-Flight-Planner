@@ -28,12 +28,21 @@ public partial class FlightListView : UserControl
         group.GroupNames.Add(QuickGroup);
         view.GroupDescriptions.Add(group);
         List.ItemsSource = view;
+
+        // The Fly dropdown under program headings, the quick flight last in its own.
+        var choices = new ListCollectionView(vm.SavedMissions);
+        choices.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FlyChoice.Group)));
+        FlyChoices.ItemsSource = choices;
+        vm.QuickFlightRequested -= OpenFromHere;
+        vm.QuickFlightRequested += OpenFromHere;
     }
 
     private void List_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (((ListBox)sender).IsKeyboardFocusWithin) MainCommands.ShowPane.Execute(Panes.Flight, this);
     }
+
+    private void OpenFromHere() => MainCommands.ShowPane.Execute(Panes.FromHere, this);
 
     /// <summary>Missions saved since the list was read show up.</summary>
     private void Missions_DropDownOpened(object sender, EventArgs e) => (DataContext as FlightViewModel)?.RefreshSavedMissions();

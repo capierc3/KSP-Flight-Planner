@@ -13,9 +13,20 @@
         <!-- Fly a saved mission: it becomes a flight, planned step by step from the craft -->
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
             <Button DockPanel.Dock="Right" Content="Fly" Command="{Binding FlyMissionCommand}" Margin="6,0,0,0" Padding="12,2"
-                    ToolTip="Fly this saved mission: each step is planned from your craft's real orbit, the rest from where it leaves you" />
-            <ComboBox ItemsSource="{Binding SavedMissions}" SelectedItem="{Binding MissionToFly}" DropDownOpened="Missions_DropDownOpened"
-                      DisplayMemberPath="Name" ToolTip="A saved mission to fly" />
+                    ToolTip="Fly the mission picked (each step planned from your craft's real orbit), or a quick flight that's logged to no mission" />
+            <ComboBox x:Name="FlyChoices" SelectedItem="{Binding MissionToFly}" DropDownOpened="Missions_DropDownOpened"
+                      DisplayMemberPath="Name" ToolTip="A saved mission to fly, or a quick flight that belongs to no mission">
+                <ComboBox.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Name}" Margin="8,8,0,2" FontSize="11" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </ComboBox.GroupStyle>
+            </ComboBox>
         </DockPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
                    Visibility="{Binding HasNoFlights, Converter={StaticResource BoolToVisibility}}"

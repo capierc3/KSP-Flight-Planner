@@ -11,6 +11,17 @@ namespace KspFlightPlanner.App.ViewModels;
 
 public enum BurnState { Upcoming, Next, OnCraft, Passed }
 
+/// <summary>A line of the Fly dropdown: a saved mission under its program's heading, or <see cref="Quick"/>.</summary>
+public sealed record FlyChoice(SavedMission? Mission, string Group, string Name)
+{
+    public const string QuickGroup = "QUICK FLIGHT (NO MISSION)";
+
+    /// <summary>A one-off plan from the craft, kept as a quick flight and logged to no mission.</summary>
+    public static readonly FlyChoice Quick = new(null, QuickGroup, "Quick flight: plan from the craft in From here");
+
+    public override string ToString() => Name;
+}
+
 /// <summary>One burn on the Flight pane: what and when, its node values, and whether it's on the craft yet.</summary>
 public sealed class FlightBurnRow(int number, FlightBurn burn) : ObservableObject
 {
@@ -91,7 +102,7 @@ public sealed partial class FlightViewModel : ObservableObject
     private bool _busy;
     private (long Id, double Ut)? _autoTried; // the flight and burn last re-planned after
     private (long Id, int Step)? _heldAt; // a mission stepped back by hand: not moved on by itself from there
-    private SavedMission? _missionToFly;
+    private FlyChoice? _missionToFly;
 
     public FlightViewModel(FlightRepository flights, SaveSync sync, PlannerEvents events, BodyRotation rotation, MissionRepository? missions = null)
     {
@@ -131,7 +142,11 @@ public sealed partial class FlightViewModel : ObservableObject
             () => (_selected is { Kind: FlightKind.Mission } || _selected is { Craft: not null } f && CanReplan(f)) && !_busy);
         NextStepCommand = new RelayCommand(() => _ = StepToAsync(+1), () => _selected is { Kind: FlightKind.Mission } f && f.StepIndex < f.Steps.Count && !_busy);
         PreviousStepCommand = new RelayCommand(() => _ = StepToAsync(-1), () => _selected is { Kind: FlightKind.Mission, StepIndex: > 0 } && !_busy);
-        FlyMissionCommand = new RelayCommand(() => _events.RequestFlyMission(_missionToFly!.Id), () => _missionToFly is not null);
+        FlyMissionCommand = new RelayCommand(() =>
+        {
+            if (_missionToFly?.Mission is { } mission) _events.RequestFlyMission(mission.Id);
+            else QuickFlightRequested?.Invoke();
+        }, () => _missionToFly is not null);
         RefreshSavedMissions();
         UseReplanChoiceCommand = new RelayCommand<ReplanChoiceRow>(r => UseReplanChoice(r!), r => r is not null);
         KeepOldBurnsCommand = new RelayCommand(() =>
@@ -163,12 +178,15 @@ public sealed partial class FlightViewModel : ObservableObject
     public RelayCommand PreviousStepCommand { get; }
     public RelayCommand FlyMissionCommand { get; }
 
-    /// <summary>Saved missions, to fly one from Fly mode.</summary>
-    public ObservableCollection<SavedMission> SavedMissions { get; } = [];
+    /// <summary>What Fly starts: saved missions by program, then a quick flight that belongs to no mission.</summary>
+    public ObservableCollection<FlyChoice> SavedMissions { get; } = [];
 
-    public bool HasSavedMissions => SavedMissions.Count > 0;
+    public bool HasSavedMissions => SavedMissions.Any(c => c.Mission is not null);
 
-    public SavedMission? MissionToFly
+    /// <summary>Fly with "Quick flight" picked: the view opens From here, where a plan from the craft is made and flown.</summary>
+    public event Action? QuickFlightRequested;
+
+    public FlyChoice? MissionToFly
     {
         get => _missionToFly;
         set { if (SetProperty(ref _missionToFly, value)) CommandManager.InvalidateRequerySuggested(); }
@@ -178,10 +196,21 @@ public sealed partial class FlightViewModel : ObservableObject
     public void RefreshSavedMissions()
     {
         if (_missions is null) return;
-        var keep = _missionToFly?.Id;
+        var keep = _missionToFly;
+        var programs = _missions.GetPrograms().ToDictionary(p => p.Id, p => p.Name);
         SavedMissions.Clear();
-        foreach (var m in _missions.GetAll()) SavedMissions.Add(m);
-        _missionToFly = SavedMissions.FirstOrDefault(m => m.Id == keep) ?? SavedMissions.FirstOrDefault();
+        // Records have no route to fly. Missions by program (in-flight ones first), loose missions after them.
+        var order = new[] { MissionState.InFlight, MissionState.Ready, MissionState.Draft, MissionState.Done, MissionState.Failed };
+        foreach (var m in _missions.GetAll().Where(m => !m.Info.IsRecord)
+                     .Select(m => (Mission: m, Program: m.Info.ProgramId is { } id && programs.TryGetValue(id, out var name) ? name : null))
+                     .OrderBy(x => x.Program is null).ThenBy(x => x.Program, StringComparer.CurrentCulture)
+                     .ThenBy(x => Array.IndexOf(order, x.Mission.Info.State)).ThenBy(x => x.Mission.Info.Number ?? x.Mission.Name, StringComparer.CurrentCulture))
+            SavedMissions.Add(new FlyChoice(m.Mission, m.Program?.ToUpperInvariant() ?? "OTHER MISSIONS",
+                (m.Mission.Info.Number is { Length: > 0 } number ? number + "  " : "") + m.Mission.Name
+                + (m.Mission.Info.State == MissionState.InFlight ? "  · in flight" : "")));
+        SavedMissions.Add(FlyChoice.Quick);
+        _missionToFly = SavedMissions.FirstOrDefault(c => keep is not null && (c.Mission?.Id == keep.Mission?.Id))
+                        ?? SavedMissions.FirstOrDefault(c => c.Mission is not null) ?? FlyChoice.Quick;
         OnPropertyChanged(nameof(MissionToFly));
         OnPropertyChanged(nameof(HasSavedMissions));
     }

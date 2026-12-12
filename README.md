@@ -24,8 +24,11 @@ Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
 - **Saved missions** — the mission is the document the app works on: name it at the top of the Mission pane and
   *File › Save Mission* (Ctrl+S) stores its stops, phases, per-leg choices, options, the design checked against it and
   its notes (Notes pane). The Saved missions pane lists them, most recent first: double-click to open, or New /
-  Delete. *Save Mission As* saves a copy and carries on with the copy. The title bar shows the open mission, with `*`
-  for unsaved changes; you're asked before they'd be lost, and the last mission reopens at the next start.
+  Delete. *Save Mission As* saves a copy and carries on with the copy. Once a mission has been saved it saves its own
+  changes: what you type when you leave the field (another field, a click elsewhere, or switching windows, so a
+  pause mid-sentence doesn't save), anything else (a stop added, a box ticked) straight away, and whatever's left
+  before another mission replaces it. So there's no question on opening another. The Program report saves the same way. A new mission waits for its first Ctrl+S: until then the title bar says it has unsaved changes and you're
+  asked before they'd be lost. The last mission reopens at the next start.
 - **Mission builder** — plan a route as an ordered list of stops (add, reorder, remove, or click them on the
   interactive Δv map), split the legs into rocket phases (Launch / Transfer / Lander …) with per-phase margins,
   toggle aerobraking and plane changes per leg, edit any map value (e.g. Mun landing 580 → 700; stored as a

@@ -16,7 +16,7 @@ namespace KspFlightPlanner.App;
 public sealed class DockWorkspace
 {
     // Bump when the default layouts change enough that old saved layouts should be dropped.
-    private const int LayoutVersion = 5;
+    private const int LayoutVersion = 6;
 
     private readonly DockingManager _dock;
     private readonly MainViewModel _viewModel;
@@ -186,7 +186,7 @@ public sealed class DockWorkspace
         switch (Workspace)
         {
             case Workspace.MissionControl:
-                panel.Children.Add(SideColumn(320, [Panes.Vessels, Panes.Locations]));
+                panel.Children.Add(SideColumn(320, [Panes.Programs], [Panes.Vessels, Panes.Locations]));
                 panel.Children.Add(Documents(Panes.Overview, Panes.Vessel, Panes.Location, Panes.RelayGroups, Panes.Survey, Panes.Science, Panes.FlightReport, Panes.FlightCompare));
                 panel.Children.Add(SideColumn(320, [Panes.FlightLog], [Panes.Windows]));
                 break;

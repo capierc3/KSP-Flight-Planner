@@ -3,11 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
-        <CollectionViewSource x:Key="MissionsByProgram" Source="{Binding Missions}">
-            <CollectionViewSource.GroupDescriptions>
-                <PropertyGroupDescription PropertyName="Program" />
-            </CollectionViewSource.GroupDescriptions>
-        </CollectionViewSource>
         <Style x:Key="Grid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="AutoGenerateColumns" Value="False" />
@@ -31,8 +26,8 @@
         </Style>
     </UserControl.Resources>
 
-    <!-- Mission Control's desk: missions by program, the fleet, operations, coming up and alerts. Read-outs; editing
-         happens in the other workspaces. -->
+    <!-- Mission Control's desk: alerts, operations and what's coming up. Programs and missions are in the Programs pane,
+         craft in Vessels. Read-outs; editing happens in the other workspaces. -->
     <Grid Margin="10,8">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="3*" />
@@ -40,8 +35,6 @@
             <ColumnDefinition Width="2*" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
@@ -61,49 +54,8 @@
             </StackPanel>
         </Border>
 
-        <!-- Missions by program -->
-        <DockPanel Grid.Row="1" Margin="0,0,0,8">
-            <DockPanel DockPanel.Dock="Top">
-                <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource ToolButton}" />
-                <TextBlock Text="MISSIONS" Style="{StaticResource SectionHeader}" ToolTip="Double-click one to open it in Mission Planning" />
-            </DockPanel>
-            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Note}" Margin="0,0,0,4" TextWrapping="Wrap"
-                       Visibility="{Binding HasNoMissions, Converter={StaticResource BoolToVisibility}}"
-                       Text="No missions in this save yet: make one in Mission Planning (＋ Mission), or write up one already flown (＋ Record)." />
-            <DataGrid x:Name="MissionsGrid" Style="{StaticResource Grid}" ItemsSource="{Binding Source={StaticResource MissionsByProgram}}"
-                      MouseDoubleClick="MissionsGrid_MouseDoubleClick">
-                <DataGrid.GroupStyle>
-                    <GroupStyle>
-                        <GroupStyle.HeaderTemplate>
-                            <DataTemplate>
-                                <!-- A program's heading opens its report; "No program" is plain text. -->
-                                <TextBlock FontWeight="SemiBold" FontSize="12" Margin="2,6,0,2">
-                                    <Hyperlink Click="ProgramHeading_Click" Tag="{Binding Items[0].ProgramId}" ToolTip="Open the program report"
-                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextDecorations="{x:Null}"
-                                               IsEnabled="{Binding Items[0].HasProgram}"><Run Text="{Binding Name, Mode=OneWay}" /></Hyperlink>
-                                </TextBlock>
-                            </DataTemplate>
-                        </GroupStyle.HeaderTemplate>
-                    </GroupStyle>
-                </DataGrid.GroupStyle>
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="No." Binding="{Binding Number}" ElementStyle="{StaticResource Mono}" MinWidth="56" />
-                    <DataGridTextColumn Header="Mission" Binding="{Binding Name}" Width="*" MinWidth="160" />
-                    <DataGridTextColumn Header="State" Binding="{Binding State}" MinWidth="72" />
-                    <DataGridTextColumn Header="Done" Binding="{Binding Progress}" ElementStyle="{StaticResource Mono}" MinWidth="80" />
-                    <DataGridTemplateColumn Header="Blocked by" Width="1.4*" MinWidth="160">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Blocked}" Foreground="{StaticResource StatusWarnBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Blocked}" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                </DataGrid.Columns>
-            </DataGrid>
-        </DockPanel>
-
         <!-- Operations: what the add-on flies or watches -->
-        <DockPanel Grid.Row="3">
+        <DockPanel Grid.Row="1">
             <DockPanel DockPanel.Dock="Top">
                 <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshOperationsCommand}" Style="{StaticResource ToolButton}"
                         ToolTip="Read background trips, relay keeping and survey and science duty from the add-on" />
@@ -137,43 +89,10 @@
             </DataGrid>
         </DockPanel>
 
-        <GridSplitter Grid.Column="1" Grid.Row="1" Grid.RowSpan="3" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="Transparent" />
-
-        <!-- The fleet by body, each craft with its mission -->
-        <DockPanel Grid.Column="2" Grid.Row="1" Margin="0,0,0,8">
-            <TextBlock DockPanel.Dock="Top" Text="FLEET" Style="{StaticResource SectionHeader}" />
-            <TextBlock DockPanel.Dock="Top" Text="{Binding FleetNote}" Style="{StaticResource Note}"
-                       Visibility="{Binding HasNoFleet, Converter={StaticResource BoolToVisibility}}" />
-            <TreeView ItemsSource="{Binding Fleet}" BorderThickness="0" Background="Transparent">
-                <TreeView.ItemContainerStyle>
-                    <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
-                        <Setter Property="IsExpanded" Value="True" />
-                    </Style>
-                </TreeView.ItemContainerStyle>
-                <TreeView.ItemTemplate>
-                    <HierarchicalDataTemplate ItemsSource="{Binding Vessels}">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
-                        <HierarchicalDataTemplate.ItemTemplate>
-                            <DataTemplate>
-                                <Grid ToolTip="{Binding Type}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="180" />
-                                        <ColumnDefinition Width="80" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Where}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock Grid.Column="2" Text="{Binding Mission}" FontSize="12" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis" />
-                                </Grid>
-                            </DataTemplate>
-                        </HierarchicalDataTemplate.ItemTemplate>
-                    </HierarchicalDataTemplate>
-                </TreeView.ItemTemplate>
-            </TreeView>
-        </DockPanel>
+        <GridSplitter Grid.Column="1" Grid.Row="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="Transparent" />
 
         <!-- Coming up: burns and launch windows -->
-        <DockPanel Grid.Column="2" Grid.Row="3">
+        <DockPanel Grid.Column="2" Grid.Row="1">
             <TextBlock DockPanel.Dock="Top" Text="COMING UP" Style="{StaticResource SectionHeader}" />
             <DataGrid Style="{StaticResource Grid}" ItemsSource="{Binding Upcoming}">
                 <DataGrid.Columns>

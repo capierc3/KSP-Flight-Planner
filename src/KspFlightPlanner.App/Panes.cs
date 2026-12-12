@@ -84,6 +84,7 @@ public static class Panes
     public const string Overview = "overview";
     public const string MissionReport = "missionreport";
     public const string ProgramReport = "programreport";
+    public const string Programs = "programs";
 
     private const Workspace Control = Workspace.MissionControl;
     private const Workspace Build = Workspace.Engineering;
@@ -94,7 +95,9 @@ public static class Panes
     [
         // Mission Control: the fleet, places, the flight record and the agency's standing work.
         new(Overview, "Overview", true, Control, vm => new MissionControlView { DataContext = vm.Control })
-            { Hint = "Missions by program, the fleet, operations, what's coming up and alerts" },
+            { Hint = "Alerts, operations and what's coming up" },
+        new(Programs, "Programs", false, Control, vm => new ProgramListView { DataContext = vm.Control })
+            { Hint = "Every program and its missions: double-click for the report" },
         new(Vessels, "Vessels", false, Control, vm => new VesselListView { DataContext = vm.Vessels }) { Shared = true },
         new(Locations, "Locations", false, Control, vm => new LocationListView { DataContext = vm.Locations }) { Shared = true },
         new(FlightLog, "Flight log", false, Control, vm => new FlightLogListView { DataContext = vm.FlightLog })
