@@ -157,6 +157,22 @@ public sealed partial class KspLink
         return true;
     });
 
+    /// <summary>Stops a ship's background trip where it is (it stays on its current orbit). False when it had none.</summary>
+    public Task<bool> CancelTripAsync(string vessel) => CallAsync(c => Traffic<bool>(c, "CancelRoute", vessel));
+
+    /// <summary>KSP's own alarm clock: each alarm's title (with its vessel) and game time.</summary>
+    public Task<IReadOnlyList<(string Title, double Ut)>> AlarmsAsync() => CallAsync(c =>
+    {
+        var list = new List<(string, double)>();
+        foreach (var alarm in c.SpaceCenter().AlarmManager.Alarms)
+        {
+            string? vessel = null;
+            try { vessel = alarm.Vessel?.Name; } catch (Exception) { }
+            list.Add((alarm.Title + (vessel is { Length: > 0 } v && !alarm.Title.Contains(v, StringComparison.Ordinal) ? $" ({v})" : ""), alarm.Time));
+        }
+        return (IReadOnlyList<(string, double)>)list;
+    });
+
     /// <summary>Tells the game why an off-course trip couldn't be planned again yet (shown there once per reason).</summary>
     public Task RouteReplanProblemAsync(string vessel, string why) => CallAsync(c =>
     {

@@ -161,6 +161,16 @@ public sealed class SettingsRepository(PlannerDatabase database)
     private static double? Seconds(string? text, double min, double max) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && s >= min && s <= max ? s : null;
 
+    /// <summary>
+    /// The last thing read from the game under <paramref name="name"/> (JSON), kept per save so it can be shown while
+    /// not connected (Mission Control's operations and KSP's alarms).
+    /// </summary>
+    public string? LoadSnapshot(string name) => ReadAll().GetValueOrDefault(SnapshotKey(name));
+
+    public void SaveSnapshot(string name, string? json) => Write(SnapshotKey(name), json);
+
+    private string SnapshotKey(string name) => database.ActiveSave is { } save ? $"snapshot.{name}.{save}" : $"snapshot.{name}";
+
     private Dictionary<string, string> ReadAll()
     {
         using var connection = database.Open();

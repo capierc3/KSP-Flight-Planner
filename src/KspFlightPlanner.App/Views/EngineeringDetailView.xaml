@@ -72,7 +72,7 @@
 
     <!-- What's picked in the Engineering document -->
     <Grid>
-        <TextBlock Text="Pick a stage in the Engineering document to see it here. Parts you pick there show in the Part pane." Margin="12,10">
+        <TextBlock Text="Pick a stage in the craft sheet's Propulsion tab to see it here. Parts you pick there show in the Part pane." Margin="12,10">
             <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
                     <Style.Triggers>

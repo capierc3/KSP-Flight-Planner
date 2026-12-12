@@ -86,7 +86,8 @@ public sealed class MissionClockViewModel : ObservableObject
     {
         var next = _flight.Flights
             .SelectMany(f => f.Burns.Where(b => !b.ByReleasedCraft && b.Ut >= now).Select(b => (Flight: f, Burn: b)))
-            .MinBy(x => x.Burn.Ut);
+            .OrderBy(x => x.Burn.Ut)
+            .FirstOrDefault(); // not MinBy: on value tuples it throws when no flight has a burn ahead
         if (next.Burn is null) return null;
         var who = next.Flight.Craft is { } craft ? $"{next.Flight.Name} · {craft.Name}" : next.Flight.Name;
         return (next.Burn.Ut, $"{who}: {next.Burn.Title}");

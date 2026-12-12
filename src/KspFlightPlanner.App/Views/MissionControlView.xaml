@@ -9,6 +9,7 @@
             </CollectionViewSource.GroupDescriptions>
         </CollectionViewSource>
         <Style x:Key="Grid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="AutoGenerateColumns" Value="False" />
             <Setter Property="IsReadOnly" Value="True" />
             <Setter Property="HeadersVisibility" Value="Column" />
@@ -21,6 +22,9 @@
         </Style>
         <Style x:Key="Mono" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+        </Style>
+        <Style x:Key="Cell" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <Style x:Key="MonoCell" TargetType="TextBlock" BasedOn="{StaticResource Mono}">
             <Setter Property="Margin" Value="0,0,14,0" />
@@ -63,6 +67,9 @@
                 <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource ToolButton}" />
                 <TextBlock Text="MISSIONS" Style="{StaticResource SectionHeader}" ToolTip="Double-click one to open it in Mission Planning" />
             </DockPanel>
+            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Note}" Margin="0,0,0,4" TextWrapping="Wrap"
+                       Visibility="{Binding HasNoMissions, Converter={StaticResource BoolToVisibility}}"
+                       Text="No missions in this save yet: make one in Mission Planning (＋ Mission), or write up one already flown (＋ Record)." />
             <DataGrid x:Name="MissionsGrid" Style="{StaticResource Grid}" ItemsSource="{Binding Source={StaticResource MissionsByProgram}}"
                       MouseDoubleClick="MissionsGrid_MouseDoubleClick">
                 <DataGrid.GroupStyle>
@@ -75,11 +82,11 @@
                     </GroupStyle>
                 </DataGrid.GroupStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="No." Binding="{Binding Number}" ElementStyle="{StaticResource Mono}" />
-                    <DataGridTextColumn Header="Mission" Binding="{Binding Name}" Width="*" />
-                    <DataGridTextColumn Header="State" Binding="{Binding State}" />
-                    <DataGridTextColumn Header="Done" Binding="{Binding Progress}" ElementStyle="{StaticResource Mono}" />
-                    <DataGridTemplateColumn Header="Blocked by" Width="1.4*">
+                    <DataGridTextColumn Header="No." Binding="{Binding Number}" ElementStyle="{StaticResource Mono}" MinWidth="56" />
+                    <DataGridTextColumn Header="Mission" Binding="{Binding Name}" Width="*" MinWidth="160" />
+                    <DataGridTextColumn Header="State" Binding="{Binding State}" MinWidth="72" />
+                    <DataGridTextColumn Header="Done" Binding="{Binding Progress}" ElementStyle="{StaticResource Mono}" MinWidth="80" />
+                    <DataGridTemplateColumn Header="Blocked by" Width="1.4*" MinWidth="160">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding Blocked}" Foreground="{StaticResource StatusWarnBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Blocked}" />
@@ -93,21 +100,30 @@
         <!-- Operations: what the add-on flies or watches -->
         <DockPanel Grid.Row="3">
             <DockPanel DockPanel.Dock="Top">
-                <Button DockPanel.Dock="Right" Content="Ask the game" Command="{Binding RefreshOperationsCommand}" Style="{StaticResource ToolButton}"
+                <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshOperationsCommand}" Style="{StaticResource ToolButton}"
                         ToolTip="Read background trips, relay keeping and survey and science duty from the add-on" />
                 <TextBlock Text="OPERATIONS" Style="{StaticResource SectionHeader}" />
             </DockPanel>
             <TextBlock DockPanel.Dock="Top" Text="{Binding OperationsNote}" Style="{StaticResource Note}" Margin="0,0,0,4" TextWrapping="Wrap" />
             <DataGrid Style="{StaticResource Grid}" ItemsSource="{Binding Operations}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" />
-                    <DataGridTextColumn Header="Who" Binding="{Binding Name}" />
-                    <DataGridTextColumn Header="State" Binding="{Binding State}" />
-                    <DataGridTextColumn Header="Now" Binding="{Binding Detail}" Width="*" />
-                    <DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" ElementStyle="{StaticResource Cell}" MinWidth="100" />
+                    <DataGridTextColumn Header="Who" Binding="{Binding Name}" ElementStyle="{StaticResource Cell}" MinWidth="200" />
+                    <DataGridTextColumn Header="State" Binding="{Binding State}" ElementStyle="{StaticResource Cell}" MinWidth="80" />
+                    <DataGridTemplateColumn Header="Next burn" SortMemberPath="NextSort" CanUserSort="True" MinWidth="200">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <Button Content="Stop" Style="{StaticResource ToolButton}" Visibility="{Binding CanStop, Converter={StaticResource BoolToVisibility}}"
+                                <TextBlock VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}"><Run Text="{Binding NextIn, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding NextWhen, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></TextBlock>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Now" Binding="{Binding Detail}" Width="*" ElementStyle="{StaticResource Cell}" MinWidth="200" />
+                    <DataGridTemplateColumn MinWidth="64">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Content="{Binding StopText}" Style="{StaticResource ToolButton}" Visibility="{Binding CanStop, Converter={StaticResource BoolToVisibility}}"
+                                        VerticalAlignment="Center" Padding="8,0" Margin="0" MinHeight="0"
+                                        ToolTip="Stop it where it is: the craft stays on its current orbit (a finished trip is just taken off the list)"
                                         Command="{Binding DataContext.StopOperationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -156,9 +172,9 @@
             <TextBlock DockPanel.Dock="Top" Text="COMING UP" Style="{StaticResource SectionHeader}" />
             <DataGrid Style="{StaticResource Grid}" ItemsSource="{Binding Upcoming}">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="When" Binding="{Binding When}" ElementStyle="{StaticResource MonoCell}" />
-                    <DataGridTextColumn Header="In" Binding="{Binding Countdown}" ElementStyle="{StaticResource MonoCell}" />
-                    <DataGridTextColumn Header="What" Binding="{Binding Title}" Width="*" />
+                    <DataGridTextColumn Header="When" Binding="{Binding When}" ElementStyle="{StaticResource MonoCell}" MinWidth="120" />
+                    <DataGridTextColumn Header="In" Binding="{Binding Countdown}" ElementStyle="{StaticResource MonoCell}" MinWidth="100" />
+                    <DataGridTextColumn Header="What" Binding="{Binding Title}" Width="*" MinWidth="160" />
                 </DataGrid.Columns>
             </DataGrid>
         </DockPanel>

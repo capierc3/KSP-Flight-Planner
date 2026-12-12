@@ -109,7 +109,7 @@ public sealed class PowerBudgetViewModel : ObservableObject
     public IReadOnlyList<PowerPartChoice> PartChoices { get; private set; } = [];
     public RelayCommand AddPartCommand { get; }
     public RelayCommand UseDesignCommand { get; }
-    public string UseDesignText => _engineering.DesignTitle is { Length: > 0 } title ? $"Use “{title}”" : "Use the Engineering design";
+    public string UseDesignText => _engineering.DesignTitle is { Length: > 0 } title ? $"Use “{title}”" : "Use the Propulsion tab's design";
 
     public IReadOnlyList<Choice<ChartParts>> PartsChoices { get; }
     public Choice<ChartParts> PartsChoice { get => _partsChoice; set { if (value is not null && SetProperty(ref _partsChoice, value)) RefreshChoices(); } }
@@ -252,7 +252,7 @@ public sealed class PowerBudgetViewModel : ObservableObject
                 "per night", null));
         Cards = cards;
 
-        (Verdict, VerdictGood) = parts.Count == 0 ? ("Add the craft's parts on the left, or use the Engineering design.", (bool?)null)
+        (Verdict, VerdictGood) = parts.Count == 0 ? ("Add the craft's parts on the left, or use the Propulsion tab's design.", (bool?)null)
             : r.UsedEcS <= 0 ? ("Nothing switched on uses charge.", true)
             : !r.LastsTheNight ? ($"Runs out in the dark: the night needs {r.BatteryNeededEc.ToString("N0", C)} EC, the batteries hold {r.BatteryEc.ToString("N0", C)}.", false)
             : !r.RechargesInTheDay ? ("Lasts the night, but the day doesn't make enough to refill the batteries.", false)

@@ -16,7 +16,7 @@ namespace KspFlightPlanner.App;
 public sealed class DockWorkspace
 {
     // Bump when the default layouts change enough that old saved layouts should be dropped.
-    private const int LayoutVersion = 4;
+    private const int LayoutVersion = 5;
 
     private readonly DockingManager _dock;
     private readonly MainViewModel _viewModel;
@@ -192,7 +192,7 @@ public sealed class DockWorkspace
                 break;
             case Workspace.Engineering:
                 panel.Children.Add(SideColumn(320, [Panes.Rocket, Panes.Parts]));
-                panel.Children.Add(Documents(Panes.Engineering, Panes.EngineChart, Panes.CommNet, Panes.PowerBudget, Panes.TechTree));
+                panel.Children.Add(Documents(Panes.Engineering, Panes.TechTree));
                 panel.Children.Add(SideColumn(320, [Panes.Part]));
                 break;
             case Workspace.MissionPlanning:

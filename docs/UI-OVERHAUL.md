@@ -1,7 +1,8 @@
 # UI overhaul: four workspaces, programs and multi-ship missions
 
 Status: **phase 1 committed** on `ui-workspaces` (0.3.8); **phases 2–5 and 7 built** on
-`mission-data` (0.3.9, stacked on phase 1, uncommitted). They wait for an in-game test. Plan written 2026-12-11.
+`mission-data` (0.3.9, stacked on phase 1, committed 42409ff); **phase 6 built** on `craft-sheet` (0.3.10, stacked on
+`mission-data`, uncommitted). All wait for an in-game test. Plan written 2026-12-11.
 
 Mockups (private design canvas): https://claude.ai/artifact/6n8STMg4hFSxPz5kovKREZ — Mission Control, Mission
 Planning (program + multi-ship mission), Flight (one mission, several vessels), Engineering, Layouts, and
@@ -262,7 +263,7 @@ As built (2026-12-11, on `mission-data`, uncommitted): one **Overview** document
   Mission Planning.
 - **Fleet** tree by body (Kerbin first; landed before orbiting; debris, flags and asteroids left out), each craft
   with the mission that links it.
-- **Operations**, read from the add-on with *Ask the game* (and on connecting): background trips, relay keeping
+- **Operations**, read from the add-on with *Refresh* (and on connecting, then every 15 s; the last read is kept per save and shown, marked as such, while not connected): background trips, relay keeping
   (with Stop), Survey Engineers and Science Officers on duty. Starting one stays in its own pane. The add-on's
   trips are still free text, shown as they come.
 - **Coming up**: every flight's own burns and the launch windows, soonest first, with T-minus.
@@ -278,16 +279,45 @@ As built (2026-12-11, on `mission-data`, uncommitted): one **Overview** document
 2. Design library: VAB, SPH, and vessels in flight (stations and bases).
 3. Needs strip from the open mission: Δv, TWR at each body, night power, comms cover.
 
+As built (2026-12-11, on `craft-sheet`):
+
+- **Craft sheet** (`CraftSheetViewModel`): one Engineering document with tabs **Propulsion** (the old Engineering
+  document: stages, mass, parts, the mission check), **Engine chart**, **Power & heat** and **Comms**. The separate
+  documents are gone. It keeps the old `engineering` pane id, so "Check the ship" opens it. The Rocket pane shows
+  what's picked only while Propulsion is in front.
+- **Needs strip** over the tabs: for the open mission, the Δv verdict and the worst landing or lift-off TWR from the
+  mission's design check, then the power budget's verdict and the comms summary.
+- Not done: vessels in flight in Engineering's design picker (the Mission's Rocket pane already offers them), and a
+  separate Parts & tech tab (parts stay in Propulsion; the tech tree stays its own document).
+
 ### Phase 7: Toolbox
 
 Ctrl+K palette: open any vessel, mission, program, location or tool by name. The calculators, Δv map,
 transfer windows and Math guide live here, so they're one keystroke away in any workspace.
 
-As built (2026-12-11, on `mission-data`, uncommitted): *Window › Go to…* (Ctrl+K) opens a palette over the window.
+As built (2026-12-11, on `mission-data`): *Window › Go to…* (Ctrl+K) opens a palette over the window.
 It lists every workspace, pane and document, saved mission, program, vessel and design, body and custom location.
 Typing narrows it (`PaletteSearch`: every word must match; a name starting with it first, then a word in it, then
 letters in order, so "trp" finds Transfer Planner). Enter opens the pick in its home workspace; Esc or clicking
 away closes it. The tools stay where they are in their workspaces too: the palette is a way to them, not a new home.
+
+## Add-on work still needed
+
+The app side of the overhaul is built; these pieces wait on the game add-on (one add-on update after 0.4.0):
+
+- **Fly a whole mission in the background:** the add-on flying dock and release steps on rails and in physics, so
+  "Fly it in the background" can take a multi-ship mission, not just one trip (phase 3).
+- **Dock and release as actions:** a call to dock two craft or let one go, for the Flight pane's steps (phase 4).
+- **Ticking task steps itself:** the add-on reporting what it sees done (crew moved, an experiment run, new
+  struts) so the mission ticks those steps without the player (phase 4).
+- **Numbers for alerts:** craft fuel and each relay's offset from its slot, read on a timer, for Mission Control's
+  low-fuel and relay-out-of-slot alerts (phase 5).
+- **Officers' next runs:** when each Science Officer and Survey Engineer next runs, for Coming up (phase 5).
+- **Read-outs in place of game windows:** the Station and Traffic windows' contents through calls, so Mission
+  Control can show them and the in-game windows can shrink to read-outs (phase 5).
+- **A trip's next burn as a time:** the trip summary only gives it as text ("next Y1, D249, 03:51:09"), which the
+  app reads back; a field for it would be safer (the Next burn column).
+- **Set a vessel's type in KSP** (for vessel roles, later): kRPC can read a vessel's type but not set it.
 
 ## Checking each phase
 

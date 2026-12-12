@@ -51,14 +51,61 @@ public static class MissionControlBoard
         var s => s.Length == 0 ? "?" : char.ToUpperInvariant(s[0]) + s[1..].ToLowerInvariant(),
     };
 
-    /// <summary>Every flight's own burns still ahead and the launch windows, soonest first.</summary>
-    public static IReadOnlyList<UpcomingEvent> Upcoming(double now, IEnumerable<Flight> flights, IEnumerable<(string Destination, double Ut)> windows, int max = 12) =>
-        flights.SelectMany(f => f.Burns.Where(b => !b.ByReleasedCraft && b.Ut >= now)
+    /// <summary>
+    /// What's ahead, soonest first: the burns of flights flying a mission (quick flights are left out: one-off plans,
+    /// often stale), KSP's own alarms, and the launch windows.
+    /// </summary>
+    public static IReadOnlyList<UpcomingEvent> Upcoming(double now, IEnumerable<Flight> flights, IEnumerable<(string Destination, double Ut)> windows,
+        IEnumerable<(string Title, double Ut)>? alarms = null, int max = 12) =>
+        flights.Where(f => f.MissionId is not null).SelectMany(f => f.Burns.Where(b => !b.ByReleasedCraft && b.Ut >= now)
                 .Select(b => new UpcomingEvent(b.Ut, "Burn", $"{(f.Craft is { } c ? $"{f.Name} · {c.Name}" : f.Name)}: {b.Title}")))
+            .Concat((alarms ?? []).Where(a => a.Ut >= now).Select(a => new UpcomingEvent(a.Ut, "Alarm", "⏰ " + a.Title)))
             .Concat(windows.Where(w => w.Ut >= now - GameCalendar.Kerbin.SecondsPerDay).Select(w => new UpcomingEvent(w.Ut, "Window", $"Window to {w.Destination}")))
             .OrderBy(e => e.Ut)
             .Take(max)
             .ToList();
+
+    /// <summary>
+    /// A background trip's line from the add-on ("KRS-02 → Kerbin orbit: 1 of 3 burns done, next …") split into the
+    /// craft, where it's going, a short state and the rest. The state is read from the add-on's own wording.
+    /// </summary>
+    public static (string Vessel, string Name, string State, string Detail, double? NextUt) Trip(string line)
+    {
+        var split = line.Split(": ", 2);
+        var name = split[0];
+        var detail = split.Length > 1 ? split[1] : "";
+        var arrow = name.IndexOf(" → ", StringComparison.Ordinal);
+        var vessel = arrow < 0 ? name : name[..arrow];
+        var state = detail switch
+        {
+            _ when detail.StartsWith("swept", StringComparison.Ordinal) || detail.StartsWith("arrived", StringComparison.Ordinal)
+                                                                        || detail == "docked" => "done",
+            _ when detail.StartsWith("stopped", StringComparison.Ordinal) => "stopped",
+            _ when detail.StartsWith("off course", StringComparison.Ordinal) => "off course",
+            _ when detail.StartsWith("waiting", StringComparison.Ordinal) || detail.StartsWith("parked", StringComparison.Ordinal)
+                                                                          || detail.StartsWith("docked at", StringComparison.Ordinal) => "waiting",
+            _ => "flying",
+        };
+        var next = state == "done" ? null : NextBurnUt(detail);
+        // The next burn has its own column: "1 of 3 burns done, next Y1, D249, 03:51:09" → "1 of 3 burns done".
+        if (next is not null) detail = NextDate.Replace(detail, "").TrimEnd(' ', ',');
+        return (vessel, name, state, detail, next);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex NextDate =
+        new(@"next Y(\d+), D(\d+), (\d+):(\d+):(\d+)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The game time in "… next Y1, D249, 03:51:09" (KSP's compact date: years and days counted from 1, Kerbin's
+    /// 6-hour days); null when there's none.
+    /// </summary>
+    public static double? NextBurnUt(string detail)
+    {
+        var m = NextDate.Match(detail);
+        if (!m.Success) return null;
+        int N(int i) => int.Parse(m.Groups[i].Value, System.Globalization.CultureInfo.InvariantCulture);
+        return GameCalendar.Kerbin.ToUniversalTime(N(1), N(2)) + N(3) * 3600 + N(4) * 60 + N(5);
+    }
 
     /// <summary>
     /// What needs a look: a mission's linked craft gone from the save, a mission under way while one it needs isn't,

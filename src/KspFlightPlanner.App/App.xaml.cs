@@ -90,7 +90,7 @@ public partial class App : Application
                     new FlightReportViewModel(new FlightLogRepository(database), sync),
                     new FlightCompareViewModel(new FlightLogRepository(database), sync)),
                 Windows = windows,
-                Control = new MissionControlViewModel(missions, sync, link, flight, windows, mission),
+                Control = new MissionControlViewModel(missions, settings, sync, link, flight, windows, mission),
                 Survey = new SurveyViewModel(survey, sync, link),
                 RelayGroups = new RelayGroupsViewModel(new RelayGroupRepository(database), new ConstellationRepository(database), sync, link),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link),

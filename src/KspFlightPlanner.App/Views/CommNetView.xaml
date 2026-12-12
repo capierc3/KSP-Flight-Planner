@@ -47,7 +47,7 @@
             </ItemsControl>
             <Button Content="＋ Add antenna" Command="{Binding AddCraftAntennaCommand}" HorizontalAlignment="Left" AutomationProperties.Name="Add craft antenna" />
             <Button Content="{Binding UseDesignText}" Command="{Binding UseDesignCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"
-                    ToolTip="Take the antennas from the design open in the Engineering document" />
+                    ToolTip="Take the antennas from the design open in the Propulsion tab" />
 
             <TextBlock Text="Relay antennas" Style="{StaticResource Label}" FontWeight="SemiBold" Margin="0,14,0,3" />
             <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"

@@ -47,7 +47,7 @@
             <StackPanel Orientation="Horizontal">
                 <Button Content="＋ Add part" Command="{Binding AddPartCommand}" AutomationProperties.Name="Add power part" />
                 <Button Content="{Binding UseDesignText}" Command="{Binding UseDesignCommand}" Margin="6,0,0,0"
-                        ToolTip="Take the power parts that stay to the end of the design open in the Engineering document" />
+                        ToolTip="Take the power parts that stay to the end of the design open in the Propulsion tab" />
             </StackPanel>
             <TextBlock Text="Parts to choose from" Style="{StaticResource Label}" Margin="0,10,0,3" />
             <ComboBox ItemsSource="{Binding PartsChoices}" SelectedItem="{Binding PartsChoice}" AutomationProperties.Name="Power parts to choose from" />

@@ -29,11 +29,35 @@ public sealed class MissionControlBoardTests
     {
         var flights = new[]
         {
-            new Flight { Name = "Relays", Craft = new FlightCraft("Carrier", "c"), Burns = [new FlightBurn("Escape", 500, new NodeBurn(1, 0, 0)), new FlightBurn("Old", 50, new NodeBurn(1, 0, 0))] },
-            new Flight { Name = "Sat", Burns = [new FlightBurn("Circularize", 300, new NodeBurn(1, 0, 0)) { ByReleasedCraft = true }] },
+            new Flight { Name = "Quick", Burns = [new FlightBurn("Stale", 200, new NodeBurn(1, 0, 0))] }, // no mission: left out
+            new Flight { Name = "Relays", MissionId = 1, Craft = new FlightCraft("Carrier", "c"), Burns = [new FlightBurn("Escape", 500, new NodeBurn(1, 0, 0)), new FlightBurn("Old", 50, new NodeBurn(1, 0, 0))] },
+            new Flight { Name = "Sat", MissionId = 2, Burns = [new FlightBurn("Circularize", 300, new NodeBurn(1, 0, 0)) { ByReleasedCraft = true }] },
         };
-        var up = MissionControlBoard.Upcoming(100, flights, [("Duna", 400)]);
-        Assert.Equal(["Window to Duna", "Relays · Carrier: Escape"], up.Select(e => e.Title));
+        var up = MissionControlBoard.Upcoming(100, flights, [("Duna", 400)], [("Circularize KSS-01", 450), ("Old alarm", 90)]);
+        Assert.Equal(["Window to Duna", "⏰ Circularize KSS-01", "Relays · Carrier: Escape"], up.Select(e => e.Title));
+    }
+
+    [Theory]
+    [InlineData("KRS-02 → Kerbin orbit: 1 of 3 burns done, next Y1, D249, 03:51:09", "KRS-02", "flying")]
+    [InlineData("KRS-03 → Kerbin orbit: arrived in orbit", "KRS-03", "done")]
+    [InlineData("Space Sweeper → DSS-01 Debris: swept: deorbited and let go", "Space Sweeper", "done")]
+    [InlineData("Min Tanker 01 → Min Station: docked at Min Base, holding for clearance to leave since Y1", "Min Tanker 01", "waiting")]
+    [InlineData("Min Tanker 01 → Min Station: off course, waiting to be planned again", "Min Tanker 01", "off course")]
+    public void A_trip_line_gives_its_craft_and_a_short_state(string line, string vessel, string state)
+    {
+        var trip = MissionControlBoard.Trip(line);
+        Assert.Equal(vessel, trip.Vessel);
+        Assert.Equal(state, trip.State);
+    }
+
+    [Fact]
+    public void The_next_burn_is_read_as_a_game_time()
+    {
+        // Y1, D249, 03:51:09: 248 six-hour days in, then 3 h 51 m 9 s.
+        Assert.Equal(248 * 21_600 + 3 * 3600 + 51 * 60 + 9, MissionControlBoard.Trip("KRS-02 → Kerbin orbit: 1 of 3 burns done, next Y1, D249, 03:51:09").NextUt);
+        Assert.Equal(GameCalendar.Kerbin.SecondsPerYear, MissionControlBoard.NextBurnUt("next Y2, D1, 00:00:00"));
+        Assert.Null(MissionControlBoard.Trip("KRS-03 → Kerbin orbit: arrived in orbit").NextUt);
+        Assert.Equal("1 of 3 burns done", MissionControlBoard.Trip("KRS-02 → Kerbin orbit: 1 of 3 burns done, next Y1, D249, 03:51:09").Detail);
     }
 
     [Fact]

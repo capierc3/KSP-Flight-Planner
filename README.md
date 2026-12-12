@@ -4,7 +4,7 @@ Windows desktop tool (WPF, .NET 10) for Kerbal Space Program mission planning.
 
 - **Window** — laid out like an IDE: tool panes at the sides, documents in the middle. Four workspaces, switched top
   right or with Ctrl+1…4 (Ctrl+K opens any tool, mission, vessel or location by name): **Mission Control** (an Overview of missions by program, the fleet by body, operations, coming up and alerts; vessels, locations, flight log, relay groups, ore survey, science),
-  **Engineering** (rocket, parts, engineering, engine chart, CommNet, power, tech tree), **Mission Planning** (the
+  **Engineering** (rocket, parts, the craft sheet with its Propulsion, Engine chart, Power & heat and Comms tabs under a strip of what the open mission needs, tech tree), **Mission Planning** (the
   mission, its legs and the leg planners) and **Flight** (flights, the flight, From here). Each keeps its own
   arrangement, saved when the app closes. Drag any pane to another side, split, tab panes together, pin them to the
   edge or float them onto another monitor; *Window* opens any pane in the workspace you're in, *Window › Layouts*

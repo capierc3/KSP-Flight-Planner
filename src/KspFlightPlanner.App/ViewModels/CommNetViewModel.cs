@@ -105,7 +105,7 @@ public sealed class CommNetViewModel : ObservableObject
     /// <summary>Fills the craft's antennas from the design open in the Engineering document.</summary>
     public RelayCommand UseDesignCommand { get; }
 
-    public string UseDesignText => _engineering.DesignTitle is { Length: > 0 } title ? $"Use “{title}”" : "Use the Engineering design";
+    public string UseDesignText => _engineering.DesignTitle is { Length: > 0 } title ? $"Use “{title}”" : "Use the Propulsion tab's design";
 
     public IReadOnlyList<Choice<ChartParts>> PartsChoices { get; }
     public Choice<ChartParts> PartsChoice { get => _partsChoice; set { if (value is not null && SetProperty(ref _partsChoice, value)) RefreshChoices(); } }

@@ -76,9 +76,6 @@ public static class Panes
     public const string FlightCompare = "flightcompare";
     public const string TechTree = "techtree";
     public const string Engineering = "engineering";
-    public const string EngineChart = "enginechart";
-    public const string CommNet = "commnet";
-    public const string PowerBudget = "power";
     public const string Aerobraking = "aerobraking";
     public const string Guide = "guide";
     public const string Survey = "survey";
@@ -117,10 +114,10 @@ public static class Panes
         new(Rocket, "Rocket", false, Build, vm => new RocketPaneView { DataContext = vm }) { OpensOnRight = true },
         new(Parts, "Parts", false, Build, vm => new PartListView { DataContext = vm.Parts }) { OpensOnRight = true, OpensBeside = Rocket },
         new(Part, "Part", false, Build, vm => new PartDetailView { DataContext = vm.Parts.Detail }) { OpensOnRight = true, OpensBeside = Notes },
-        new(Engineering, "Engineering", true, Build, vm => new EngineeringView { DataContext = vm.Engineering }) { Hint = "A saved design taken apart" },
-        new(EngineChart, "Engine chart", true, Build, vm => new EngineChartView { DataContext = vm.EngineChart }),
-        new(CommNet, "CommNet", true, Build, vm => new CommNetView { DataContext = vm.CommNet }),
-        new(PowerBudget, "Power budget", true, Build, vm => new PowerBudgetView { DataContext = vm.PowerBudget }),
+        // The craft sheet keeps the old Engineering id, so "Check the ship" and saved links still find it; the engine
+        // chart, power budget and CommNet are its tabs now.
+        new(Engineering, "Craft sheet", true, Build, vm => new CraftSheetView { DataContext = vm.CraftSheet })
+            { Hint = "A design taken apart: propulsion, engine chart, power & heat, comms, and what the open mission needs of it" },
         new(TechTree, "Tech tree", true, Build, vm => new TechTreeView { DataContext = vm.TechTree }),
 
         // Mission Planning: the mission and its leg planners.

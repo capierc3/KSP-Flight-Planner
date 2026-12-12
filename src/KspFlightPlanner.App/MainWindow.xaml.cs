@@ -116,6 +116,20 @@ public sealed class MainViewModel : ObservableObject
 
     private readonly MissionControlViewModel _control = null!;
 
+    /// <summary>Engineering's craft sheet: the design's tabs under what the open mission needs.</summary>
+    public CraftSheetViewModel CraftSheet
+    {
+        get
+        {
+            if (_craftSheet is not null) return _craftSheet;
+            _craftSheet = new CraftSheetViewModel(Engineering, EngineChart, PowerBudget, CommNet, Mission);
+            _craftSheet.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(CraftSheetViewModel.Tab)) OnPropertyChanged(nameof(ShowsEngineeringDetail)); };
+            return _craftSheet;
+        }
+    }
+
+    private CraftSheetViewModel? _craftSheet;
+
     /// <summary>Every flight recorded while connected, and the recorder.</summary>
     public required FlightLogViewModel FlightLog { get; init; }
 
@@ -126,8 +140,8 @@ public sealed class MainViewModel : ObservableObject
         private set { if (SetProperty(ref _activeDocument, value)) OnPropertyChanged(nameof(ShowsEngineeringDetail)); }
     }
 
-    /// <summary>The Rocket pane shows what's picked in the Engineering document while that document is in front.</summary>
-    public bool ShowsEngineeringDetail => ActiveDocument == Panes.Engineering;
+    /// <summary>The Rocket pane shows what's picked in the craft sheet's Propulsion tab while that tab is in front.</summary>
+    public bool ShowsEngineeringDetail => ActiveDocument == Panes.Engineering && CraftSheet.Tab == 0;
 
     /// <summary>One-off burns planned from where the craft is now.</summary>
     public FromHereViewModel FromHere { get; }

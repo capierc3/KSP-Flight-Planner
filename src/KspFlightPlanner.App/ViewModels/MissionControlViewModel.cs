@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using KspFlightPlanner.App.Services;
 using KspFlightPlanner.Core;
 using KspFlightPlanner.Data;
@@ -12,8 +13,36 @@ public sealed record ControlMissionRow(long Id, string Program, string Number, s
 }
 
 /// <summary>Standing work the add-on flies or watches: a background trip, relay keeping, survey or science duty.</summary>
-public sealed class OperationRow(string kind, string name, string state, string detail, Func<Task>? stop = null)
+public sealed class OperationRow(string kind, string name, string state, string detail, Func<Task>? stop = null, string stopText = "Stop")
+    : ObservableObject
 {
+    private string _nextIn = "";
+
+    /// <summary>A trip's next burn, as a game time; null when it has none (finished, waiting, other work).</summary>
+    public double? NextUt { get; init; }
+
+    /// <summary>Sorts the Next burn column by time, the ones with none last.</summary>
+    public double NextSort => NextUt ?? double.MaxValue;
+
+    /// <summary>"Y1, D249 3:51:09" for the next burn.</summary>
+    public string NextWhen => NextUt is { } ut ? GameCalendar.Kerbin.FormatDate(ut) : "";
+
+    /// <summary>"T−2d 3h 10m", ticking.</summary>
+    public string NextIn { get => _nextIn; private set => SetProperty(ref _nextIn, value); }
+
+    public bool IsFinished => State == "done";
+
+    public void Tick(double now)
+    {
+        if (NextUt is not { } ut) return;
+        var wait = ut - now;
+        NextIn = wait <= 0 ? "due" : "T−" + (wait < 60 ? $"{wait:0} s" : GameCalendar.Kerbin.FormatDuration(wait));
+    }
+
+    /// <summary>Who to stop: the trip's craft, or the relay job's id (kept so a saved row can be stopped once connected).</summary>
+    public string? StopKey { get; init; }
+    /// <summary>"Stop", or "Clear" for a finished trip (taking it off the add-on's list).</summary>
+    public string StopText { get; } = stopText;
     public string Kind { get; } = kind;
     public string Name { get; } = name;
     public string State { get; } = state;
@@ -22,8 +51,23 @@ public sealed class OperationRow(string kind, string name, string state, string 
     public bool CanStop => Stop is not null;
 }
 
-/// <summary>A line of Coming up: "Year 2, Day 14  T−3d 2h  Burn  Relays · Carrier: Escape".</summary>
-public sealed record UpcomingRow(string When, string Countdown, string Kind, string Title);
+/// <summary>A line of Coming up: "Year 2, Day 14  T−3d 2h  Relays · Carrier: Escape"; the countdown ticks.</summary>
+public sealed class UpcomingRow(double ut, string when, string kind, string title) : ObservableObject
+{
+    private string _countdown = "";
+
+    public double Ut { get; } = ut;
+    public string When { get; } = when;
+    public string Kind { get; } = kind;
+    public string Title { get; } = title;
+    public string Countdown { get => _countdown; private set => SetProperty(ref _countdown, value); }
+
+    public void Tick(double now)
+    {
+        var wait = Ut - now;
+        Countdown = wait <= 0 ? "now" : "T−" + (wait < 60 ? $"{wait:0} s" : GameCalendar.Kerbin.FormatDuration(wait));
+    }
+}
 
 /// <summary>
 /// Mission Control's Overview document (docs/UI-OVERHAUL.md phase 5): missions by program, the fleet by body,
@@ -33,24 +77,30 @@ public sealed record UpcomingRow(string When, string Countdown, string Kind, str
 public sealed class MissionControlViewModel : ObservableObject
 {
     private readonly MissionRepository _missions;
+    private readonly SettingsRepository _settings;
     private readonly SaveSync _sync;
     private readonly KspLink _link;
     private readonly FlightViewModel _flight;
     private readonly TransferWindowsViewModel _windows;
     private string _operationsNote = "";
     private bool _refreshingOps;
+    private IReadOnlyList<(string Title, double Ut)> _alarms = [];
 
-    public MissionControlViewModel(MissionRepository missions, SaveSync sync, KspLink link, FlightViewModel flight,
+    /// <summary>How often the add-on is asked again while connected.</summary>
+    private static readonly TimeSpan OperationsEvery = TimeSpan.FromSeconds(15);
+
+    public MissionControlViewModel(MissionRepository missions, SettingsRepository settings, SaveSync sync, KspLink link, FlightViewModel flight,
         TransferWindowsViewModel windows, MissionBuilderViewModel mission)
     {
         _missions = missions;
+        _settings = settings;
         _sync = sync;
         _link = link;
         _flight = flight;
         _windows = windows;
         RefreshCommand = new RelayCommand(Refresh);
         RefreshOperationsCommand = new RelayCommand(() => _ = RefreshOperationsAsync(), () => _link.IsConnected && !_refreshingOps);
-        StopOperationCommand = new RelayCommand<OperationRow>(o => _ = StopAsync(o!), o => o is { CanStop: true });
+        StopOperationCommand = new RelayCommand<OperationRow>(o => _ = StopAsync(o!), o => o is { CanStop: true } && _link.IsConnected);
         OpenMissionCommand = new RelayCommand<ControlMissionRow>(r => { if (r is not null) OpenRequested?.Invoke(r.Id); }, r => r is not null);
 
         mission.SavedMissions.CollectionChanged += (_, _) => Refresh();
@@ -62,10 +112,24 @@ public sealed class MissionControlViewModel : ObservableObject
             if (e.PropertyName != nameof(KspLink.IsConnected)) return;
             System.Windows.Input.CommandManager.InvalidateRequerySuggested();
             if (_link.IsConnected) _ = RefreshOperationsAsync();
-            else SetOperationsNote("Not connected to KSP: operations are read from the add-on.");
+            else LoadSnapshot();
         };
-        _operationsNote = "Not connected to KSP: operations are read from the add-on.";
+        sync.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(SaveSync.SaveName) && !_link.IsConnected) LoadSnapshot(); };
+        LoadSnapshot();
         Refresh();
+
+        // Countdowns tick with the game clock; operations and KSP's alarms are read again every 15 s while connected.
+        var tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        tick.Tick += (_, _) =>
+        {
+            if (_sync.Now is not { } now) return;
+            foreach (var row in Upcoming) row.Tick(now);
+            foreach (var row in Operations) row.Tick(now);
+        };
+        tick.Start();
+        var ask = new System.Windows.Threading.DispatcherTimer { Interval = OperationsEvery };
+        ask.Tick += (_, _) => { if (_link.IsConnected) _ = RefreshOperationsAsync(); };
+        ask.Start();
     }
 
     /// <summary>Open a mission in Mission Planning (the main window does it).</summary>
@@ -78,6 +142,7 @@ public sealed class MissionControlViewModel : ObservableObject
     public ObservableCollection<string> Alerts { get; } = [];
 
     public bool HasAlerts => Alerts.Count > 0;
+    public bool HasNoMissions => Missions.Count == 0;
     public bool HasNoFleet => Fleet.Count == 0;
     public string FleetNote => _sync.Save is null ? "No KSP save linked: File › Settings to choose one." : "No craft in the save yet.";
 
@@ -123,7 +188,7 @@ public sealed class MissionControlViewModel : ObservableObject
         foreach (var a in MissionControlBoard.Alerts(alertMissions, inSave)) Alerts.Add(a);
 
         RefreshUpcoming();
-        foreach (var name in new[] { nameof(HasAlerts), nameof(HasNoFleet), nameof(FleetNote) }) OnPropertyChanged(name);
+        foreach (var name in new[] { nameof(HasAlerts), nameof(HasNoFleet), nameof(FleetNote), nameof(HasNoMissions) }) OnPropertyChanged(name);
     }
 
     private void RefreshUpcoming()
@@ -132,11 +197,11 @@ public sealed class MissionControlViewModel : ObservableObject
         var calendar = GameCalendar.Kerbin;
         Upcoming.Clear();
         var windows = _windows.Rows.Select(r => (r.Name, r.Upcoming.Window.DepartureUt));
-        foreach (var e in MissionControlBoard.Upcoming(now, _flight.Flights, windows))
+        foreach (var e in MissionControlBoard.Upcoming(now, _flight.Flights, windows, _alarms))
         {
-            var wait = e.Ut - now;
-            Upcoming.Add(new UpcomingRow(calendar.FormatDay(e.Ut), wait <= 0 ? "now" : "T−" + (wait < 60 ? $"{wait:0} s" : calendar.FormatDuration(wait)),
-                e.Kind, e.Title));
+            var row = new UpcomingRow(e.Ut, calendar.FormatDay(e.Ut), e.Kind, e.Title);
+            row.Tick(now);
+            Upcoming.Add(row);
         }
     }
 
@@ -153,21 +218,22 @@ public sealed class MissionControlViewModel : ObservableObject
             {
                 foreach (var line in await _link.BackgroundTripsAsync())
                 {
-                    var split = line.Split(": ", 2);
-                    rows.Add(new OperationRow("Trip", split[0], "flying", split.Length > 1 ? split[1] : ""));
+                    var trip = MissionControlBoard.Trip(line);
+                    var done = trip.State == "done";
+                    rows.Add(StopRow("Trip", trip.Name, trip.State, trip.Detail, trip.Vessel, done ? "Clear" : "Stop", trip.NextUt));
                 }
             });
             await Read("relay keeping", async () =>
             {
                 foreach (var job in await _link.SpacingJobsAsync())
-                    rows.Add(new OperationRow("Relay keeping", job.Name, job.State, $"{job.Body} · {job.Members.Count} relays · {job.Controller}",
-                        () => _link.CancelSpacingAsync(job.Id)));
+                    rows.Add(StopRow("Relay keeping", job.Name, job.State, $"{job.Body} · {job.Members.Count} relays · {job.Controller}", job.Id, "Stop"));
             });
             await Read("survey duty", async () =>
             {
                 foreach (var w in await _link.SurveyWorkersAsync())
                     rows.Add(new OperationRow("Survey duty", w.Kerbal, w.AtKsc ? "at KSC" : "on duty", $"{w.PostName} · {w.BodyName} · {w.Crafts.Count} craft watched"));
             });
+            await Read("KSP's alarms", async () => _alarms = await _link.AlarmsAsync());
             await Read("science duty", async () =>
             {
                 foreach (var s in await _link.ScienceSessionsAsync())
@@ -180,16 +246,87 @@ public sealed class MissionControlViewModel : ObservableObject
             _refreshingOps = false;
             System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
-        Operations.Clear();
-        foreach (var r in rows) Operations.Add(r);
-        SetOperationsNote((rows.Count == 0 ? "Nothing running." : $"{rows.Count} running.")
+        // Only a full read replaces the last known values. While KSP is at its main menu, loading or closing, the add-on
+        // reports no trips and its other calls fail: saving that would wipe what's kept for planning offline.
+        if (problems.Count > 0 && LoadSnapshot($"Couldn't read {string.Join(", ", problems)} just now (KSP at its menu, loading or closing? add-on too old?)"))
+            return;
+        ShowOperations(rows);
+        RefreshUpcoming();
+        var finished = rows.Count(r => r.IsFinished);
+        SetOperationsNote((rows.Count == 0 ? "Nothing running." : $"{rows.Count - finished} running" + (finished > 0 ? $", {finished} finished." : "."))
                           + (problems.Count > 0 ? " Couldn't read " + string.Join(", ", problems) + " (add-on too old?)." : ""));
+        if (problems.Count == 0) SaveSnapshot(rows);
 
         async Task Read(string what, Func<Task> read)
         {
             try { await read(); }
             catch (Exception) { problems.Add(what); }
         }
+    }
+
+    // ---------------- Last known values, for planning while not connected ----------------
+
+    private sealed record SavedOperation(string Kind, string Name, string State, string Detail, string? StopKey, string StopText, double? NextUt = null);
+
+    /// <summary>Under way first, soonest next burn on top; finished trips last.</summary>
+    private void ShowOperations(IEnumerable<OperationRow> rows)
+    {
+        Operations.Clear();
+        var now = _sync.Now;
+        foreach (var r in rows.OrderBy(r => r.IsFinished).ThenBy(r => r.NextSort).ThenBy(r => r.Kind).ThenBy(r => r.Name, StringComparer.CurrentCulture))
+        {
+            if (now is { } t) r.Tick(t);
+            Operations.Add(r);
+        }
+    }
+
+    private sealed record Snapshot(double? Ut, List<SavedOperation> Operations, List<SavedAlarm> Alarms);
+
+    private sealed record SavedAlarm(string Title, double Ut);
+
+    private const string SnapshotName = "mission-control";
+
+    /// <summary>A row that can be stopped through the add-on while connected (a trip by its craft, relay keeping by job id).</summary>
+    private OperationRow StopRow(string kind, string name, string state, string detail, string key, string stopText, double? nextUt = null) =>
+        new(kind, name, state, detail, () => kind == "Trip" ? _link.CancelTripAsync(key) : _link.CancelSpacingAsync(key), stopText) { StopKey = key, NextUt = nextUt };
+
+    private void SaveSnapshot(IEnumerable<OperationRow> rows)
+    {
+        var snapshot = new Snapshot(_sync.Now,
+            rows.Select(r => new SavedOperation(r.Kind, r.Name, r.State, r.Detail, r.StopKey, r.StopText, r.NextUt)).ToList(),
+            _alarms.Select(a => new SavedAlarm(a.Title, a.Ut)).ToList());
+        try { _settings.SaveSnapshot(SnapshotName, JsonSerializer.Serialize(snapshot)); }
+        catch (Exception) { /* a snapshot that can't be kept just isn't shown next time */ }
+    }
+
+    /// <summary>
+    /// The operations and alarms last read from the game for this save, shown as such while not connected (or with
+    /// <paramref name="why"/> when a read came back short). False when nothing is kept.
+    /// </summary>
+    private bool LoadSnapshot(string? why = null)
+    {
+        Snapshot? snapshot = null;
+        try { snapshot = _settings.LoadSnapshot(SnapshotName) is { } json ? JsonSerializer.Deserialize<Snapshot>(json) : null; }
+        catch (JsonException) { }
+        Operations.Clear();
+        _alarms = [];
+        if (snapshot is null)
+        {
+            SetOperationsNote(why is null
+                ? "Not connected to KSP. Operations (background trips, relay keeping, survey and science duty) are read from the add-on once you connect, and the last read is kept for when you're not."
+                : why + ". Nothing kept from an earlier read.");
+            RefreshUpcoming();
+            return false;
+        }
+        // Stop buttons work again once connected (CanStop stays, the call needs the link).
+        ShowOperations(snapshot.Operations.Select(o => o.StopKey is { } key
+            ? StopRow(o.Kind, o.Name, o.State, o.Detail, key, o.StopText, o.NextUt)
+            : new OperationRow(o.Kind, o.Name, o.State, o.Detail) { NextUt = o.NextUt }));
+        _alarms = snapshot.Alarms.Select(a => (a.Title, a.Ut)).ToList();
+        var when = snapshot.Ut is { } ut ? GameCalendar.Kerbin.FormatDate(ut) : "an earlier session";
+        SetOperationsNote(why is null ? $"Not connected to KSP: as last read, {when}. Connect to see them now." : $"{why}. Showing the last full read, {when}.");
+        RefreshUpcoming();
+        return true;
     }
 
     private async Task StopAsync(OperationRow row)
