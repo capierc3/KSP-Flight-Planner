@@ -83,10 +83,10 @@
             </StackPanel>
         </Border>
 
-        <Grid>
-            <TextBlock Style="{StaticResource Note}" Margin="10,8"
+        <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Note}" Margin="10,8" TextWrapping="Wrap"
                        Visibility="{Binding HasNoSavedMissions, Converter={StaticResource BoolToVisibility}}"
-                       Text="No saved missions yet. Name the mission in the Mission pane and use File › Save Mission (Ctrl+S)." />
+                       Text="Nothing saved yet. ＋ Program starts a program (FROST, Jool Exploration…); ＋ Mission starts a mission, saved with File › Save Mission (Ctrl+S)." />
             <TreeView x:Name="Tree" ItemsSource="{Binding MissionTree}" BorderThickness="0" Background="Transparent" Padding="0,4"
                       SelectedItemChanged="Tree_SelectedItemChanged" MouseDoubleClick="Tree_MouseDoubleClick" KeyDown="Tree_KeyDown">
                 <TreeView.ItemContainerStyle>
@@ -120,6 +120,6 @@
                     </DataTemplate>
                 </TreeView.Resources>
             </TreeView>
-        </Grid>
+        </DockPanel>
     </DockPanel>
 </UserControl>

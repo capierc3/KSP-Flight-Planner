@@ -64,6 +64,7 @@
         <KeyBinding Key="F1" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Guide}" />
         <KeyBinding Key="K" Modifiers="Control" Command="{x:Static app:MainCommands.GoTo}" />
         <KeyBinding Key="N" Modifiers="Control" Command="{Binding Mission.NewMissionCommand}" />
+        <KeyBinding Key="N" Modifiers="Control+Shift" Command="{Binding Mission.NewProgramCommand}" />
         <KeyBinding Key="O" Modifiers="Control" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Missions}" />
         <KeyBinding Key="S" Modifiers="Control" Command="{Binding Mission.SaveMissionCommand}" />
         <KeyBinding Key="S" Modifiers="Control+Shift" Command="{Binding Mission.SaveMissionAsCommand}" />
@@ -88,6 +89,8 @@
             <Menu Padding="4,2">
                 <MenuItem Header="_File">
                     <MenuItem Header="_New Mission" Command="{Binding Mission.NewMissionCommand}" InputGestureText="Ctrl+N" />
+                    <MenuItem Header="New _Program…" Command="{Binding Mission.NewProgramCommand}" InputGestureText="Ctrl+Shift+N"
+                              ToolTip="A new program (FROST, Jool Exploration…): name, destinations, objectives and milestones" />
                     <MenuItem Header="_Open Mission…" Command="{x:Static app:MainCommands.ShowPane}" CommandParameter="{x:Static app:Panes.Missions}"
                               InputGestureText="Ctrl+O" ToolTip="Saved missions are listed in the Saved missions pane" />
                     <MenuItem Header="_Save Mission" Command="{Binding Mission.SaveMissionCommand}" InputGestureText="Ctrl+S" />

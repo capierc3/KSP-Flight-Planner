@@ -303,7 +303,8 @@ internal static class Migrations
             id           INTEGER PRIMARY KEY,
             name         TEXT    NOT NULL,
             code         TEXT    NOT NULL DEFAULT '',   -- short code missions are numbered with (JE)
-            notes        TEXT,
+            notes        TEXT,               -- its overview
+            report_json  TEXT,               -- ProgramReport: status, type, destinations, objectives, milestones, risks…
             ksp_save     TEXT,               -- the KSP save it belongs to; NULL = shared by every save
             sort_order   INTEGER NOT NULL DEFAULT 0,
             created_utc  TEXT    NOT NULL

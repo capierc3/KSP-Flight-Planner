@@ -207,6 +207,11 @@ public sealed partial class MissionBuilderViewModel
         NewProgramCommand = new RelayCommand(() =>
         {
             if (_missions is null) return;
+            if (ShowProgramWizard is not null)
+            {
+                NewProgramFromWizard();
+                return;
+            }
             var id = _missions.AddProgram("New program");
             RefreshPrograms();
             RefreshSavedMissions();
@@ -241,6 +246,28 @@ public sealed partial class MissionBuilderViewModel
         }, () => _missions is not null);
     }
 
+    /// <summary>Set by the window: shows the New Program wizard; true when the user pressed Create.</summary>
+    public Func<ProgramWizardViewModel, bool>? ShowProgramWizard { get; set; }
+
+    /// <summary>
+    /// The New Program wizard (docs/PROGRAMS-AND-MISSIONS.md): makes the program from what was filled in, picks it in
+    /// the tree and, when asked, starts its first mission.
+    /// </summary>
+    private void NewProgramFromWizard()
+    {
+        if (_missions is null || ShowProgramWizard is null) return;
+        var bodies = _bodies.Values.Where(b => b.ParentId is not null && !b.IsCustomLocation).Select(b => b.Name).ToList();
+        var kerbals = _sync?.Save?.CrewTraits.Keys.OrderBy(k => k, StringComparer.CurrentCulture).ToList() ?? [];
+        var wizard = new ProgramWizardViewModel(bodies, kerbals, _missions.GetPrograms().Select(p => p.Code).ToList());
+        if (!ShowProgramWizard(wizard)) return;
+
+        var id = _missions.AddProgram(wizard.ResultName, wizard.ResultCode, wizard.ResultOverview, wizard.ToReport());
+        RefreshPrograms();
+        RefreshSavedMissions();
+        TreeSelected(MissionTree.FirstOrDefault(n => n.Program?.Id == id));
+        if (wizard.FirstMissionNow) NewMissionInProgramCommand.Execute(null);
+    }
+
     /// <summary>A program was just added (its id), so the view can put the name box in front.</summary>
     public event Action<long>? ProgramAdded;
 
@@ -253,7 +280,8 @@ public sealed partial class MissionBuilderViewModel
         set => SetProperty(ref _selectedSavedMission, value);
     }
 
-    public bool HasNoSavedMissions => SavedMissions.Count == 0;
+    /// <summary>Nothing in the tree at all: no programs and no missions.</summary>
+    public bool HasNoSavedMissions => MissionTree.Count == 0;
 
     /// <summary>What Save would store right now.</summary>
     public MissionDefinition ToDefinition() => new(
@@ -416,7 +444,6 @@ public sealed partial class MissionBuilderViewModel
             SavedMissions.Add(new SavedMissionItem(m, RouteText(m.Definition), $"Saved {m.UpdatedUtc.ToLocalTime():g}", m.Id == _missionId));
         _selectedSavedMission = SavedMissions.FirstOrDefault(i => i.Mission.Id == selectedId);
         OnPropertyChanged(nameof(SelectedSavedMission));
-        OnPropertyChanged(nameof(HasNoSavedMissions));
         RefreshTree();
         OnPropertyChanged(nameof(ProgramOverview));
         RefreshNeeds(); // the states of the missions it needs may have changed
@@ -443,6 +470,7 @@ public sealed partial class MissionBuilderViewModel
                 .ToList();
             MissionTree.Add(new ProgramNode(program, program?.Name ?? "No program", states));
         }
+        OnPropertyChanged(nameof(HasNoSavedMissions));
     }
 
     // "JE X" after "JE IX": sorts by the Roman numeral's value when the number ends in one.

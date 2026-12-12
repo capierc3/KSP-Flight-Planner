@@ -64,6 +64,48 @@ public sealed class MissionProgramTests : IDisposable
         Assert.Empty(repo.GetPrograms());
     }
 
+    [Fact]
+    public void A_program_keeps_its_report_and_numbers_by_its_style()
+    {
+        var repo = new MissionRepository(_db);
+        var report = new ProgramReport
+        {
+            Motto = "Discovery at the edge of the Kerbol system.",
+            Status = ProgramStatus.Active,
+            Crew = ProgramCrew.Uncrewed,
+            Classification = "Planetary science",
+            Numbering = NumberStyle.Numbered,
+            Destinations = [new("Eeloo", "Geology and ice composition"), new("Jool", "Atmospheric science")],
+            Objectives = [new("Planetary reconnaissance", "Characterize unexplored outer bodies.")],
+            Milestones = [new("Establish FROST program", Done: true), new(ProgramMilestone.TitleFor(MilestoneEvent.Orbit, "Eeloo"), "Eeloo", MilestoneEvent.Orbit)],
+            Risks = [new("Deep-space communication", "Long-range antenna and relay coverage")],
+            SuccessCriteria = "Meaningful science from the outer bodies.",
+        };
+        var id = repo.AddProgram("Frontier Research and Outer System Telemetry", "FROST", "Outer system science.", report);
+        var program = Assert.Single(repo.GetPrograms());
+        Assert.Equal(report, program.Report);
+        Assert.True(program.Report.Milestones[1].IsPicked);
+        Assert.Equal("FROST-01", repo.NextNumber(program));
+
+        repo.UpdateProgram(program with { Report = report with { Status = ProgramStatus.OnHold, Related = [new(id, "Itself, for the test")] } });
+        Assert.Equal(ProgramStatus.OnHold, Assert.Single(repo.GetPrograms()).Report.Status);
+        Assert.Single(repo.GetPrograms()[0].Report.Related);
+    }
+
+    [Theory]
+    [InlineData("Frontier Research and Outer System Telemetry", "FROST")]
+    [InlineData("Jool Exploration", "JE")]
+    [InlineData("Minmus Infrastructure Program", "MIP")]
+    [InlineData("Artemis", "ARTE")]
+    [InlineData("  ", "")]
+    public void A_code_comes_from_the_initials(string name, string code) => Assert.Equal(code, ProgramCodes.FromName(name));
+
+    [Theory]
+    [InlineData(NumberStyle.Roman, 4, "JE IV")]
+    [InlineData(NumberStyle.Numbered, 4, "JE-04")]
+    [InlineData(NumberStyle.Numbered, 12, "JE-12")]
+    public void Mission_numbers_follow_the_style(NumberStyle style, int n, string number) => Assert.Equal(number, ProgramCodes.Number("JE", n, style));
+
     [Theory]
     [InlineData(1, "I")]
     [InlineData(4, "IV")]

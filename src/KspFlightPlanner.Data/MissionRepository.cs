@@ -32,6 +32,9 @@ public sealed record MissionInfo(long? ProgramId = null, string? Number = null, 
 /// <summary>A run of numbered missions, such as Jool Exploration (JE I, JE II…).</summary>
 public sealed record MissionProgram(long Id, string Name, string Code = "", string? Notes = null, int SortOrder = 0)
 {
+    /// <summary>Its report beyond the name, code and overview (<see cref="Notes"/>).</summary>
+    public ProgramReport Report { get; init; } = new();
+
     public override string ToString() => Name;
 }
 
@@ -320,23 +323,23 @@ public sealed class MissionRepository(PlannerDatabase database)
     {
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = $"SELECT id, name, code, notes, sort_order FROM programs WHERE {PlannerDatabase.InActiveSave()} ORDER BY sort_order, name;";
+        cmd.CommandText = $"SELECT id, name, code, notes, sort_order, report_json FROM programs WHERE {PlannerDatabase.InActiveSave()} ORDER BY sort_order, name;";
         database.AddSave(cmd);
         using var reader = cmd.ExecuteReader();
         var list = new List<MissionProgram>();
         while (reader.Read())
             list.Add(new MissionProgram(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.GetInt32(4)));
+                reader.GetInt32(4)) { Report = ReadReport(reader.IsDBNull(5) ? null : reader.GetString(5)) });
         return list;
     }
 
-    public long AddProgram(string name, string code = "", string? notes = null)
+    public long AddProgram(string name, string code = "", string? notes = null, ProgramReport? report = null)
     {
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
         cmd.CommandText = $"""
-            INSERT INTO programs (name, code, notes, ksp_save, sort_order, created_utc)
-            VALUES ($name, $code, $notes, $active_save,
+            INSERT INTO programs (name, code, notes, report_json, ksp_save, sort_order, created_utc)
+            VALUES ($name, $code, $notes, $report, $active_save,
                     (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM programs WHERE {PlannerDatabase.InActiveSave()}), $now)
             RETURNING id;
             """;
@@ -344,6 +347,7 @@ public sealed class MissionRepository(PlannerDatabase database)
         cmd.Parameters.AddWithValue("$name", name);
         cmd.Parameters.AddWithValue("$code", code);
         cmd.Parameters.AddWithValue("$notes", (object?)notes ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$report", JsonSerializer.Serialize(report ?? new ProgramReport(), Json));
         cmd.Parameters.AddWithValue("$now", Now());
         return Convert.ToInt64(cmd.ExecuteScalar());
     }
@@ -352,7 +356,8 @@ public sealed class MissionRepository(PlannerDatabase database)
     {
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "UPDATE programs SET name = $name, code = $code, notes = $notes, sort_order = $order WHERE id = $id;";
+        cmd.CommandText = "UPDATE programs SET name = $name, code = $code, notes = $notes, report_json = $report, sort_order = $order WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$report", JsonSerializer.Serialize(program.Report, Json));
         cmd.Parameters.AddWithValue("$id", program.Id);
         cmd.Parameters.AddWithValue("$name", program.Name);
         cmd.Parameters.AddWithValue("$code", program.Code);
@@ -376,18 +381,18 @@ public sealed class MissionRepository(PlannerDatabase database)
     {
         var count = GetAll().Count(m => m.Info.ProgramId == program.Id);
         var code = string.IsNullOrWhiteSpace(program.Code) ? program.Name : program.Code.Trim();
-        return $"{code} {Roman(count + 1)}";
+        return ProgramCodes.Number(code, count + 1, program.Report.Numbering);
     }
 
     /// <summary>1 → I, 4 → IV, 14 → XIV. Numbers past 3999 are written as digits.</summary>
-    public static string Roman(int n)
+    public static string Roman(int n) => ProgramCodes.Roman(n);
+
+    /// <summary>A stored report; an unreadable or missing one is a fresh report (pre-release data).</summary>
+    private static ProgramReport ReadReport(string? json)
     {
-        if (n is < 1 or > 3999) return n.ToString(CultureInfo.InvariantCulture);
-        (int Value, string Text)[] digits = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
-        var text = new System.Text.StringBuilder();
-        foreach (var (value, roman) in digits)
-            while (n >= value) { text.Append(roman); n -= value; }
-        return text.ToString();
+        if (string.IsNullOrWhiteSpace(json)) return new ProgramReport();
+        try { return JsonSerializer.Deserialize<ProgramReport>(json, Json) ?? new ProgramReport(); }
+        catch (JsonException) { return new ProgramReport(); }
     }
 
     private static void AddMission(Microsoft.Data.Sqlite.SqliteCommand cmd, string name, MissionDefinition definition, MissionInfo info)

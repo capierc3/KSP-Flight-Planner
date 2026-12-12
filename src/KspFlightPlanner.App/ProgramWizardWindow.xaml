@@ -1,0 +1,258 @@
+<Window x:Class="KspFlightPlanner.App.ProgramWizardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:KspFlightPlanner.App"
+        Icon="/Assets/app.ico"
+        Title="New program" Width="820" Height="600" MinWidth="700" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontSize="{DynamicResource ControlContentThemeFontSize}">
+    <Window.Resources>
+        <app:EnumWordsConverter x:Key="Words" />
+        <DataTemplate x:Key="EnumItem">
+            <TextBlock Text="{Binding Converter={StaticResource Words}}" />
+        </DataTemplate>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,12,0,4" />
+        </Style>
+        <Style x:Key="ColumnHead" TargetType="TextBlock" BasedOn="{StaticResource Note}">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,3" />
+        </Style>
+        <Style x:Key="Remove" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+            <Setter Property="Content" Value="✕" />
+            <Setter Property="ToolTip" Value="Remove" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Buttons -->
+        <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Padding="20,12">
+            <DockPanel>
+                <Button DockPanel.Dock="Left" Content="Cancel" IsCancel="True" MinWidth="90" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="‹ Back" Command="{Binding BackCommand}" MinWidth="90" Margin="0,0,8,0" />
+                    <Button Content="Next ›" Command="{Binding NextCommand}" MinWidth="90" Margin="0,0,8,0" IsDefault="True" />
+                    <Button Content="Create program" Command="{Binding CreateCommand}" MinWidth="120"
+                            ToolTip="Make the program now; anything not filled in can be added on its page later." />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Steps -->
+        <Border DockPanel.Dock="Left" Width="190" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                Background="{DynamicResource LayerFillColorDefaultBrush}">
+            <StackPanel Margin="12,16">
+                <TextBlock Text="NEW PROGRAM" Style="{StaticResource SectionHeader}" Margin="4,0,0,8" />
+                <ListBox ItemsSource="{Binding Pages}" SelectedIndex="{Binding Page}" BorderThickness="0" Background="Transparent"
+                         AutomationProperties.Name="Steps" />
+                <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="4,16,0,0"
+                           Text="Only a name is needed. Skip anything you like: it can all be added on the program's page later." />
+            </StackPanel>
+        </Border>
+
+        <!-- Pages -->
+        <DockPanel Margin="24,16,24,8">
+            <TextBlock DockPanel.Dock="Top" Text="{Binding PageTitle}" FontSize="18" FontWeight="Bold" Margin="0,0,0,4" />
+            <TabControl SelectedIndex="{Binding Page}" BorderThickness="0" Padding="0" Background="Transparent"
+                        Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                <TabControl.ItemContainerStyle>
+                    <Style TargetType="TabItem">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                    </Style>
+                </TabControl.ItemContainerStyle>
+
+                <!-- 1. Identity -->
+                <TabItem>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="Name" Style="{StaticResource Label}" />
+                            <TextBox x:Name="NameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Program name"
+                                     app:Hint.Text="e.g. Frontier Research and Outer System Telemetry" />
+                            <Grid Margin="0,0,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="160" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Code" Style="{StaticResource Label}" />
+                                    <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource MonoFont}"
+                                             AutomationProperties.Name="Program code" app:Hint.Text="e.g. FROST" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Mission numbers" Style="{StaticResource Label}" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                        <RadioButton Content="Roman (JE IV)" IsChecked="{Binding RomanStyle}" Margin="0,0,16,0" />
+                                        <RadioButton Content="Numbered (FROST-04)" IsChecked="{Binding NumberedStyle}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Style="{StaticResource Note}" Text="{Binding NumberExample}" Margin="0,4,0,0" />
+                            <TextBlock Style="{StaticResource Note}" Text="{Binding CodeWarning}" Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                       TextWrapping="Wrap" />
+
+                            <TextBlock Text="Motto (optional)" Style="{StaticResource Label}" />
+                            <TextBox Text="{Binding Motto, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Motto"
+                                     app:Hint.Text="e.g. Discovery at the edge of the Kerbol system" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Status" Style="{StaticResource Label}" />
+                                    <ComboBox ItemsSource="{Binding Statuses}" SelectedItem="{Binding Status}" ItemTemplate="{StaticResource EnumItem}"
+                                              HorizontalAlignment="Stretch" AutomationProperties.Name="Status" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Crew" Style="{StaticResource Label}" />
+                                    <ComboBox ItemsSource="{Binding CrewChoices}" SelectedItem="{Binding Crew}" ItemTemplate="{StaticResource EnumItem}"
+                                              HorizontalAlignment="Stretch" AutomationProperties.Name="Crew" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Director (a kerbal)" Style="{StaticResource Label}" />
+                                    <ComboBox ItemsSource="{Binding Kerbals}" Text="{Binding Director, UpdateSourceTrigger=PropertyChanged}" IsEditable="True"
+                                              HorizontalAlignment="Stretch" AutomationProperties.Name="Director" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="Classification (pick or type)" Style="{StaticResource Label}" />
+                            <ComboBox ItemsSource="{Binding Classifications}" Text="{Binding Classification, UpdateSourceTrigger=PropertyChanged}" IsEditable="True"
+                                      HorizontalAlignment="Stretch" AutomationProperties.Name="Classification" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- 2. Destinations -->
+                <TabItem>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,8"
+                                   Text="Where the program goes, the main one first, and what it's there to study. Missions add their own stops; these are the program's aims." />
+                        <Button DockPanel.Dock="Bottom" Content="＋ Destination" Command="{Binding AddDestinationCommand}" Style="{StaticResource ToolButton}"
+                                HorizontalAlignment="Left" Margin="0,8,0,0" />
+                        <DockPanel DockPanel.Dock="Top" Margin="0,4,30,0">
+                            <TextBlock Text="Body" Width="168" Style="{StaticResource ColumnHead}" />
+                            <TextBlock Text="Research focus: what the program studies there" Style="{StaticResource ColumnHead}" />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Destinations}" AutomationProperties.Name="Destinations">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Command="{Binding RemoveCommand}" Style="{StaticResource Remove}" />
+                                            <ComboBox DockPanel.Dock="Left" Width="160" Margin="0,0,8,0"
+                                                      ItemsSource="{Binding DataContext.Bodies, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      SelectedItem="{Binding Body}" AutomationProperties.Name="Body" />
+                                            <TextBox Text="{Binding Focus, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Research focus"
+                                                     app:Hint.Text="e.g. Geology and ice composition" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 3. Overview & objectives -->
+                <TabItem>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="Overview: what the program is and why" Style="{StaticResource Label}" />
+                            <TextBox app:Hint.Text="e.g. Scientific exploration of the outer Kerbol system through autonomous spacecraft." Text="{Binding Overview, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                                     MinHeight="90" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Overview" />
+
+                            <TextBlock Text="Objectives" Style="{StaticResource Label}" />
+                            <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                       Text="The broad aims (OBJ-01, OBJ-02…), ticked by hand. Missions can say which they serve." />
+                            <DockPanel Margin="0,0,30,0">
+                                <TextBlock Text="" Width="56" />
+                                <TextBlock Text="Objective" Width="208" Style="{StaticResource ColumnHead}" />
+                                <TextBlock Text="What it means" Style="{StaticResource ColumnHead}" />
+                            </DockPanel>
+                            <ItemsControl ItemsSource="{Binding Objectives}" AutomationProperties.Name="Objectives">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Id}" FontFamily="{StaticResource MonoFont}" Width="56" VerticalAlignment="Center" />
+                                            <Button DockPanel.Dock="Right" Command="{Binding RemoveCommand}" Style="{StaticResource Remove}" />
+                                            <TextBox DockPanel.Dock="Left" Width="200" Margin="0,0,8,0" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
+                                                     AutomationProperties.Name="Objective" app:Hint.Text="e.g. Planetary reconnaissance" />
+                                            <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Description"
+                                                     app:Hint.Text="e.g. Characterize unexplored outer bodies" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="＋ Objective" Command="{Binding AddObjectiveCommand}" Style="{StaticResource ToolButton}" HorizontalAlignment="Left" />
+
+                            <TextBlock Text="Success criteria: when the program counts as a success" Style="{StaticResource Label}" />
+                            <TextBox app:Hint.Text="e.g. Every outer body reached and studied, with results sent home" Text="{Binding SuccessCriteria, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                                     MinHeight="50" AutomationProperties.Name="Success criteria" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- 4. Milestones -->
+                <TabItem>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,8"
+                                   Text="Steps on the way. Ones made of a body and an event tick themselves when a mission gets there; written ones you tick by hand." />
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <TextBlock Text="Add one that ticks itself: an event at a body" Style="{StaticResource ColumnHead}" />
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Add" Command="{Binding AddPickedMilestoneCommand}" MinWidth="70" AutomationProperties.Name="Add picked milestone" />
+                                <ComboBox DockPanel.Dock="Left" Width="220" Margin="0,0,8,0" ItemsSource="{Binding Events}" SelectedItem="{Binding MilestoneEvent}"
+                                          ItemTemplate="{StaticResource EnumItem}" AutomationProperties.Name="Milestone event" />
+                                <ComboBox Margin="0,0,8,0" ItemsSource="{Binding Bodies}" SelectedItem="{Binding MilestoneBody}" AutomationProperties.Name="Milestone body" />
+                            </DockPanel>
+                            <TextBlock Text="Or write one you tick by hand" Style="{StaticResource ColumnHead}" Margin="0,10,0,3" />
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Add" Command="{Binding AddWrittenMilestoneCommand}" MinWidth="70" AutomationProperties.Name="Add written milestone" />
+                                <TextBox Margin="0,0,8,0" Text="{Binding WrittenMilestone, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Written milestone"
+                                         app:Hint.Text="e.g. Develop the first deep-space probe" />
+                            </DockPanel>
+                            <Button Content="Suggest from the destinations" Command="{Binding SuggestMilestonesCommand}" Style="{StaticResource ToolButton}"
+                                    HorizontalAlignment="Left" Margin="0,10,0,0"
+                                    ToolTip="Reach, orbit and first science at each destination; landing and coming home too when crewed." />
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="Milestones" Style="{StaticResource ColumnHead}" />
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Milestones}" AutomationProperties.Name="Milestones">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Command="{Binding RemoveCommand}" Style="{StaticResource Remove}" />
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Kind}" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 5. Finish -->
+                <TabItem>
+                    <StackPanel>
+                        <TextBlock Text="The program" Style="{StaticResource Label}" />
+                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" LineHeight="22" />
+                        <TextBlock Text="Missions" Style="{StaticResource Label}" Margin="0,20,0,4" />
+                        <RadioButton Content="Create the first mission now" IsChecked="{Binding FirstMissionNow}" Margin="0,4" />
+                        <RadioButton Content="Add missions later" IsChecked="{Binding MissionsLater}" Margin="0,4" />
+                        <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Text="The first mission opens in Mission Planning, numbered in this program." />
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+        </DockPanel>
+    </DockPanel>
+</Window>

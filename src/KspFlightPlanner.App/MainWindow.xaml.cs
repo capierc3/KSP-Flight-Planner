@@ -252,6 +252,12 @@ public partial class MainWindow : Window
             MessageBoxResult.No => false,
             _ => null,
         };
+        viewModel.Mission.ShowProgramWizard = wizard =>
+        {
+            if (new ProgramWizardWindow(wizard) { Owner = this }.ShowDialog() != true) return false;
+            ShowPane(Panes.Missions); // the new program, picked in Saved missions (which switches to Mission Planning)
+            return true;
+        };
         viewModel.Mission.Confirm = message => MessageBox.Show(this, message, "KSP Flight Planner",
             MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
         viewModel.Mission.PickVessels = rows =>
