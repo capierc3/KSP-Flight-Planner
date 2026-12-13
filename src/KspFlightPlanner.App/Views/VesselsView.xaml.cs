@@ -24,6 +24,8 @@ public partial class VesselsView : UserControl
 
     public VesselsView() => InitializeComponent();
 
+    private void KeepOpen_Click(object sender, RoutedEventArgs e) => (DataContext as VesselsViewModel)?.OpenSelectedInNewTab();
+
     private static VesselDetailViewModel? Report(object sender) => (sender as FrameworkElement)?.DataContext as VesselDetailViewModel;
 
     // ---------------- Picture ----------------
@@ -81,7 +83,7 @@ public partial class VesselsView : UserControl
             Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|All files|*.*",
         };
         // KSP's F1 screenshots land in <KSP>/Screenshots.
-        if ((DataContext as VesselsViewModel)?.ScreenshotsFolder is { } folder && Directory.Exists(folder)) dialog.InitialDirectory = folder;
+        if ((DataContext as IReportHost)?.ScreenshotsFolder is { } folder && Directory.Exists(folder)) dialog.InitialDirectory = folder;
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         Load(sender, report, dialog.FileName);
     }
@@ -137,6 +139,13 @@ public partial class VesselsView : UserControl
             Content = new Image { Source = picture, Stretch = Stretch.Uniform },
         }.Show();
     }
+
+    // ---------------- Refuelling ----------------
+
+    /// <summary>The station's refuel panel reads the game while it's shown, and stops when the page goes.</summary>
+    private void Refuel_Loaded(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as StationViewModel)?.Activate();
+
+    private void Refuel_Unloaded(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as StationViewModel)?.Deactivate();
 
     // ---------------- Role ----------------
 

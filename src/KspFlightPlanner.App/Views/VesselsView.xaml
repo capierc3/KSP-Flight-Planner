@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:KspFlightPlanner.App.ViewModels"
-             xmlns:controls="clr-namespace:KspFlightPlanner.App.Controls">
+             xmlns:controls="clr-namespace:KspFlightPlanner.App.Controls"
+             xmlns:local="clr-namespace:KspFlightPlanner.App.Views">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <Style x:Key="Mono" TargetType="TextBlock">
@@ -172,36 +173,139 @@
             <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
 
-        <!-- A vessel in the save: a report page. Picture, role and notes are the player's; the rest is read from the save. -->
-        <DataTemplate DataType="{x:Type vm:VesselDetailViewModel}">
-            <DockPanel Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent" MouseDown="ReportRoot_MouseDown">
-                <DockPanel.CommandBindings>
-                    <CommandBinding Command="ApplicationCommands.Paste" Executed="PastePicture_Executed" CanExecute="CanEditProfile_CanExecute" />
-                </DockPanel.CommandBindings>
+        <!-- A relay group: its name (the player's), the relays in it and how evenly they're spread round the orbit. -->
+        <DataTemplate DataType="{x:Type vm:RelayGroupViewModel}">
+            <ScrollViewer Padding="24,12,8,12" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,16,16">
+                <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="Bold" />
+                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Note}" FontSize="13" />
 
-                <Border DockPanel.Dock="Top" Style="{StaticResource PaneToolbar}">
+                <!-- Where it stands: completed, in progress (Traffic Control spacing it) or needing attention -->
+                <Border Margin="0,14,0,0" Padding="12,8" CornerRadius="4" BorderThickness="1" HorizontalAlignment="Left" MaxWidth="720"
+                        Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="#664CAF50" />
+                            <Setter Property="Background" Value="#144CAF50" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsInProgress}" Value="True">
+                                    <Setter Property="BorderBrush" Value="#6629B6F6" />
+                                    <Setter Property="Background" Value="#1429B6F6" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
+                                    <Setter Property="BorderBrush" Value="#66FFB300" />
+                                    <Setter Property="Background" Value="#14FFB300" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource ToolButton}" Content="Paste picture" Click="PastePicture_Click" IsEnabled="{Binding CanEditProfile}"
-                                ToolTip="Ctrl+V: a screenshot from the clipboard (Win+Shift+S copies part of the screen)" />
-                        <Button Style="{StaticResource ToolButton}" Content="Add picture…" Click="AddPicture_Click" IsEnabled="{Binding CanEditProfile}"
-                                ToolTip="An image file; starts in KSP's Screenshots folder, where F1 saves them. You can also drop a file on the picture." />
-                        <Button Style="{StaticResource ToolButton}" Content="Remove picture" Click="RemovePicture_Click" IsEnabled="{Binding HasPicture}" />
-                        <Rectangle Width="1" Margin="6,3" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                        <Button Style="{StaticResource ToolButton}" Content="Copy report as image" Click="CopyReport_Click"
-                                ToolTip="The whole report as a picture on the clipboard, to paste into Discord, a forum post or a document" />
-                        <Button Style="{StaticResource ToolButton}" Content="Save report as PNG…" Click="SaveReport_Click" />
-                        <Rectangle Width="1" Margin="6,3" Fill="{DynamicResource DividerStrokeColorDefaultBrush}"
-                                   Visibility="{Binding CanMakeMission, Converter={StaticResource BoolToVisibility}}" />
-                        <Button Style="{StaticResource ToolButton}" Content="Make a mission for it…" Command="{Binding MakeMissionCommand}"
-                                Visibility="{Binding CanMakeMission, Converter={StaticResource BoolToVisibility}}"
-                                ToolTip="Write up the mission this craft is flying: the New Mission wizard opens with it as vessel A and the stops it has passed ticked" />
-                        <TextBlock x:Name="CopyStatus" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                        <TextBlock Text="{Binding StateLabel}" FontWeight="Bold" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding StateReason}" TextWrapping="Wrap" MaxWidth="560" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
 
-                <!-- Everything below is the report, and what goes into its image. -->
-                <ScrollViewer Padding="24,14,8,12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Tag="VesselReport" Margin="0,0,16,16">
+                <Grid Margin="0,14,0,0" MaxWidth="560" HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="90" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Name" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanName}"
+                             AutomationProperties.Name="Group name"
+                             ToolTip="Your name for the group. Naming a group found by its orbits keeps it as a relay group." />
+                </Grid>
+                <TextBlock Text="{Binding Status}" Foreground="#FFFFB300" TextWrapping="Wrap" Margin="90,4,0,0" />
+                <TextBlock Text="{Binding StoredNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,8,0,0" MaxWidth="640" HorizontalAlignment="Left" />
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding CanSpace, Converter={StaticResource BoolToVisibility}}">
+                    <Button Content="Space with Traffic Control…" Command="{Binding SpaceCommand}" ToolTip="{Binding SpaceNote}" />
+                </StackPanel>
+
+                <TextBlock Text="Relays" Style="{StaticResource SectionHeader}" />
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="170" /><ColumnDefinition Width="150" /><ColumnDefinition Width="60" />
+                        <ColumnDefinition Width="80" /><ColumnDefinition Width="80" /><ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Relay" Style="{StaticResource ColumnHeader}" />
+                    <TextBlock Grid.Column="1" Text="Height" Style="{StaticResource ColumnHeader}" />
+                    <TextBlock Grid.Column="2" Text="Tilt" Style="{StaticResource ColumnHeader}" />
+                    <TextBlock Grid.Column="3" Text="Round orbit" Style="{StaticResource ColumnHeader}"
+                               ToolTip="How far round the orbit it is from the first, the way they fly, at the save's time" />
+                    <TextBlock Grid.Column="4" Text="Gap to next" Style="{StaticResource ColumnHeader}" />
+                    <TextBlock Grid.Column="5" Text="Drift" Style="{StaticResource ColumnHeader}"
+                               ToolTip="How fast it gains (+) or loses (−) on the group, from its period against the group's average. A locked relay has none." />
+                    <TextBlock Grid.Column="6" Text="Traffic Control" Style="{StaticResource ColumnHeader}"
+                               ToolTip="Its state in the spacing job: Flying, Parked, Locked, Failed, Moved or Gone" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" /><ColumnDefinition Width="150" /><ColumnDefinition Width="60" />
+                                    <ColumnDefinition Width="80" /><ColumnDefinition Width="80" /><ColumnDefinition Width="110" />
+                                    <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock>
+                                    <Hyperlink Command="{Binding Open}" ToolTip="Open its page"><Run Text="{Binding Name, Mode=OneWay}" /></Hyperlink>
+                                </TextBlock>
+                                <TextBlock Grid.Column="1" Text="{Binding Height}" FontFamily="Cascadia Mono, Consolas" />
+                                <TextBlock Grid.Column="2" Text="{Binding Tilt}" FontFamily="Cascadia Mono, Consolas" />
+                                <TextBlock Grid.Column="3" Text="{Binding Position}" FontFamily="Cascadia Mono, Consolas" />
+                                <TextBlock Grid.Column="4" Text="{Binding GapToNext}" FontFamily="Cascadia Mono, Consolas">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding GapIsOff}" Value="True">
+                                                    <Setter Property="Foreground" Value="#FFFFB300" />
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Grid.Column="5" Text="{Binding Drift}" FontFamily="Cascadia Mono, Consolas">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Drifting}" Value="True">
+                                                    <Setter Property="Foreground" Value="#FFFFB300" />
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Grid.Column="6" Text="{Binding JobState}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding JobState}" Margin="0,0,8,0" />
+                                <TextBlock Grid.Column="7" Visibility="{Binding CanRemove, Converter={StaticResource BoolToVisibility}}">
+                                    <Hyperlink Command="{Binding Remove}" ToolTip="Take it out of the group">Remove</Hyperlink>
+                                </TextBlock>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding HasCandidates, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="Add a relay" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <ComboBox ItemsSource="{Binding Candidates}" SelectedItem="{Binding Candidate}" MinWidth="260"
+                              AutomationProperties.Name="Relay to add"
+                              ToolTip="Relays round the same body in the group's plane (a relay in another group moves here)" />
+                    <Button Content="Add" Command="{Binding AddCommand}" Margin="8,0,0,0" />
+                </StackPanel>
+                <TextBlock Text="{Binding SpacingNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,6,0,0" MaxWidth="640" HorizontalAlignment="Left" />
+
+                <TextBlock Text="How they're grouped" Style="{StaticResource SectionHeader}" />
+                <TextBlock Text="{Binding HowGrouped}" Style="{StaticResource Note}" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" />
+            </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
+        <!-- ===== Report sections: pieces the report templates below are built from (DataContext: VesselDetailViewModel) ===== -->
+
+        <!-- Picture, name, role badge, role and notes -->
+        <DataTemplate x:Key="ReportHeader">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -296,7 +400,10 @@
                             </Border>
                         </StackPanel>
                     </Grid>
+        </DataTemplate>
 
+        <!-- Headline figures -->
+        <DataTemplate x:Key="ReportFigures">
                     <!-- Headline figures -->
                     <ItemsControl ItemsSource="{Binding Stats}" Margin="0,16,0,0">
                         <ItemsControl.ItemsPanel>
@@ -323,7 +430,10 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+        </DataTemplate>
 
+        <!-- Where it is docked, or what is docked into it -->
+        <DataTemplate x:Key="ReportDocked">
                     <!-- Docked: where it's docked (and what it counts as there), or what's docked into it. -->
                     <Border Margin="0,12,0,0" Padding="10,6" Background="#14808080"
                             Visibility="{Binding HasDockedNote, Converter={StaticResource BoolToVisibility}}">
@@ -336,27 +446,318 @@
                             </DockPanel>
                         </StackPanel>
                     </Border>
+        </DataTemplate>
 
-                    <Grid Margin="0,4,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" MinWidth="440" />
-                            <ColumnDefinition Width="28" />
-                            <ColumnDefinition Width="430" />
-                        </Grid.ColumnDefinitions>
+        <!-- A station: docking map, station fuel, ports and refuelling -->
+        <DataTemplate x:Key="ReportStation">
+                    <!-- A station: docking map, what's parked, station fuel and the Refueler -->
+                    <StackPanel Visibility="{Binding IsStation, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel DataContext="{Binding Station}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MinWidth="440" />
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition Width="430" />
+                            </Grid.ColumnDefinitions>
 
+                            <!-- Docking map: each piece with its ports -->
+                            <StackPanel>
+                                <TextBlock Text="Docking map" Style="{StaticResource SectionHeader}" />
+                                <ItemsControl ItemsSource="{Binding Pieces}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,0,0,6" BorderThickness="3,1,1,1" Background="{DynamicResource SubtleFillColorSecondaryBrush}" Padding="10,6">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="BorderBrush" Value="#5C8DB8" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Kind}" Value="CORE">
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Kind}" Value="CRAFT">
+                                                                <Setter Property="BorderBrush" Value="{StaticResource StatusWarnBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Kind}" FontFamily="Cascadia Mono, Consolas" FontSize="10.5" Width="56" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Line}" Style="{StaticResource Note}" Margin="56,1,0,0" />
+                                                    <TextBlock Text="{Binding Fuel}" Style="{StaticResource Note}" FontFamily="Cascadia Mono, Consolas" Margin="56,0,0,2" />
+                                                    <ItemsControl ItemsSource="{Binding Ports}" Margin="56,2,0,0">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Grid Margin="0,1">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="54" /><ColumnDefinition Width="70" /><ColumnDefinition Width="130" /><ColumnDefinition Width="18" />
+                                                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Text="{Binding Number, StringFormat='Port {0}'}" Style="{StaticResource Mono}" />
+                                                                    <TextBlock Grid.Column="1" Text="{Binding Size}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                    <TextBlock Grid.Column="2" Text="{Binding Heading}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                                                    <TextBlock Grid.Column="3" Text="{Binding Mark}">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Mono}">
+                                                                                <Setter Property="Foreground" Value="{StaticResource StatusIdleBrush}" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsDocked}" Value="True">
+                                                                                        <Setter Property="Foreground" Value="{StaticResource StatusGoodBrush}" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                    <TextBlock Grid.Column="4" Text="{Binding State}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                                    <TextBlock Grid.Column="5" Text="{Binding Access}" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="10,0,0,0"
+                                                                               ToolTip="Which route craft the add-on lets dock here (right-click the port in KSP to change it)" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Style="{StaticResource Note}" Text="■ docked   □ free   ─ built in. Modules count as the station (their fuel is the station's); craft are parked. Change what a docked vessel counts as on its own page or with the station-tank ticks below." />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2" Grid.IsSharedSizeScope="True">
+                                <TextBlock Text="Station" Style="{StaticResource SectionHeader}" />
+                                <ItemsControl ItemsSource="{Binding Summary}" ItemTemplate="{StaticResource FactRow}" />
+                                <TextBlock Text="Station fuel" Style="{StaticResource SectionHeader}" />
+                                <ItemsControl ItemsSource="{Binding StationFuel}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,3">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="110" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                                <ProgressBar Grid.Column="1" Value="{Binding Fraction, Mode=OneWay}" Maximum="1" Height="6" MinHeight="0" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Text}" Style="{StaticResource Mono}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Station ports: free, or with a craft on them -->
+                        <StackPanel Visibility="{Binding HasPortTable, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Station ports" Style="{StaticResource SectionHeader}" />
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="56" /><ColumnDefinition Width="100" /><ColumnDefinition Width="72" /><ColumnDefinition Width="70" /><ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="170" /><ColumnDefinition Width="170" /><ColumnDefinition Width="80" /><ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Port" Style="{StaticResource ColumnHeader}"
+                                           ToolTip="The port's name, like a runway: its heading in tens of degrees (09 for 090°), TOP or BTM for the ends, with L, C or R when ports share a heading. The game shows it on the port's right-click menu." />
+                                <TextBlock Grid.Column="1" Text="On" Style="{StaticResource ColumnHeader}" />
+                                <TextBlock Grid.Column="2" Text="Size" Style="{StaticResource ColumnHeader}" />
+                                <TextBlock Grid.Column="3" Text="Faces" Style="{StaticResource ColumnHeader}"
+                                           ToolTip="Which way the port faces on the station: Top or Bottom, or a side's compass heading looking down from the top. Measured from the core's first part (its root in the editor), so it never changes with Control from here or with what's docked." />
+                                <TextBlock Grid.Column="4" Text="Route craft" Style="{StaticResource ColumnHeader}"
+                                           ToolTip="Which route craft the add-on lets dock here. Change it here while connected, or by right-clicking the port in KSP. You can always dock by hand." />
+                                <TextBlock Grid.Column="5" Text="Right now" Style="{StaticResource ColumnHeader}"
+                                           ToolTip="Live from the game while connected: the navball direction the port faces, and the way to point your ship to dock there." />
+                                <TextBlock Grid.Column="6" Text="Docked" Style="{StaticResource ColumnHeader}" />
+                                <TextBlock Grid.Column="7" Text="Δv" Style="{StaticResource ColumnHeader}" />
+                                <TextBlock Grid.Column="8" Text="Fuel" Style="{StaticResource ColumnHeader}" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding PortTable}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,3" MinHeight="30">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="56" /><ColumnDefinition Width="100" /><ColumnDefinition Width="72" /><ColumnDefinition Width="70" /><ColumnDefinition Width="170" />
+                                                    <ColumnDefinition Width="170" /><ColumnDefinition Width="170" /><ColumnDefinition Width="80" /><ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource Mono}" FontWeight="Bold" ToolTip="{Binding Number, StringFormat='Port {0} on the docking map'}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding On}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Size}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                <TextBlock Grid.Column="3" Text="{Binding Heading}" Style="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                <!-- The setting: a dropdown while connected (and not in the report image), else text -->
+                                                <ComboBox Grid.Column="4" ItemsSource="{Binding Choices}" SelectedItem="{Binding Access}" Margin="0,0,10,0" MinHeight="24"
+                                                          AutomationProperties.Name="{Binding Number, StringFormat='Port {0} route craft'}">
+                                                    <ComboBox.Style>
+                                                        <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <MultiDataTrigger>
+                                                                    <MultiDataTrigger.Conditions>
+                                                                        <Condition Binding="{Binding DataContext.ShowAccessPicker, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
+                                                                        <Condition Binding="{Binding HasSetting}" Value="True" />
+                                                                    </MultiDataTrigger.Conditions>
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </MultiDataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ComboBox.Style>
+                                                </ComboBox>
+                                                <TextBlock Grid.Column="4" Text="{Binding AccessText}" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <MultiDataTrigger>
+                                                                    <MultiDataTrigger.Conditions>
+                                                                        <Condition Binding="{Binding DataContext.ShowAccessPicker, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
+                                                                        <Condition Binding="{Binding HasSetting}" Value="True" />
+                                                                    </MultiDataTrigger.Conditions>
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </MultiDataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding FacesNow}" Style="{StaticResource Mono}" />
+                                                    <TextBlock Text="{Binding Approach}" Style="{StaticResource Note}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="6" Text="{Binding Docked}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsFree}" Value="True">
+                                                                    <Setter Property="FontWeight" Value="Normal" />
+                                                                    <Setter Property="Foreground" Value="{StaticResource StatusGoodBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Grid.Column="7" Text="{Binding DeltaV}" Style="{StaticResource Mono}" />
+                                                <TextBlock Grid.Column="8" Text="{Binding Fuel}" Style="{StaticResource Mono}" TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="{Binding DirectionNote}" Style="{StaticResource Note}" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding PortStatus}" Style="{StaticResource Note}" Margin="0,2,0,0" />
+                        </StackPanel>
+
+                    </StackPanel>
+                        <!-- Refuelling through the live link (not in the report image) -->
+                        <Border Style="{StaticResource EditOnly}">
+                        <StackPanel DataContext="{Binding Station}" Visibility="{Binding CanRefuel, Converter={StaticResource BoolToVisibility}}"
+                                    Loaded="Refuel_Loaded" Unloaded="Refuel_Unloaded">
+                            <DockPanel Margin="0,20,0,8">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Content="Read again" Command="{Binding RefreshCommand}" />
+                                <TextBlock Text="Refuelling" Style="{StaticResource SectionHeader}" Margin="0" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding Status}" Style="{StaticResource Note}" Margin="0,0,0,6" />
+                            <Grid Visibility="{Binding IsLive, Converter={StaticResource BoolToVisibility}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MinWidth="440" />
+                                    <ColumnDefinition Width="28" />
+                                    <ColumnDefinition Width="430" />
+                                </Grid.ColumnDefinitions>
+                                <!-- Station tanks -->
+                                <StackPanel>
+                                    <TextBlock Text="STATION TANKS (fuel moves to and from the ticked ones)" FontFamily="Cascadia Mono, Consolas" FontSize="10.5"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4" />
+                                    <ItemsControl ItemsSource="{Binding RefuelPieces}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,4">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <CheckBox IsChecked="{Binding IsStationTank}" IsEnabled="{Binding CanTick}" MinWidth="0" Margin="0,0,6,0"
+                                                                  AutomationProperties.Name="{Binding Name, StringFormat='{}{0} is a station tank'}" ToolTip="Station tank" />
+                                                        <StackPanel Grid.Column="1">
+                                                            <TextBlock>
+                                                                <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Type, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                            </TextBlock>
+                                                            <TextBlock Text="{Binding Fuel}" Style="{StaticResource Note}" FontFamily="Cascadia Mono, Consolas" />
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="2" Text="{Binding DeltaV}" Style="{StaticResource Mono}" Margin="10,0,0,0" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- The pump -->
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="No craft parked to fill: untick a vessel to count it as a craft of its own.">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasCrafts}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <StackPanel Visibility="{Binding HasCrafts, Converter={StaticResource BoolToVisibility}}">
+                                        <DockPanel>
+                                            <TextBlock Text="Craft" Style="{StaticResource Label}" Width="60" Margin="0" />
+                                            <ComboBox ItemsSource="{Binding Crafts}" SelectedItem="{Binding Craft}" IsEnabled="{Binding CanStart}" AutomationProperties.Name="Craft to refuel" />
+                                        </DockPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="60,8,0,0" IsEnabled="{Binding CanStart}">
+                                            <RadioButton Content="Fill it" IsChecked="{Binding Fill}" GroupName="RefuelWay" MinWidth="0" Margin="0,0,16,0" />
+                                            <RadioButton Content="Unload to the station" IsChecked="{Binding Unload}" GroupName="RefuelWay" MinWidth="0" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="60,6,0,0" Visibility="{Binding Unload, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="Keep at least" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBox Text="{Binding KeepText, UpdateSourceTrigger=PropertyChanged}" Width="70" AutomationProperties.Name="Δv to keep" />
+                                            <TextBlock Text="m/s in it" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                        </StackPanel>
+                                        <ItemsControl ItemsSource="{Binding CraftFuel}" Margin="60,8,0,0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,2">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="110" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                                        <ProgressBar Grid.Column="1" Value="{Binding Fraction, Mode=OneWay}" Maximum="1" Height="6" MinHeight="0" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding Text}" Style="{StaticResource Mono}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <StackPanel Orientation="Horizontal" Margin="60,10,0,0">
+                                            <Button Content="Start" Command="{Binding StartCommand}" Padding="16,2" Margin="0,0,8,0" />
+                                            <Button Content="Stop" Command="{Binding StopCommand}" Padding="16,2" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding JobText}" Style="{StaticResource Note}" Margin="60,8,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                        </Border>
+                    </StackPanel>
+        </DataTemplate>
+
+        <!-- Mass and propulsion, fuel and resources, engines, and how the numbers are worked out -->
+        <DataTemplate x:Key="ReportPropulsion">
                         <StackPanel Grid.IsSharedSizeScope="True">
-                            <TextBlock Text="Mass &amp; propulsion" Style="{StaticResource SectionHeader}" />
+                            <TextBlock Text="{Binding MassTitle}" Style="{StaticResource SectionHeader}" />
+                            <TextBlock Text="{Binding FiguresNote}" Style="{StaticResource Note}" Margin="0,-4,0,6"
+                                       Visibility="{Binding HasFiguresNote, Converter={StaticResource BoolToVisibility}}" />
                             <ItemsControl ItemsSource="{Binding Propulsion}" ItemTemplate="{StaticResource FactRow}" />
 
                             <!-- Fuel and other resources -->
                             <StackPanel Visibility="{Binding HasResources, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="Fuel &amp; resources" Style="{StaticResource SectionHeader}" />
+                                <TextBlock Text="{Binding FuelTitle}" Style="{StaticResource SectionHeader}" />
                                 <ContentControl Content="{Binding Resources}" ContentTemplate="{StaticResource ResourceRows}" />
                             </StackPanel>
 
                             <!-- Engines -->
                             <StackPanel Visibility="{Binding HasEngineRows, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="Engines" Style="{StaticResource SectionHeader}" />
+                                <TextBlock Text="{Binding EnginesTitle}" Style="{StaticResource SectionHeader}" />
                                 <Grid Margin="0,0,0,4">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" /><ColumnDefinition Width="90" /><ColumnDefinition Width="60" />
@@ -405,8 +806,11 @@
                             <TextBlock Style="{StaticResource Note}" Margin="0,10,0,0"
                                        Text="Δv assumes every tank feeds every engine (no staging). How it's worked out: Math guide §7.1." />
                         </StackPanel>
+        </DataTemplate>
 
-                        <StackPanel Grid.Column="2" Grid.IsSharedSizeScope="True">
+        <!-- Status, orbit sketch, flights and parts -->
+        <DataTemplate x:Key="ReportStatusColumn">
+                        <StackPanel Grid.IsSharedSizeScope="True">
                             <TextBlock Text="Status" Style="{StaticResource SectionHeader}" />
                             <ItemsControl ItemsSource="{Binding Status}" ItemTemplate="{StaticResource FactRow}" />
                             <Border Height="170" Margin="0,8,0,0" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -460,11 +864,153 @@
                             <TextBlock Text="{Binding PartsTitle}" Style="{StaticResource SectionHeader}" />
                             <ItemsControl ItemsSource="{Binding Parts}" ItemTemplate="{StaticResource FactRow}" />
                         </StackPanel>
-                    </Grid>
+        </DataTemplate>
+
+        <!-- ===== Report templates, one per kind (VesselDetailViewModel.ReportKind; ReportBodySelector picks "{kind}ReportBody", else Craft) ===== -->
+
+        <!-- Any craft: ships, probes, landers, bases, rovers, planes -->
+        <DataTemplate x:Key="CraftReportBody">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportHeader}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportFigures}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportDocked}" Focusable="False" />
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="440" />
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="430" />
+                    </Grid.ColumnDefinitions>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportPropulsion}" Focusable="False" />
+                    <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource ReportStatusColumn}" Focusable="False" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- A station: the craft report with its docking map, ports, station fuel and refuelling -->
+        <DataTemplate x:Key="StationReportBody">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportHeader}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportFigures}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportDocked}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportStation}" Focusable="False" />
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="440" />
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="430" />
+                    </Grid.ColumnDefinitions>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportPropulsion}" Focusable="False" />
+                    <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource ReportStatusColumn}" Focusable="False" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- A relay: the craft report with the relay group it flies in -->
+        <DataTemplate x:Key="RelayReportBody">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportHeader}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportFigures}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportDocked}" Focusable="False" />
+                <ContentControl Content="{Binding}" Focusable="False">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate>
+                            <!-- The relay group it flies in, and where that stands -->
+                            <StackPanel Visibility="{Binding HasRelayGroup, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Relay group" Style="{StaticResource SectionHeader}" />
+                                <TextBlock TextWrapping="Wrap">
+                                    <Hyperlink Command="{Binding OpenRelayGroupCommand}" ToolTip="Open the group's report"><Run Text="{Binding RelayGroupName, Mode=OneWay}" /></Hyperlink>
+                                    <Run Text="{Binding RelayGroupState, Mode=OneWay}" FontWeight="SemiBold" />
+                                </TextBlock>
+                                <TextBlock Text="{Binding RelayGroupReason}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="440" />
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="430" />
+                    </Grid.ColumnDefinitions>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportPropulsion}" Focusable="False" />
+                    <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource ReportStatusColumn}" Focusable="False" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- An asteroid or comet: its mass and what it holds, and where it is (no engines, crew or Δv) -->
+        <DataTemplate x:Key="AsteroidReportBody">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportHeader}" Focusable="False" />
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="440" />
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="430" />
+                    </Grid.ColumnDefinitions>
+                        <StackPanel Grid.IsSharedSizeScope="True">
+                            <TextBlock Text="Mass &amp; resources" Style="{StaticResource SectionHeader}" />
+                            <ItemsControl ItemsSource="{Binding MassFacts}" ItemTemplate="{StaticResource FactRow}" />
+                            <StackPanel Visibility="{Binding HasResources, Converter={StaticResource BoolToVisibility}}" Margin="0,8,0,0">
+                                <ContentControl Content="{Binding Resources}" ContentTemplate="{StaticResource ResourceRows}" />
+                            </StackPanel>
+                        </StackPanel>
+                    <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource ReportStatusColumn}" Focusable="False" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Debris, flags, kerbals on EVA and surface experiments: who and where -->
+        <DataTemplate x:Key="SimpleReportBody">
+            <StackPanel>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportHeader}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportStatusColumn}" Focusable="False" MaxWidth="560" HorizontalAlignment="Left" />
+            </StackPanel>
+        </DataTemplate>
+
+        <local:ReportBodySelector x:Key="ReportBodySelector" />
+
+        <!-- A vessel in the save: a report page. Picture, role and notes are the player's; the rest is read from the save. -->
+        <DataTemplate DataType="{x:Type vm:VesselDetailViewModel}">
+            <DockPanel Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent" MouseDown="ReportRoot_MouseDown">
+                <DockPanel.CommandBindings>
+                    <CommandBinding Command="ApplicationCommands.Paste" Executed="PastePicture_Executed" CanExecute="CanEditProfile_CanExecute" />
+                </DockPanel.CommandBindings>
+
+                <Border DockPanel.Dock="Top" Style="{StaticResource PaneToolbar}">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource ToolButton}" Content="Paste picture" Click="PastePicture_Click" IsEnabled="{Binding CanEditProfile}"
+                                ToolTip="Ctrl+V: a screenshot from the clipboard (Win+Shift+S copies part of the screen)" />
+                        <Button Style="{StaticResource ToolButton}" Content="Add picture…" Click="AddPicture_Click" IsEnabled="{Binding CanEditProfile}"
+                                ToolTip="An image file; starts in KSP's Screenshots folder, where F1 saves them. You can also drop a file on the picture." />
+                        <Button Style="{StaticResource ToolButton}" Content="Remove picture" Click="RemovePicture_Click" IsEnabled="{Binding HasPicture}" />
+                        <Rectangle Width="1" Margin="6,3" Fill="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                        <Button Style="{StaticResource ToolButton}" Content="Copy report as image" Click="CopyReport_Click"
+                                ToolTip="The whole report as a picture on the clipboard, to paste into Discord, a forum post or a document" />
+                        <Button Style="{StaticResource ToolButton}" Content="Save report as PNG…" Click="SaveReport_Click" />
+                        <Rectangle Width="1" Margin="6,3" Fill="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                   Visibility="{Binding DataContext.IsPreview, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource ToolButton}" Content="Keep open in a tab" Click="KeepOpen_Click"
+                                Visibility="{Binding DataContext.IsPreview, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="This report in a tab of its own, so it stays open while you pick others (or double-click a row in Tracking)" />
+                        <Rectangle Width="1" Margin="6,3" Fill="{DynamicResource DividerStrokeColorDefaultBrush}"
+                                   Visibility="{Binding CanMakeMission, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource ToolButton}" Content="Make a mission for it…" Command="{Binding MakeMissionCommand}"
+                                Visibility="{Binding CanMakeMission, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="Write up the mission this craft is flying: the New Mission wizard opens with it as vessel A and the stops it has passed ticked" />
+                        <TextBlock x:Name="CopyStatus" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Everything below is the report, and what goes into its image. -->
+                <ScrollViewer Padding="24,14,8,12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Tag="VesselReport" Margin="0,0,16,16">
+                    <!-- The body comes from the report template for its kind -->
+                    <ContentControl Content="{Binding}" ContentTemplateSelector="{StaticResource ReportBodySelector}" Focusable="False" />
 
                     <!-- The report image's footer -->
                     <TextBlock Style="{StaticResource SnapshotOnly}" Margin="0,18,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="10.5"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="KSP FLIGHT PLANNER  ·  VESSEL REPORT" />
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Footer}" />
                 </StackPanel>
                 </ScrollViewer>
             </DockPanel>

@@ -730,7 +730,7 @@ public sealed partial class MissionBuilderViewModel : ObservableObject, IFlagOwn
     public string StartHint =>
         SelectedDesign?.Vessel is { } v && v.IsOrbiting && LegsToCheck.FirstOrDefault()?.Leg.From.Kind == "Surface"
             ? $"{v.Name} is already in orbit, but this mission starts on the ground, so it counts a launch. To plan from where it is, " +
-              "make the first stop the place it's at (import it from the Vessels pane: it shows as a place)."
+              "make the first stop the place it's at (import it from the Tracking pane: it shows as a place)."
             : "";
 
     public bool HasStartHint => StartHint.Length > 0;

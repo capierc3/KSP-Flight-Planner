@@ -19,6 +19,7 @@ Each section has the formulas, a worked example, the code that implements them a
 - **9. Aerobraking** — 9.1 Air density and temperature with height; 9.2 Pass by pass; 9.3 Choosing the periapsis; 9.4 Flying it: following a pass and measuring the drag; 9.5 Aerobraking at the end of a trip
 - **10. Background trips** — 10.1 Flying a burn without flying the craft; 10.2 The fuel a background burn uses; 10.3 Staying on course, and planning again; 10.4 Trips that end in an orbit
 - **11. Day and night** — 11.1 Night on the surface, and the next sunset; 11.2 Night in orbit
+- **12. Relay groups** — 12.1 How far apart relays in one orbit are; 12.2 How fast a relay drifts
 
 **Where to look for…**
 
@@ -2216,6 +2217,47 @@ Worked example: a 30 km orbit round Minmus (R = 60,000 m, μ = 1.7658 × 10⁹ m
 
 - Code: `Sunlight.OrbitNight`, `.Orbiting` (mod/KspFlightPlanner.AddOns/PowerHeat)
 - Source: cylindrical shadow model (Vallado, *Fundamentals of Astrodynamics and Applications*, the shadow algorithm); Kepler's equation for the times (§1.4)
+
+## 12. Relay groups
+
+### 12.1 How far apart relays in one orbit are
+
+The Vessels pane's relay group page (VESSELS.md, "Relay groups") shows where each relay is round the shared orbit. Each
+relay's position r and velocity v at the save's time come from its own orbit by Kepler's equation (§1.4). The first
+relay's orbit sets the plane and the way round: n̂ = (r₁ × v₁) / |r₁ × v₁|. Every relay's angle from the first is then
+measured in that plane, the way they fly:
+
+```
+θᵢ = atan2( n̂ · (r₁ × rᵢ),  r₁ · rᵢ )        (wrapped to 0–360°)
+gap to the next = θ of the next one round − θᵢ   (the last one's gap runs back to the first: 360° − θ_last + θ_first)
+```
+
+The relays are sorted by θ, so the gaps add up to 360°. A relay slightly out of the plane is measured by where it
+projects onto it. An even share is 360° / count. A gap more than 5° from that is marked.
+
+Worked example: three relays in a 1,333 km circular orbit round Minmus, with mean anomalies 0, 4π/3 and 2π/3 at the same
+epoch. In a circular orbit the angle round is the mean anomaly, so θ = 0°, 240° and 120°. Sorted: A 0°, C 120°, B 240°,
+and every gap is **120°**, an even share of 360° / 3.
+
+- Code: `RelayGroups.Spacing` (Core/Ksp); tested in `RelayGroupTests.Spacing_goes_round_the_orbit_the_way_they_fly`
+- Source: signed angle between two vectors about an axis (atan2 of the triple product and the dot product), on the
+  orbit's angular momentum vector h = r × v (Curtis, *Orbital Mechanics for Engineering Students*, §2.3–2.4)
+
+### 12.2 How fast a relay drifts
+
+Relays on rails only drift apart because their periods differ (RELAY-KEEPING.md, "Why relays drift"). Each relay's
+period comes from its semi-major axis, T = 2π √(a³ / μ) (§1.2). Against the group's average period T̄, a relay with
+period T gains 360° · (T̄ − T) / T̄ each of its own orbits, which is 360° · (T̄ − T) / (T̄ · T) a second. Times the
+length of a day gives degrees a day: positive gains, negative loses. This is the same phasing rate as §5.3, taken against
+the group's average rather than a target.
+
+Worked example: three relays round Minmus (μ = 1.7658 × 10⁹ m³/s²), two at a = 417,709 m and one 59 m higher.
+T = 2π √(417,709³ / 1.7658 × 10⁹) = **40,367 s**. The high one's period is longer by 1.5 × 59 / 417,709 × 40,367 =
+**8.55 s**, so the average is 2.85 s above the low ones and 5.70 s below the high one. The high one drifts
+360 × (−5.70) / (40,370 × 40,376) × 21,600 = **−0.027° a Kerbin day**, over the 0.01° limit, so the group is drifting.
+
+- Code: `RelayGroups.Drift`, `.Status` (Core/Ksp); tested in `RelayGroupStatusTests`
+- Source: Kepler's third law (Curtis §2.9); the phasing rate is the difference of the two mean motions, 2π/T
 
 ## Sources
 

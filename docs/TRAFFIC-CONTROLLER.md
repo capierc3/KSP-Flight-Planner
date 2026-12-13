@@ -205,6 +205,7 @@ Built 2026-11-09, not tried in game. A docked craft is made **quiet** so nothing
 - On every undocking, the autopilot's or the player's, a quiet craft whose port is free again gets exactly those back: engines lit at zero throttle, RCS blocks and reaction wheels on. A message says what was switched on.
 - Route craft that docked before this was built have no record. When one is undocked by hand, it's readied to fly whole, as the autopilot does when it undocks one.
 - The Refueler switches the station's SAS off while it pumps, and back on when pumping ends however it ends: done, stopped, or the craft gone.
+- The planner can run the same controls from a station's Vessel page through the kRPC service `PlannerRefueler` (docs/VESSELS.md, "Refuelling from the app"): the same jobs and station-tank marks, so either side shows what the other started.
 
 ## How the numbers are worked out
 

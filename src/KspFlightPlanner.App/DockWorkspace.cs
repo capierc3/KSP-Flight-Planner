@@ -1,6 +1,8 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using KspFlightPlanner.App.Views;
 using AvalonDock;
 using AvalonDock.Controls;
 using AvalonDock.Layout;
@@ -96,7 +98,14 @@ public sealed class DockWorkspace
             // Panes that no longer exist are dropped.
             serializer.LayoutSerializationCallback += (_, e) =>
             {
-                if (Panes.Find(e.Model.ContentId) is { } info) e.Content = View(info);
+                // Report tabs of their own (report:…) aren't kept between runs.
+                if (Panes.Find(e.Model.ContentId) is { } info)
+                {
+                    e.Content = View(info);
+                    // A saved layout keeps the title a pane had then ("Vessels"): show today's.
+                    e.Model.Title = info.Title;
+                    FollowTitle(e.Model, info);
+                }
                 else e.Cancel = true;
             };
             serializer.Deserialize(file);
@@ -293,8 +302,59 @@ public sealed class DockWorkspace
     // Every pane is an anchorable, even the ones that start in the middle: AvalonDock only lets documents move around the
     // middle, while an anchorable can dock on any side, tab with anything, or sit in the middle as a tab. Closing one
     // hides it, so View brings it back where it was.
-    private LayoutAnchorable Anchorable(PaneInfo info) =>
-        new() { ContentId = info.Id, Title = info.Title, Content = View(info), CanClose = false, CanHide = true };
+    private LayoutAnchorable Anchorable(PaneInfo info)
+    {
+        var anchorable = new LayoutAnchorable { ContentId = info.Id, Title = info.Title, Content = View(info), CanClose = false, CanHide = true };
+        FollowTitle(anchorable, info);
+        return anchorable;
+    }
+
+    // A pane whose title follows its view model ("KRS-01 Report").
+    private void FollowTitle(LayoutContent content, PaneInfo info)
+    {
+        if (info.TitlePath is not { } path) return;
+        BindingOperations.SetBinding(content, LayoutContent.TitleProperty, new Binding(path) { Source = View(info).DataContext, FallbackValue = info.Title });
+    }
+
+    /// <summary>
+    /// Opens a report in a tab of its own (docs/VESSELS.md "Reports"), beside the Report tab if it's open, or brings it
+    /// forward if it's open already. Closing the tab lets it go. <paramref name="inPlace"/>: it's the report the Report tab
+    /// shows, so the new tab takes the Report tab's place and the Report tab steps aside until the next pick.
+    /// </summary>
+    public void ShowReport(ViewModels.ReportDocument doc, Action<ViewModels.ReportDocument> closed, bool inPlace = false)
+    {
+        var report = _dock.Layout.Descendents().OfType<LayoutAnchorable>().FirstOrDefault(c => c.ContentId == Panes.Vessel && !c.IsHidden);
+        var id = "report:" + doc.Key;
+        if (_dock.Layout.Descendents().OfType<LayoutContent>().FirstOrDefault(c => c.ContentId == id) is not { } content)
+        {
+            var tab = new LayoutAnchorable
+            {
+                ContentId = id, Content = new VesselsView { DataContext = doc }, CanClose = true, CanHide = false,
+            };
+            BindingOperations.SetBinding(tab, LayoutContent.TitleProperty, new Binding(nameof(doc.Title)) { Source = doc });
+            tab.Closed += (_, _) => closed(doc);
+            var pane = _dock.Layout.Descendents().OfType<LayoutContent>().FirstOrDefault(c => c.ContentId == Panes.Vessel && c.Parent is LayoutDocumentPane or LayoutAnchorablePane)?.Parent as ILayoutPane
+                       ?? _dock.Layout.LastFocusedDocument?.Parent as ILayoutPane
+                       ?? _dock.Layout.Descendents().OfType<LayoutDocumentPane>().FirstOrDefault();
+            // In the Report tab's place, or after it.
+            var at = report?.Parent is ILayoutPane parent && parent == pane ? parent.Children.ToList().IndexOf(report) + (inPlace ? 0 : 1) : -1;
+            switch (pane)
+            {
+                case LayoutDocumentPane documents when at >= 0: documents.Children.Insert(at, tab); break;
+                case LayoutAnchorablePane anchorables when at >= 0: anchorables.Children.Insert(at, tab); break;
+                case LayoutDocumentPane documents: documents.Children.Add(tab); break;
+                case LayoutAnchorablePane anchorables: anchorables.Children.Add(tab); break;
+                default:
+                    var fresh = new LayoutDocumentPane(tab);
+                    _dock.Layout.RootPanel.Children.Add(fresh);
+                    break;
+            }
+            content = tab;
+        }
+        content.IsSelected = true;
+        content.IsActive = true;
+        if (inPlace && report is not null) report.Hide();
+    }
 
     // One view per pane per workspace, kept for the life of the window so closing and reopening a pane keeps its scroll
     // position etc. A pane open in two workspaces has a view in each, both on the same view model.

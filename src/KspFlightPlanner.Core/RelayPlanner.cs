@@ -508,6 +508,15 @@ public sealed record RelaySpacingMember(string VesselId, string Name, string Sta
 /// <summary>A spacing job as the game reports it (PlannerTraffic.SpacingJobs): "spacing", "locked" or "needs spacing".</summary>
 public sealed record RelaySpacingJob(string Id, string Name, string Body, string Controller, string State, double StartedUt, IReadOnlyList<RelaySpacingMember> Members)
 {
+    /// <summary>The job's state from its members, as the add-on works it out: spacing while any is flying or parked, then locked or needing spacing.</summary>
+    public static string StateOf(IReadOnlyList<RelaySpacingMember> members) =>
+        members.Any(m => m.State is "Flying" or "Parked") ? "spacing"
+        : members.All(m => m.State == "Locked") ? "locked"
+        : "needs spacing";
+
+    /// <summary>The job id the Relay groups pane sends a stored group's spacing under.</summary>
+    public static string IdFor(long groupId) => "relaygroup-" + groupId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>The add-on's "J"/"M" lines, grouped into jobs; lines that don't read are skipped.</summary>
     public static IReadOnlyList<RelaySpacingJob> Parse(IEnumerable<string> lines)
     {

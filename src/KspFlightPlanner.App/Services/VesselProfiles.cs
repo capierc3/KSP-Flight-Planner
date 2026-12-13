@@ -15,8 +15,52 @@ public sealed class VesselProfiles
     public static readonly IReadOnlyList<string> SuggestedRoles =
     [
         "Base", "Crew transfer", "Hauler", "Lab", "Lander", "Miner", "Plane", "Probe", "Refinery", "Relay", "Rover",
-        "Science satellite", "Ship", "Station", "Survey satellite", "Sweeper", "Tanker", "Tug",
+        "Science satellite", "Ship", "Station", StationModule, "Survey satellite", "Sweeper", "Tanker", "Tug",
     ];
+
+    /// <summary>
+    /// A small icon for a role, so the fleet list shows at a glance what each craft is (docs/VESSELS.md "Fleet view").
+    /// Similar roles share one; a role of the player's own that isn't listed gets the plain diamond.
+    /// </summary>
+    public static string GlyphFor(string role) => role.Trim().ToLowerInvariant() switch
+    {
+        "station" => "▣",
+        "station module" => "▤",
+        "base" => "⌂",
+        "relay" => "◉",
+        "probe" => "◆",
+        "science satellite" or "survey satellite" => "◈",
+        "ship" or "crew transfer" => "▲",
+        "lander" => "⏏",
+        "rover" => "▬",
+        "plane" => "✈",
+        "tanker" or "hauler" => "⛽",
+        "tug" => "➤",
+        "miner" => "⛏",
+        "refinery" => "⚙",
+        "lab" => "⚗",
+        "sweeper" => "⊘",
+        "debris" => "✕",
+        "asteroid / comet" => "☄",
+        "flag" => "⚑",
+        "kerbal on eva" => "☺",
+        "surface experiment" => "⚛",
+        _ => "◇",
+    };
+
+    /// <summary>The role for a vessel docked into a station as part of it (a hab, a fuel tank, a power truss).</summary>
+    public const string StationModule = "Station Module";
+
+    /// <summary>
+    /// What a docked vessel's role says it is, by name: false (part of the station) for a Station Module or Station, true (a
+    /// craft) for any other role, null without one. docs/VESSELS.md "Stations".
+    /// </summary>
+    public bool? CraftByRole(string vesselName)
+    {
+        var role = _byId.Values.Where(p => p.VesselName == vesselName && p.Role is not null)
+            .OrderByDescending(p => p.VesselId.Contains('#')).Select(p => p.Role).FirstOrDefault();
+        return role is null ? null : !(string.Equals(role, StationModule, StringComparison.OrdinalIgnoreCase) || string.Equals(role, "Station", StringComparison.OrdinalIgnoreCase));
+    }
 
     private readonly VesselProfileRepository _repository;
     private readonly SaveSync _sync;

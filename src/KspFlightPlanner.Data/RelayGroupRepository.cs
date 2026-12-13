@@ -7,6 +7,9 @@ namespace KspFlightPlanner.Data;
 /// <summary>Relay groups (docs/RELAY-KEEPING.md) of the active save (<see cref="PlannerDatabase.ActiveSave"/>) and shared ones.</summary>
 public sealed class RelayGroupRepository(PlannerDatabase database)
 {
+    /// <summary>A group was added, changed or deleted (the fleet list and the Relay groups pane both follow).</summary>
+    public event Action? Changed;
+
     public IReadOnlyList<RelayGroup> GetAll()
     {
         using var connection = database.Open();
@@ -79,6 +82,7 @@ public sealed class RelayGroupRepository(PlannerDatabase database)
         var id = Convert.ToInt64(cmd.ExecuteScalar());
         WriteMembers(connection, tx, id, group.MemberIds);
         tx.Commit();
+        Changed?.Invoke();
         return id;
     }
 
@@ -100,6 +104,7 @@ public sealed class RelayGroupRepository(PlannerDatabase database)
         cmd.ExecuteNonQuery();
         WriteMembers(connection, tx, group.Id, group.MemberIds);
         tx.Commit();
+        Changed?.Invoke();
     }
 
     public void Delete(long id)
@@ -109,6 +114,7 @@ public sealed class RelayGroupRepository(PlannerDatabase database)
         cmd.CommandText = "DELETE FROM relay_group_members WHERE group_id = $id; DELETE FROM relay_groups WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
         cmd.ExecuteNonQuery();
+        Changed?.Invoke();
     }
 
     private static void AddFormation(SqliteCommand cmd, RelayFormation f)

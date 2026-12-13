@@ -26,7 +26,10 @@
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding PartDataSummary}" Style="{StaticResource Note}" Margin="0,8,0,0" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding Empty}" Style="{StaticResource Note}" Margin="0,6,0,0"
                    Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
-        <TreeView ItemsSource="{Binding Tree}" Background="Transparent" BorderThickness="0" SelectedItemChanged="Tree_SelectedItemChanged">
+        <!-- No sideways scrolling: picking a row used to scroll the tree right to show all of a long line. Long lines are cut,
+             with the whole line in the tooltip. -->
+        <TreeView ItemsSource="{Binding Tree}" Background="Transparent" BorderThickness="0" SelectedItemChanged="Tree_SelectedItemChanged"
+                  MouseDoubleClick="Tree_MouseDoubleClick" PreviewMouseDown="Tree_UserInput" PreviewKeyDown="Tree_UserInput" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <TreeView.ItemContainerStyle>
                 <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
                     <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
@@ -36,11 +39,18 @@
             </TreeView.ItemContainerStyle>
             <TreeView.ItemTemplate>
                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                    <StackPanel Orientation="Horizontal" Margin="0,2">
-                        <TextBlock Text="{Binding Glyph}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Margin="0,2" ToolTip="{Binding Subtitle}" ToolTipService.InitialShowDelay="900"
+                                Background="Transparent">
+                        <StackPanel.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Open report in a new tab" Click="OpenInNewTab_Click" />
+                            </ContextMenu>
+                        </StackPanel.ContextMenu>
+                        <TextBlock Text="{Binding Glyph}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,6,0"
+                                   VerticalAlignment="Center" Width="16" TextAlignment="Center" FontFamily="Segoe UI Symbol" />
                         <StackPanel>
-                            <TextBlock Text="{Binding Title}" />
-                            <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Note}" />
+                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </StackPanel>
                 </HierarchicalDataTemplate>

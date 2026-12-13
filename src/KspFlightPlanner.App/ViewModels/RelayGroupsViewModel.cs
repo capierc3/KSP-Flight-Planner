@@ -262,6 +262,8 @@ public sealed class RelayGroupsViewModel : ObservableObject
     public RelayGroupsViewModel(RelayGroupRepository repo, ConstellationRepository constellations, SaveSync sync, KspLink link)
     {
         _repo = repo;
+        // A group named in the fleet list (or changed here) shows here once the change is done.
+        repo.Changed += () => System.Windows.Application.Current?.Dispatcher.BeginInvoke(Rebuild);
         _constellations = constellations;
         _sync = sync;
         _link = link;

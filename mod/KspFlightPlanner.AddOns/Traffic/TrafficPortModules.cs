@@ -16,6 +16,29 @@ namespace KspFlightPlanner.Traffic
         [UI_ChooseOption(options = new[] { Any, CrewSupplies, Tankers, Closed },
             display = new[] { "Any craft", "Crew & supplies only", "Tankers only", "No route craft" }, scene = UI_Scene.All)]
         public string access = Any;
+
+        /// <summary>
+        /// The port's name on its station ("09L", "TOP"), set by the planner (docs/VESSELS.md "Station ports"); shown on
+        /// the right-click menu, also from another ship close by, once it has one.
+        /// </summary>
+        [KSPField(isPersistant = true, guiActive = true, guiActiveUnfocused = true, unfocusedRange = 500f, guiName = "Port")]
+        public string portName = "";
+
+        public override void OnStart(StartState state) => ShowName();
+
+        internal void SetName(string name)
+        {
+            portName = name ?? "";
+            ShowName();
+        }
+
+        private void ShowName()
+        {
+            var field = Fields[nameof(portName)];
+            if (field == null) return;
+            field.guiActive = portName.Length > 0;
+            field.guiActiveUnfocused = portName.Length > 0;
+        }
     }
 
     /// <summary>

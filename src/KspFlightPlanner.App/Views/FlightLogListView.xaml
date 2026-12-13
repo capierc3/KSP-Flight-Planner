@@ -80,7 +80,7 @@
                        ToolTip="{Binding SelectedVesselText}" />
             <WrapPanel>
                 <Button Content="Show vessel" Command="{Binding ShowVesselCommand}" Margin="0,0,8,6"
-                        ToolTip="This flight's vessel in the Vessels pane, as it is now" />
+                        ToolTip="This flight's vessel in Tracking, with its report" />
                 <Button Content="Edit log…" Click="Edit_Click" IsEnabled="{Binding HasSelection}" Margin="0,0,8,6"
                         ToolTip="Tag the flight to a vessel (one renamed since launch), or file it under another rocket" />
                 <Button Content="Compare this rocket" Click="Compare_Click" IsEnabled="{Binding HasSelection}" Margin="0,0,8,6"

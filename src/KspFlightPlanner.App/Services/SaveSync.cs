@@ -107,6 +107,25 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
     /// </summary>
     public bool? DockedChoice(string vesselName) => _dockedChoices.TryGetValue(vesselName, out var isCraft) ? isCraft : null;
 
+    /// <summary>
+    /// What a docked vessel's role says it is (by name): false for a Station Module (part of the station), true for any other
+    /// role the player gave it (a craft), null when it has none. Set by the app from the vessel profiles.
+    /// </summary>
+    public Func<string, bool?>? RoleChoice { get; set; }
+
+    /// <summary>
+    /// Whether a docked vessel counts as a craft: the player's "Counts as" when set, else its role, else null (the type
+    /// rule, DockedPiece.IsCraftByDefault). docs/VESSELS.md "Stations".
+    /// </summary>
+    public bool? EffectiveDockedChoice(string vesselName) => DockedChoice(vesselName) ?? RoleChoice?.Invoke(vesselName);
+
+    /// <summary>A role changed: everything that splits docked stacks reads them again.</summary>
+    public void RefreshDockedChoices()
+    {
+        OnPropertyChanged(nameof(Save));
+        if (Save is { } save) UpdateStatus(RefreshLinkedLocations(save, before: null));
+    }
+
     /// <summary>Stores the say on a docked vessel (null: the default rule) and has everything read the save again.</summary>
     public void SetDockedChoice(string vesselName, bool? isCraft)
     {
@@ -121,7 +140,7 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
     /// Every vessel in the save and, after each docked stack, the craft docked in it as vessels of their own (a shuttle at
     /// a station: <see cref="DockedCraft"/>). Empty with no save.
     /// </summary>
-    public IReadOnlyList<SavedVessel> Craft => Save?.WithDockedCraft(DockedChoice).ToList() ?? [];
+    public IReadOnlyList<SavedVessel> Craft => Save?.WithDockedCraft(EffectiveDockedChoice).ToList() ?? [];
 
     /// <summary>A vessel by save id, including a craft docked in a stack (whatever it counts as). Null if it's gone.</summary>
     public SavedVessel? FindVessel(string id) => Save?.FindVessel(id);
@@ -466,7 +485,7 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
     private int RefreshLinkedLocations(KspSave save, KspSave? before)
     {
         var bodies = StockBodies();
-        var craft = save.WithDockedCraft(DockedChoice).ToList();
+        var craft = save.WithDockedCraft(EffectiveDockedChoice).ToList();
         var linked = _locations.GetAll().Where(l => l.IsLinked && l.KspSave == SaveName).ToList();
         var follows = VesselRelink.Follow(linked, save, craft, ReferenceEquals(before, save) ? null : before);
         var updated = 0;

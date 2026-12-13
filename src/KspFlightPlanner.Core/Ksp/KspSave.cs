@@ -52,6 +52,9 @@ public sealed record SavedVessel(string Id, string Name, string Type, string Sit
 {
     public bool IsOrbiting => Situation == "ORBITING";
 
+    /// <summary>KSP's persistent id for the vessel (persistentId), what the game's add-on and relay groups know it by.</summary>
+    public string PersistentId { get; init; } = "";
+
     /// <summary>Every part as it is now: what's left in its tanks, engine settings, who is aboard.</summary>
     public IReadOnlyList<SavedPart> Parts { get; init; } = [];
 
@@ -120,8 +123,23 @@ public sealed record SavedPart(string Name, double MassT, IReadOnlyList<PartReso
     /// <summary>The part's docking ports (usually none, or one).</summary>
     public IReadOnlyList<SavedDockingPort> DockingPorts { get; init; } = [];
 
+    /// <summary>
+    /// For a docking port: which route craft the planner's add-on lets dock there (ModuleTrafficPort access: Any,
+    /// CrewSupplies, Tankers, Closed); null without the add-on's module.
+    /// </summary>
+    public string? TrafficAccess { get; init; }
+
+    /// <summary>The port's name in the game (ModuleTrafficPort portName, set by the planner); "" when it has none.</summary>
+    public string TrafficPortName { get; init; } = "";
+
     /// <summary>The names of the part's modules (ModuleCommand, ModuleOrbitalSurveyor…), in the save's order.</summary>
     public IReadOnlyList<string> ModuleNames { get; init; } = [];
+    /// <summary>Where the part sits in the vessel, from its root part (position, m), in the vessel's own axes.</summary>
+    public System.Numerics.Vector3 Position { get; init; }
+
+    /// <summary>KSP's persistent id for the part (persistentId), what the game's add-on finds a part by.</summary>
+    public string PersistentId { get; init; } = "";
+
     /// <summary>The part's rotation in the vessel (rotation): x, y, z, w.</summary>
     public System.Numerics.Quaternion Rotation { get; init; } = System.Numerics.Quaternion.Identity;
 
@@ -137,6 +155,12 @@ public sealed record SavedEngineState(double ThrustPercent, bool IsIgnited, bool
 /// <param name="Ut">Game time when the file was written, in seconds since Year 1, Day 1.</param>
 public sealed record KspSave(string Title, string Mode, double Ut, IReadOnlyList<SavedVessel> Vessels)
 {
+    /// <summary>
+    /// The relay spacing jobs Traffic Control keeps in the save (the planner's add-on, TrafficScenario SPACING_JOB): as
+    /// current as KSP's last save. docs/RELAY-KEEPING.md "Flying it and locking".
+    /// </summary>
+    public IReadOnlyList<RelaySpacingJob> SpacingJobs { get; init; } = [];
+
     /// <summary>Waypoints the player placed (KerbNet or the map), from the ScenarioCustomWaypoints scenario.</summary>
     public IReadOnlyList<SavedWaypoint> Waypoints { get; init; } = [];
 
@@ -250,6 +274,17 @@ public static class KspSaveReader
         }
     }
 
+    private static IReadOnlyList<RelaySpacingJob> ReadSpacingJobs(ConfigNode game) =>
+        game.GetNodes("SCENARIO").Where(n => n.GetValue("name") == "TrafficScenario").SelectMany(n => n.GetNodes("SPACING_JOB"))
+            .Select(j =>
+            {
+                var members = j.GetNodes("MEMBER").Select(m => new RelaySpacingMember(m.GetValue("vesselId") ?? "", m.GetValue("name") ?? "",
+                    m.GetValue("state") ?? "", m.GetValue("note") ?? "")).ToList();
+                return new RelaySpacingJob(j.GetValue("id") ?? "", j.GetValue("name") ?? "", j.GetValue("body") ?? "", j.GetValue("controller") ?? "",
+                    RelaySpacingJob.StateOf(members), Number(j.GetValue("startedUt")), members);
+            })
+            .Where(j => j.Id.Length > 0).ToList();
+
     public static KspSave Parse(string text)
     {
         var game = ConfigNode.Parse(text).GetNode("GAME") ?? throw new FormatException("Not a KSP save: no GAME section.");
@@ -272,6 +307,7 @@ public static class KspSaveReader
         return new KspSave(title, mode, Number(flight?.GetValue("UT")), vessels)
         {
             Waypoints = waypoints, Research = research, CommNet = ReadCommNet(game),
+            SpacingJobs = ReadSpacingJobs(game),
             SurveyWorkers = roles.Workers, SurveyReportJobs = roles.Reports, AnomalyVisits = roles.Visits,
             Roles = RolesReader.Rules(game.GetNode("PARAMETERS")?.GetNode("RolesSettings")),
             ScienceSubjects = (rdNode?.GetNodes("Science") ?? [])
@@ -327,6 +363,7 @@ public static class KspSaveReader
         return new SavedVessel(v.GetValue("pid") ?? v.GetValue("persistentId") ?? "", v.GetValue("name") ?? "(unnamed)",
             v.GetValue("type") ?? "", v.GetValue("sit") ?? "", orbit)
         {
+            PersistentId = v.GetValue("persistentId") ?? "",
             Parts = WithStackLinks(v.GetNodes("PART").ToList()),
             DockedNames = v.GetNodes("PART").SelectMany(p => p.GetNodes("MODULE"))
                 .Where(m => m.GetValue("name") == "ModuleDockingNode" && (m.GetValue("state") ?? "").StartsWith("Docked", StringComparison.Ordinal))
@@ -343,6 +380,13 @@ public static class KspSaveReader
                 .Where(c => c.SubjectId.Length > 0 && double.IsFinite(c.Data))
                 .ToList(),
         };
+    }
+
+    /// <summary>"x,y,z" as a vector; zero when it isn't one.</summary>
+    private static System.Numerics.Vector3 Vector(string? text)
+    {
+        var n = (text ?? "").Split(',');
+        return n.Length == 3 ? new System.Numerics.Vector3((float)Number(n[0]), (float)Number(n[1]), (float)Number(n[2])) : System.Numerics.Vector3.Zero;
     }
 
     private static SavedPart ReadPart(ConfigNode p)
@@ -365,6 +409,8 @@ public static class KspSaveReader
             ParentIndex = int.TryParse(p.GetValue("parent"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parent) ? parent : 0,
             IsCommand = modules.Any(m => m.GetValue("name") == "ModuleCommand"),
             Rotation = CraftReader.Rotation(p.GetValue("rotation")),
+            PersistentId = p.GetValue("persistentId") ?? "",
+            Position = Vector(p.GetValue("position")),
             DockingPorts = modules.Where(m => m.GetValue("name") == "ModuleDockingNode")
                 .Select(m => new SavedDockingPort(m.GetValue("state") ?? "", m.GetValue("dockUId") ?? "",
                     m.GetNode("DOCKEDVESSEL") is { } d && d.GetValue("vesselName") is { } n
@@ -372,6 +418,8 @@ public static class KspSaveReader
                         : null))
                 .ToList(),
             ModuleNames = modules.Select(m => m.GetValue("name")).OfType<string>().ToList(),
+            TrafficAccess = modules.FirstOrDefault(m => m.GetValue("name") == "ModuleTrafficPort") is { } traffic ? traffic.GetValue("access") ?? "Any" : null,
+            TrafficPortName = modules.FirstOrDefault(m => m.GetValue("name") == "ModuleTrafficPort")?.GetValue("portName") ?? "",
         };
     }
 

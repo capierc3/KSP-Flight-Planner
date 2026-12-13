@@ -246,6 +246,8 @@ public partial class MainWindow : Window
         Loaded += (_, _) => WorkspaceChanged();
 
         viewModel.PaneRequested += (id, activate) => ShowPane(id, activate);
+        // A report kept open in a tab of its own (double-click in Tracking), in the workspace on screen.
+        viewModel.Vessels.OpenReportRequested += (doc, inPlace) => Current.ShowReport(doc, viewModel.Vessels.CloseReport, inPlace);
         viewModel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Workspace)) WorkspaceChanged(); };
         SystemEvents.UserPreferenceChanged += UserPreferenceChanged;
         viewModel.Mission.AskToSave = message => MessageBox.Show(this, message, "KSP Flight Planner",

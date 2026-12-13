@@ -27,21 +27,27 @@ public sealed class VesselDetailViewModel : ObservableObject
     /// <param name="dockedAt">The station it's docked at, if it's docked into one; null otherwise.</param>
     /// <param name="profiles">Where its role, notes and picture are kept; null shows none (and nothing can be set).</param>
     /// <param name="saveName">The KSP save, for the report's heading.</param>
+    /// <param name="stationOnly">For a station with craft parked: the station alone (core and modules), whose mass, fuel, engines and Δv are shown.</param>
+    private readonly string? _saveName;
+
     public VesselDetailViewModel(SavedVessel vessel, double saveUt, PartCatalog catalog, double? bodyRadiusM,
-        IReadOnlyList<FlightLogSummary>? flights = null, string? dockedAt = null, VesselProfiles? profiles = null, string? saveName = null)
+        IReadOnlyList<FlightLogSummary>? flights = null, string? dockedAt = null, VesselProfiles? profiles = null, string? saveName = null,
+        SavedVessel? stationOnly = null)
     {
+        FiguresNote = stationOnly is null ? null
+            : "The station only: its core and modules. Craft parked here are left out (see Station ports, or their own pages).";
         Vessel = vessel;
         _profiles = profiles;
         Flights = (flights ?? []).Select(l => new FlightLogItem(l))
             .Select(i => new VesselFlightRow(i.Id, i.Rocket == vessel.Name ? i.Outcome : $"{i.Outcome} · as {i.Rocket}", i.LaunchDay, i.Figures, i.Launched))
             .ToList();
 
-        var report = VesselAnalysis.Analyze(vessel, catalog);
+        var report = VesselAnalysis.Analyze(stationOnly ?? vessel, catalog);
         var calendar = GameCalendar.Kerbin;
         var body = vessel.Orbit?.BodyName ?? "?";
 
         Title = vessel.Name;
-        Kicker = saveName is null ? "VESSEL REPORT" : $"VESSEL REPORT  ·  {saveName.ToUpperInvariant()}";
+        _saveName = saveName;
         KspType = VesselProfiles.KspType(vessel);
         // Docked: say so first; where the stack is still follows (the docked piece shares its orbit).
         var where = $"{VesselsViewModel.Situation(vessel.Situation)} {body}";
@@ -88,7 +94,7 @@ public sealed class VesselDetailViewModel : ObservableObject
             .ToList();
         Notes = report.Notes;
 
-        var crew = vessel.Crew.ToList();
+        var crew = (stationOnly ?? vessel).Crew.ToList();
         var status = new List<Fact> { new("Situation", Where) };
         if (vessel.Orbit is { } o && bodyRadiusM is { } radius && vessel.Situation is "ORBITING" or "SUB_ORBITAL" or "ESCAPING" or "FLYING")
         {
@@ -118,16 +124,16 @@ public sealed class VesselDetailViewModel : ObservableObject
 
         Stats =
         [
-            new("Δv LEFT", DeltaV, HasEngines ? "vacuum" : DeltaVNote),
-            new("MASS", Units.Tonnes(report.WetMassT), $"dry {Units.Tonnes(report.DryMassT)}"),
+            new("Δv LEFT", DeltaV, HasEngines ? stationOnly is null ? "vacuum" : "station only" : DeltaVNote),
+            new("MASS", Units.Tonnes(report.WetMassT), stationOnly is null ? $"dry {Units.Tonnes(report.DryMassT)}" : $"station only; {Units.Tonnes(VesselAnalysis.Analyze(vessel, catalog).WetMassT)} with craft"),
             new("THRUST", HasEngines ? $"{report.ThrustKn:#,0.#} kN" : "—", HasEngines ? $"{report.Acceleration:0.00} m/s²" : ""),
             new("CREW", crew.Count == 0 ? "—" : crew.Count.ToString(), crew.Count == 0 ? "uncrewed" : crew.Count == 1 ? "kerbal" : "kerbals"),
-            new("PARTS", vessel.Parts.Count.ToString("N0"), $"{report.Parts.Count} kinds"),
+            new("PARTS", (stationOnly ?? vessel).Parts.Count.ToString("N0"), $"{report.Parts.Count} kinds"),
             new("MET", vessel.MissionTimeS > 0 ? ShortDuration(vessel.MissionTimeS) : "—", "mission time"),
         ];
 
         Parts = report.Parts.Select(p => new Fact(p.Title, $"× {p.Count}")).ToList();
-        PartsTitle = $"Parts ({vessel.Parts.Count})";
+        PartsTitle = $"Parts ({(stationOnly ?? vessel).Parts.Count})";
 
         var profile = profiles?.Of(vessel);
         _role = profile?.Role;
@@ -141,8 +147,40 @@ public sealed class VesselDetailViewModel : ObservableObject
     }
 
     public SavedVessel Vessel { get; }
+
+    /// <summary>Says the mass, fuel, engines and Δv are the station's alone; null when they're the whole vessel.</summary>
+    public string? FiguresNote { get; }
+
+    public bool HasFiguresNote => FiguresNote is not null;
+
+    public string MassTitle => HasFiguresNote ? "Station mass & propulsion" : "Mass & propulsion";
+    public string FuelTitle => HasFiguresNote ? "Station fuel & resources" : "Fuel & resources";
+    public string EnginesTitle => HasFiguresNote ? "Station engines" : "Engines";
     public string Title { get; }
-    public string Kicker { get; }
+
+    /// <summary>
+    /// Which report template the page uses (docs/VESSELS.md "Reports"): Station, Relay, Asteroid, Debris, Flag, Kerbal,
+    /// Experiment, or Craft for anything else. The view picks the template named "{kind}ReportBody", falling back to Craft.
+    /// </summary>
+    public string ReportKind => Vessel.Type switch
+    {
+        "SpaceObject" => "Asteroid",
+        "Debris" => "Debris",
+        "Flag" => "Flag",
+        "EVA" => "Kerbal",
+        "DeployedSciencePart" or "DeployedScienceController" or "DeployedGroundPart" => "Experiment",
+        _ when Station is not null => "Station",
+        _ when string.Equals(Role, "Relay", StringComparison.OrdinalIgnoreCase) => "Relay",
+        _ => "Craft",
+    };
+
+    /// <summary>"Station report", "Asteroid report"… (a craft's report goes by "Vessel report").</summary>
+    public string ReportName => (ReportKind == "Craft" ? "Vessel" : ReportKind) + " report";
+
+    public string Kicker => _saveName is null ? ReportName.ToUpperInvariant() : $"{ReportName.ToUpperInvariant()}  ·  {_saveName.ToUpperInvariant()}";
+
+    /// <summary>The report image's footer.</summary>
+    public string Footer => $"KSP FLIGHT PLANNER  ·  {ReportName.ToUpperInvariant()}";
     public string Subtitle { get; }
     public string Where { get; }
 
@@ -227,7 +265,14 @@ public sealed class VesselDetailViewModel : ObservableObject
     /// While the page is drawn into an image: the role and notes show as text, not as fields, and buttons hide. Set by the
     /// view around the capture.
     /// </summary>
-    public bool IsSnapshot { get => _isSnapshot; set => SetProperty(ref _isSnapshot, value); }
+    public bool IsSnapshot
+    {
+        get => _isSnapshot;
+        set
+        {
+            if (SetProperty(ref _isSnapshot, value) && Station is not null) Station.IsSnapshot = value;
+        }
+    }
 
     /// <summary>The headline figures along the top.</summary>
     public IReadOnlyList<StatTile> Stats { get; }
@@ -241,6 +286,11 @@ public sealed class VesselDetailViewModel : ObservableObject
 
     /// <summary>The orbited body's colour ("#RRGGBB"), for the sketch; null for the default grey.</summary>
     public string? BodyColor { get; init; }
+
+    /// <summary>For a station or base, or anything with vessels docked to it: its docking map and refuelling. Null otherwise.</summary>
+    public StationViewModel? Station { get; init; }
+
+    public bool IsStation => Station is not null;
 
     /// <summary>What's docked: where this vessel is docked, or what's docked into it. Null when nothing is.</summary>
     public string? DockedNote { get; init; }
@@ -271,6 +321,19 @@ public sealed class VesselDetailViewModel : ObservableObject
     public string DeltaV { get; }
     public string DeltaVNote { get; }
     public IReadOnlyList<Fact> Propulsion { get; }
+
+    /// <summary>The mass lines alone (for an asteroid's report, which has no propulsion).</summary>
+    public IReadOnlyList<Fact> MassFacts => Propulsion.Where(f => f.Label.Contains("mass", StringComparison.OrdinalIgnoreCase)).ToList();
+
+    /// <summary>The relay group it flies in (its name), for a relay's report; null if it's in none.</summary>
+    public string? RelayGroupName { get; init; }
+    public bool HasRelayGroup => RelayGroupName is not null;
+
+    /// <summary>The group's state ("· Completed") and why.</summary>
+    public string? RelayGroupState { get; init; }
+    public string? RelayGroupReason { get; init; }
+
+    public RelayCommand? OpenRelayGroupCommand { get; init; }
     public IReadOnlyList<ResourceRow> Resources { get; }
     public bool HasResources => Resources.Count > 0;
     public IReadOnlyList<EngineRow> Engines { get; }

@@ -578,7 +578,7 @@ public sealed partial class FromHereViewModel : ObservableObject
     private void RefreshFlyAs()
     {
         var stack = _sync.Link.InFlight ? _sync.ActiveStack : null;
-        var choices = stack is null ? [] : _sync.DockedIn(stack).Where(p => p.IsCraft(_sync.DockedChoice(p.Name))).ToList();
+        var choices = stack is null ? [] : _sync.DockedIn(stack).Where(p => p.IsCraft(_sync.EffectiveDockedChoice(p.Name))).ToList();
         List<FlyAsOption> options = choices.Count == 0 ? []
             : [new FlyAsOption($"{stack!.Name} (the whole stack)", null), .. choices.Select(p => new FlyAsOption($"{p.Name} (docked)", p.Craft.Id))];
         if (options.Select(o => (o.Name, o.Id)).SequenceEqual(FlyAsChoices.Select(o => (o.Name, o.Id)))) return;

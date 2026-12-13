@@ -922,7 +922,7 @@ public sealed partial class RendezvousViewModel : LegToolViewModel<RendezvousLeg
 
     public string CapacityHint => StartFromLaunch
         ? _designs is null || DesignChoices.Count <= 1 ? "Link a KSP save (File › Settings) to check one of your saved designs." : "Vacuum Δv of each stage, poured into launch, then each leg."
-        : SelectedChaser?.Vessel is null ? "Pick a vessel from your save to compare with what's left in its tanks." : "What's left in its tanks, as in the Vessels pane.";
+        : SelectedChaser?.Vessel is null ? "Pick a vessel from your save to compare with what's left in its tanks." : "What's left in its tanks, as in Tracking.";
 
     // Porkchop for one leg.
 

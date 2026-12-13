@@ -44,6 +44,9 @@ public sealed record PaneInfo(string Id, string Title, bool IsDocument, Workspac
 
     /// <summary>Tooltip in the Window menu.</summary>
     public string? Hint { get; init; }
+
+    /// <summary>A property of the pane's view model its tab title follows ("KRS-01 Report"); null keeps <see cref="Title"/>.</summary>
+    public string? TitlePath { get; init; }
 }
 
 /// <summary>Every pane the window can show. The ids are stored in the saved window layouts, so don't rename them.</summary>
@@ -98,11 +101,14 @@ public static class Panes
             { Hint = "Alerts, operations and what's coming up" },
         new(Programs, "Programs", false, Control, vm => new ProgramListView { DataContext = vm.Control })
             { Hint = "Every program and its missions: double-click for the report" },
-        new(Vessels, "Vessels", false, Control, vm => new VesselListView { DataContext = vm.Vessels }) { Shared = true },
+        // The ids stay "vessels" and "vessel" for saved layouts: the pane is Tracking, the document its Report tab.
+        new(Vessels, "Tracking", false, Control, vm => new VesselListView { DataContext = vm.Vessels })
+            { Shared = true, Hint = "Everything in the save (craft, stations, relays, asteroids…) and the saved designs: pick one for its report" },
         new(Locations, "Locations", false, Control, vm => new LocationListView { DataContext = vm.Locations }) { Shared = true },
         new(FlightLog, "Flight log", false, Control, vm => new FlightLogListView { DataContext = vm.FlightLog })
             { Shared = true, OpensOnRight = true, Hint = "Every flight recorded while connected" },
-        new(Vessel, "Vessel", true, Control, vm => new VesselsView { DataContext = vm.Vessels }) { Shared = true },
+        new(Vessel, "Report", true, Control, vm => new VesselsView { DataContext = vm.Vessels })
+            { Shared = true, TitlePath = nameof(ViewModels.VesselsViewModel.ReportTitle), Hint = "The report on what's picked in Tracking (double-click a row to keep one open in its own tab)" },
         new(Location, "Location", true, Control, vm => new LocationsView { DataContext = vm.Locations }) { Shared = true },
         new(FlightReport, "Flight report", true, Control, vm => new FlightReportView { DataContext = vm.FlightLog.Report })
             { Shared = true, Hint = "The flight picked in the Flight log" },

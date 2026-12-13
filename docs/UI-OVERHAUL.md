@@ -322,6 +322,8 @@ The app side of the overhaul is built; these pieces wait on the game add-on (one
 - **A trip's next burn as a time:** the trip summary only gives it as text ("next Y1, D249, 03:51:09"), which the
   app reads back; a field for it would be safer (the Next burn column).
 - **Set a vessel's type in KSP** (for vessel roles, later): kRPC can read a vessel's type but not set it.
+- **A port's route-craft access from the app** (the station docking map, docs/VESSELS.md): a call taking the part's
+  uid, or the planner reading parts' persistent ids.
 
 ## Checking each phase
 

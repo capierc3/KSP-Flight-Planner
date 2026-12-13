@@ -78,9 +78,15 @@ public partial class App : Application
             };
             recorder.LogsChanged += mission.RefreshFlown;
             // A vessel's page lists its flights: found by launch time, so they follow it through renames (or tagged by hand).
-            var vessels = new VesselsViewModel(sync, designs, new VesselProfiles(new VesselProfileRepository(database), sync))
+            var profiles = new VesselProfiles(new VesselProfileRepository(database), sync);
+            // A docked vessel's role (Station Module or another) says whether it's part of the station or a craft.
+            sync.RoleChoice = profiles.CraftByRole;
+            // One store for relay groups: a group named in the fleet list shows in the Relay groups pane, and back.
+            var relayGroups = new RelayGroupRepository(database);
+            var vessels = new VesselsViewModel(sync, designs, profiles, relayGroups)
             {
                 FlightsOf = v => sync.Save is { } save ? Core.Ksp.FlightLogs.LogsOf(v, save, logs.GetAll()).ToList() : [],
+                Link = link,
             };
             recorder.LogsChanged += vessels.RefreshDetail;
             // A mission's linked craft shows its flight logs too.
@@ -112,7 +118,7 @@ public partial class App : Application
                 Windows = windows,
                 Control = new MissionControlViewModel(missions, settings, sync, link, flight, windows, mission),
                 Survey = new SurveyViewModel(survey, sync, link),
-                RelayGroups = new RelayGroupsViewModel(new RelayGroupRepository(database), new ConstellationRepository(database), sync, link),
+                RelayGroups = new RelayGroupsViewModel(relayGroups, new ConstellationRepository(database), sync, link),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link),
                 Aerobraking = new AerobrakingViewModel(bodies, sync),
                 NewSurfaceBake = () => new SurfaceBakeViewModel(link, bakes, events, stockBodies),
@@ -169,6 +175,12 @@ public partial class App : Application
                 viewModel.FlightLog.SelectLog(id);
                 viewModel.RequestPane(Panes.FlightLog, activate: false);
                 viewModel.RequestPane(Panes.FlightReport);
+            };
+            // A relay group's page opens the Relay groups pane at its body, for spacing it.
+            vessels.OpenRelayGroupsRequested += body =>
+            {
+                if (viewModel.RelayGroups.Bodies.Contains(body)) viewModel.RelayGroups.Body = body;
+                viewModel.RequestPane(Panes.RelayGroups);
             };
             vessels.OpenLogRequested += id =>
             {

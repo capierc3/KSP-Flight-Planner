@@ -395,6 +395,121 @@ namespace KspFlightPlanner.Traffic
             return route.Summary();
         }
 
+        /// <summary>
+        /// Which way each docking port on a vessel faces right now, against its orbit (docs/VESSELS.md "Live approach
+        /// direction"). One cheap answer for the whole stack, so the planner asks once every few seconds, only while a
+        /// station's page is open. The vessel by its save id (pid, a Guid). Lines:
+        /// "ORBIT", loaded|rails, the SAS hold (off, or KSP's autopilot mode name; "" on rails);
+        /// then per port "PORT", the part's persistent id, and the port's facing along prograde, normal and radial out
+        /// (unit-vector parts, −1 to 1). Nothing when the vessel isn't in the game or has no orbit.
+        /// Directions are KSP world vectors: prograde the orbital velocity, radial out from the body's centre, normal
+        /// their cross product (radial × prograde, KSP's normal on the navball). A port faces along its part's +Y.
+        /// </summary>
+        [KRPCProcedure]
+        public static IList<string> PortDirections(string vesselId)
+        {
+            var lines = new List<string>();
+            Guid id;
+            try { id = new Guid(vesselId ?? ""); }
+            catch (FormatException) { return lines; }
+            var v = FlightGlobals.Vessels?.FirstOrDefault(x => x != null && x.id == id);
+            if (v == null || v.mainBody == null || v.orbit == null) return lines;
+
+            var velocity = v.obt_velocity;
+            if (velocity.sqrMagnitude < 1e-6) velocity = v.orbit.GetRelativeVel();
+            var prograde = velocity.normalized;
+            var radial = Vector3d.Exclude(prograde, v.GetWorldPos3D() - v.mainBody.position).normalized;
+            var normal = Vector3d.Cross(radial, prograde).normalized;
+            if (prograde.sqrMagnitude < 0.5 || radial.sqrMagnitude < 0.5) return lines;
+
+            var sas = !v.loaded ? "" : !v.ActionGroups[KSPActionGroup.SAS] ? "off" : v.Autopilot?.Mode.ToString() ?? "StabilityAssist";
+            lines.Add("ORBIT\t" + (v.loaded ? "loaded" : "rails") + "\t" + sas);
+            if (v.loaded)
+            {
+                foreach (var part in v.parts)
+                    if (part.FindModuleImplementing<ModuleDockingNode>() != null)
+                        lines.Add(PortLine(part.persistentId, (Vector3d)part.transform.up, prograde, normal, radial));
+            }
+            else if (v.protoVessel != null)
+            {
+                // On rails the vessel's turn is kept against its body (srfRelRotation); each part's against the vessel.
+                var turn = v.mainBody.bodyTransform.rotation * v.srfRelRotation;
+                foreach (var pp in v.protoVessel.protoPartSnapshots)
+                    if (pp.modules.Any(m => m.moduleName == "ModuleDockingNode"))
+                        lines.Add(PortLine(pp.persistentId, (Vector3d)(turn * pp.rotation * UnityEngine.Vector3.up), prograde, normal, radial));
+            }
+            return lines;
+        }
+
+        private static string PortLine(uint partId, Vector3d facing, Vector3d prograde, Vector3d normal, Vector3d radial)
+        {
+            var f = facing.normalized;
+            return "PORT\t" + partId.ToString(CultureInfo.InvariantCulture) + "\t" +
+                   Vector3d.Dot(f, prograde).ToString("0.000", CultureInfo.InvariantCulture) + "\t" +
+                   Vector3d.Dot(f, normal).ToString("0.000", CultureInfo.InvariantCulture) + "\t" +
+                   Vector3d.Dot(f, radial).ToString("0.000", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Names a station's ports (docs/VESSELS.md "Station ports"): the stack by its save id (pid, a Guid), then the
+        /// ports' part persistent ids and their names, in step ("" clears one). Loaded or on rails; on rails the names
+        /// reach the save the next time KSP writes it (no save is forced). Returns how many ports were named.
+        /// </summary>
+        [KRPCProcedure]
+        public static int SetPortNames(string vesselId, IList<string> partIds, IList<string> names)
+        {
+            if (partIds == null || names == null || partIds.Count != names.Count) return 0;
+            Guid id;
+            try { id = new Guid(vesselId ?? ""); }
+            catch (FormatException) { return 0; }
+            var v = FlightGlobals.Vessels?.FirstOrDefault(x => x != null && x.id == id);
+            var want = new Dictionary<uint, string>();
+            for (var i = 0; i < partIds.Count; i++)
+                if (uint.TryParse(partIds[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid)) want[pid] = names[i] ?? "";
+            var done = 0;
+            if (v != null && v.loaded)
+            {
+                foreach (var part in v.parts)
+                    if (want.TryGetValue(part.persistentId, out var name) && part.FindModuleImplementing<ModuleTrafficPort>() is ModuleTrafficPort m)
+                    {
+                        m.SetName(name);
+                        done++;
+                    }
+                return done;
+            }
+            var pv = v?.protoVessel ?? HighLogic.CurrentGame?.flightState?.protoVessels?.FirstOrDefault(p => p != null && p.vesselID == id);
+            if (pv == null) return 0;
+            foreach (var pp in pv.protoPartSnapshots)
+            {
+                if (!want.TryGetValue(pp.persistentId, out var name)) continue;
+                var values = pp.modules.FirstOrDefault(m => m.moduleName == nameof(ModuleTrafficPort))?.moduleValues;
+                if (values == null) continue;
+                values.SetValue("portName", name, true);
+                done++;
+            }
+            return done;
+        }
+
+        /// <summary>
+        /// Sets which route craft may dock at a station's port (docs/VESSELS.md "Station ports"): the stack by its save id
+        /// (pid, a Guid), the port by its part's persistent id, <paramref name="access"/> one of Any, CrewSupplies, Tankers,
+        /// Closed. Works loaded or on rails (the save is written when not in flight). Returns "" when set, else why not.
+        /// </summary>
+        [KRPCProcedure]
+        public static string SetPortAccess(string vesselId, string partPersistentId, string access)
+        {
+            if (access != ModuleTrafficPort.Any && access != ModuleTrafficPort.CrewSupplies && access != ModuleTrafficPort.Tankers && access != ModuleTrafficPort.Closed)
+                return "\"" + access + "\" isn't a port setting.";
+            Guid id;
+            try { id = new Guid(vesselId ?? ""); }
+            catch (FormatException) { return "\"" + vesselId + "\" isn't a vessel id."; }
+            if (!uint.TryParse(partPersistentId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var partId)) return "No such port.";
+            var stack = FlightGlobals.Vessels?.FirstOrDefault(v => v != null && v.id == id)?.persistentId
+                        ?? HighLogic.CurrentGame?.flightState?.protoVessels?.FirstOrDefault(p => p != null && p.vesselID == id)?.persistentId ?? 0;
+            if (stack == 0) return "The station isn't in the game.";
+            return StationView.SetAccess(stack, partId, access) ? "" : "That port has no traffic setting (is the add-on's ModuleManager patch installed?).";
+        }
+
         /// <summary>One line per route: who's going where and how far along.</summary>
         [KRPCProcedure]
         public static IList<string> Routes()

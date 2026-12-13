@@ -2,6 +2,7 @@ using KRPC.Client;
 using KRPC.Client.Services.KRPC;
 using KRPC.Client.Services.SpaceCenter;
 using KspFlightPlanner.Core;
+using KspFlightPlanner.Core.Ksp;
 using KspFlightPlanner.Core.Models;
 
 namespace KspFlightPlanner.App.Services;
@@ -186,6 +187,18 @@ public sealed partial class KspLink
         c.Invoke(TrafficService, "RouteNote", [Encoder.Encode(vessel, typeof(string)), Encoder.Encode(text, typeof(string))]);
         return true;
     });
+
+    /// <summary>Which way each docking port on a vessel faces right now against its orbit (one call for the whole stack).</summary>
+    public async Task<PortDirections?> PortDirectionsAsync(string stackId) =>
+        PortDirections.Parse(await CallAsync(c => Traffic<IList<string>>(c, "PortDirections", stackId)));
+
+    /// <summary>Names a station's ports in the game (shown on each port's right-click menu). Returns how many were named.</summary>
+    public Task<int> SetPortNamesAsync(string stackId, IReadOnlyList<(string PartId, string Name)> names) =>
+        CallAsync(c => Traffic<int>(c, "SetPortNames", stackId, (IList<string>)names.Select(n => n.PartId).ToList(), (IList<string>)names.Select(n => n.Name).ToList()));
+
+    /// <summary>Sets which route craft may dock at a station's port (Any, CrewSupplies, Tankers, Closed). Returns "" when set, else why not.</summary>
+    public Task<string> SetPortAccessAsync(string stackId, string partPersistentId, string access) =>
+        CallAsync(c => Traffic<string>(c, "SetPortAccess", stackId, partPersistentId, access));
 
     /// <summary>Stops a ship's background trip where it is (it stays on its current orbit). False when it had none.</summary>
     public Task<bool> CancelTripAsync(string vessel) => CallAsync(c => Traffic<bool>(c, "CancelRoute", vessel));
