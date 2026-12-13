@@ -46,14 +46,22 @@ public sealed class VesselDetailViewModel : ObservableObject
         var calendar = GameCalendar.Kerbin;
         var body = vessel.Orbit?.BodyName ?? "?";
 
-        Title = vessel.Name;
+        var spaceObject = Asteroids.IsSpaceObject(vessel);
+        Title = Asteroids.DisplayName(vessel);
         _saveName = saveName;
         KspType = VesselProfiles.KspType(vessel);
         // Docked: say so first; where the stack is still follows (the docked piece shares its orbit).
         var where = $"{VesselsViewModel.Situation(vessel.Situation)} {body}";
         if (dockedAt is not null) where = $"docked at {dockedAt}, {where}";
         Where = Capitalize(where);
-        Subtitle = $"{KspType} · {where}";
+        Subtitle = spaceObject
+            ? string.Join(" · ", new[]
+              {
+                  Asteroids.IsComet(vessel) ? "Comet" : "Asteroid",
+                  Asteroids.KnowsSize(vessel) && vessel.Discovery is { Size: >= 0 } found ? $"class {Asteroids.ClassLetter(found.Size)}" : null,
+                  Asteroids.KnowsOrbit(vessel) ? where : "orbit not known",
+              }.OfType<string>())
+            : $"{KspType} · {where}";
         HasEngines = report.Engines.Any(e => e.CountedForDeltaV);
         DeltaV = HasEngines ? Units.Dv(report.DeltaVVacuum) : "—";
         DeltaVNote = HasEngines
@@ -96,18 +104,22 @@ public sealed class VesselDetailViewModel : ObservableObject
 
         var crew = (stationOnly ?? vessel).Crew.ToList();
         var status = new List<Fact> { new("Situation", Where) };
-        if (vessel.Orbit is { } o && bodyRadiusM is { } radius && vessel.Situation is "ORBITING" or "SUB_ORBITAL" or "ESCAPING" or "FLYING")
+        if (spaceObject && !Asteroids.KnowsOrbit(vessel)) status[0] = new("Situation", "Not known until it's tracked");
+        else if (vessel.Orbit is { } o && bodyRadiusM is { } radius && vessel.Situation is "ORBITING" or "SUB_ORBITAL" or "ESCAPING" or "FLYING")
         {
             var pe = o.SemiMajorAxisM * (1 - o.Eccentricity);
             var ap = o.SemiMajorAxisM * (1 + o.Eccentricity);
-            status.Add(o.Eccentricity < 1
+            status.Add(spaceObject && o.Eccentricity < 1
+                // Round the Sun: from its centre, in Gm, to set against the planets' orbits.
+                ? new("Nearest × farthest", $"{pe / 1e9:#,0.000} × {ap / 1e9:#,0.000} Gm from {body}'s centre")
+                : o.Eccentricity < 1
                 ? new("Periapsis × apoapsis", $"{Units.Km(pe - radius)} × {Units.Km(ap - radius)}")
                 : new("Periapsis", $"{Units.Km(pe - radius)} (escaping)"));
             status.Add(new("Inclination", Units.Degrees(Math.Round(o.InclinationDeg, 2))));
             if (o.Eccentricity < 1)
             {
                 status.Add(new("Eccentricity", $"{o.Eccentricity:0.0000}"));
-                HasOrbitSketch = true;
+                HasOrbitSketch = !spaceObject;
                 PeriapsisRadiusM = pe;
                 ApoapsisRadiusM = ap;
                 BodyRadiusM = radius;
@@ -116,9 +128,17 @@ public sealed class VesselDetailViewModel : ObservableObject
         }
         if (!double.IsNaN(vessel.LatitudeDeg) && vessel.Situation is "LANDED" or "SPLASHED" or "PRELAUNCH")
             status.Add(new("Position", Units.LatLon(vessel.LatitudeDeg, vessel.LongitudeDeg)));
-        if (vessel.LaunchUt > 0) status.Add(new("Launched", calendar.FormatDate(vessel.LaunchUt)));
-        if (vessel.MissionTimeS > 0) status.Add(new("Mission time", calendar.FormatDuration(vessel.MissionTimeS)));
-        status.Add(new("Crew", crew.Count == 0 ? "None (uncrewed)" : string.Join(", ", crew)));
+        if (spaceObject)
+        {
+            // Not launched: lct is when KSP spawned it.
+            if (vessel.LaunchUt > 0) status.Add(new("First spotted", calendar.FormatDate(vessel.LaunchUt)));
+        }
+        else
+        {
+            if (vessel.LaunchUt > 0) status.Add(new("Launched", calendar.FormatDate(vessel.LaunchUt)));
+            if (vessel.MissionTimeS > 0) status.Add(new("Mission time", calendar.FormatDuration(vessel.MissionTimeS)));
+            status.Add(new("Crew", crew.Count == 0 ? "None (uncrewed)" : string.Join(", ", crew)));
+        }
         status.Add(new("Save read at", calendar.FormatDate(saveUt)));
         Status = status;
 
@@ -146,6 +166,12 @@ public sealed class VesselDetailViewModel : ObservableObject
     }
 
     public SavedVessel Vessel { get; }
+
+    /// <summary>For an asteroid or comet: its tracking, class and passes by Kerbin (docs/ASTEROIDS.md). Null for anything else.</summary>
+    public AsteroidReportViewModel? Asteroid { get; init; }
+
+    /// <summary>Asteroids and comets have no flights of their own: their report leaves the flight list out.</summary>
+    public bool ShowsFlights => !Asteroids.IsSpaceObject(Vessel);
 
     /// <summary>Says the mass, fuel, engines and Δv are the station's alone; null when they're the whole vessel.</summary>
     public string? FiguresNote { get; }

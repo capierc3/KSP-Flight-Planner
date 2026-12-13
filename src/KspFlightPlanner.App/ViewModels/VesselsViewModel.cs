@@ -103,7 +103,7 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
     private bool Matches(SavedVessel v) =>
         (_roleFilter == AllRoles || string.Equals(RoleOf(v), _roleFilter, StringComparison.OrdinalIgnoreCase))
         && (_search.Trim() is not { Length: > 0 } text
-            || v.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+            || Asteroids.DisplayName(v).Contains(text, StringComparison.OrdinalIgnoreCase)
             || RoleOf(v).Contains(text, StringComparison.OrdinalIgnoreCase));
 
     public ObservableCollection<VesselTreeItem> Tree { get; } = [];
@@ -278,6 +278,7 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
             RelayGroupReason = relayState?.Reason,
             OpenRelayGroupCommand = relayRow is null ? null : new RelayCommand(() => SelectGroup(relayRow.Key!)),
             BodyColor = orbited?.Color,
+            Asteroid = Asteroids.IsSpaceObject(vessel) ? new AsteroidReportViewModel(vessel, _sync.Save.Ut, _sync.StockBodies()) : null,
             // Signal home and power through the night, where it is now (docs/VESSELS.md).
             Signal = SignalHome.Of(vessel, _sync.Save.Vessels, _sync.Parts.Catalog, _sync.StockBodies(), _sync.Save.CommNet),
             SignalLevel = _sync.Save.CommNet.TrackingStationLevel,
@@ -389,7 +390,8 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
                     var report = VesselAnalysis.Analyze(v, catalog);
                     var dv = report.Engines.Any(e => e.CountedForDeltaV) ? $" · {Units.Dv(report.DeltaVVacuum)}" : "";
                     var place = byRole ? $"{Situation(v.Situation)} {v.Orbit?.BodyName}".TrimEnd() : Situation(v.Situation);
-                    var item = new VesselTreeItem(v.Name, $"{RoleOf(v)} · {place}{dv}", VesselProfiles.GlyphFor(RoleOf(v)), v);
+                    var item = new VesselTreeItem(Asteroids.DisplayName(v),
+                        AsteroidSubtitle(v) ?? $"{RoleOf(v)} · {place}{dv}", VesselProfiles.GlyphFor(RoleOf(v)), v);
                     // The vessels docked into it, each on its own: a craft of its own, or a part of the stack.
                     foreach (var piece in _sync.DockedIn(v))
                     {
@@ -520,6 +522,22 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
     private bool IsRelay(SavedVessel v) => string.Equals(RoleOf(v), "Relay", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>"Relay group · 3 relays · 1,273 km", the height when they all fly at about the same one.</summary>
+    /// <summary>An asteroid's or comet's line in the tree: its class and its signal, as far as the player knows them (docs/ASTEROIDS.md).</summary>
+    private string? AsteroidSubtitle(SavedVessel v)
+    {
+        if (!Asteroids.IsSpaceObject(v) || v.Discovery is not { } d || _sync.Save is not { } save) return null;
+        var what = Asteroids.IsComet(v) ? "Comet" : "Asteroid";
+        var size = Asteroids.KnowsSize(v) ? $" · class {Asteroids.ClassLetter(d.Size)}" : "";
+        return Asteroids.TrackingOf(d, save.Ut) switch
+        {
+            AsteroidTracking.DetectedOnly => $"Not tracked · fades in {VesselDetailViewModel.ShortDuration(Asteroids.SignalEndsUt(d)!.Value - save.Ut)}",
+            AsteroidTracking.Untracked => $"{what}{size} · not tracked · fades in {VesselDetailViewModel.ShortDuration(Asteroids.SignalEndsUt(d)!.Value - save.Ut)}",
+            AsteroidTracking.SignalLost => $"{what}{size} · faded out",
+            AsteroidTracking.Owned => $"{what}{size} · yours",
+            _ => $"{what}{size} · tracked",
+        };
+    }
+
     private string RelayGroupSubtitle(FleetRelayGroup group)
     {
         var text = $"Relay group · {group.Members.Count} relay{(group.Members.Count == 1 ? "" : "s")}";

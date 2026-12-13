@@ -914,7 +914,8 @@
                                                       ToolTip="To scale, seen from above the orbit's plane: periapsis right, apoapsis left" />
                             </Border>
 
-                            <!-- Its flights in the flight log: pick one to open its report. -->
+                            <!-- Its flights in the flight log: pick one to open its report (not for asteroids and comets). -->
+                            <StackPanel Visibility="{Binding ShowsFlights, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding FlightsTitle}" Style="{StaticResource SectionHeader}" />
                             <TextBlock TextWrapping="Wrap"
                                        Text="No flights logged for this vessel. If it was renamed and its flight isn't found, tag it with Edit log… in the Flight log.">
@@ -952,6 +953,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </StackPanel>
                         </StackPanel>
         </DataTemplate>
 
@@ -1028,22 +1030,99 @@
         </DataTemplate>
 
         <!-- An asteroid or comet: its mass and what it holds, and where it is (no engines, crew or Δv) -->
+        <!-- Asteroids and comets: tracking, class and mass, passes by Kerbin (AsteroidReportViewModel, docs/ASTEROIDS.md) -->
         <DataTemplate x:Key="AsteroidReportBody">
             <StackPanel>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportHeader}" Focusable="False" />
+                <ContentControl Content="{Binding Asteroid}" ContentTemplate="{StaticResource ReportFigures}" Focusable="False" />
                 <Grid Margin="0,4,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MinWidth="440" />
                         <ColumnDefinition Width="28" />
                         <ColumnDefinition Width="430" />
                     </Grid.ColumnDefinitions>
+                    <StackPanel DataContext="{Binding Asteroid}">
+                        <!-- Tracking: what KSP lets the player know, and for how long -->
                         <StackPanel Grid.IsSharedSizeScope="True">
-                            <TextBlock Text="Mass &amp; resources" Style="{StaticResource SectionHeader}" />
-                            <ItemsControl ItemsSource="{Binding MassFacts}" ItemTemplate="{StaticResource FactRow}" />
-                            <StackPanel Visibility="{Binding HasResources, Converter={StaticResource BoolToVisibility}}" Margin="0,8,0,0">
-                                <ContentControl Content="{Binding Resources}" ContentTemplate="{StaticResource ResourceRows}" />
-                            </StackPanel>
+                            <TextBlock Text="Tracking" Style="{StaticResource SectionHeader}" />
+                            <ItemsControl ItemsSource="{Binding TrackingFacts}" ItemTemplate="{StaticResource FactRow}" />
+                            <TextBlock x:Name="TrackingNote" Text="{Binding TrackingNote}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                       Visibility="{Binding HasTrackingNote, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TrackingOk}" Value="False">
+                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </StackPanel>
+
+                        <!-- Class, size and mass -->
+                        <StackPanel Grid.IsSharedSizeScope="True">
+                            <TextBlock Text="Class &amp; mass" Style="{StaticResource SectionHeader}" />
+                            <ItemsControl ItemsSource="{Binding SizeFacts}" ItemTemplate="{StaticResource FactRow}" />
+                            <TextBlock Text="{Binding MassNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Visibility="{Binding HasMassNote, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+
+                        <!-- Passes by Kerbin over the next year -->
+                        <TextBlock Text="Passes by planets and moons (next year)" Style="{StaticResource SectionHeader}" />
+                        <Grid Visibility="{Binding HasPasses, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="70" />
+                                <ColumnDefinition Width="230" />
+                                <ColumnDefinition Width="90" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="90" />
+                                <ColumnDefinition Width="90" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Body" Style="{StaticResource Label}" Margin="0" />
+                            <TextBlock Grid.Column="1" Text="When" Style="{StaticResource Label}" Margin="0" />
+                            <TextBlock Grid.Column="2" Text="In" Style="{StaticResource Label}" Margin="0" />
+                            <TextBlock Grid.Column="3" Text="Closest" Style="{StaticResource Label}" Margin="0"
+                                       ToolTip="Its lowest point above the surface, once the body's gravity bends its path" />
+                            <TextBlock Grid.Column="4" Text="v∞" Style="{StaticResource Label}" Margin="0" HorizontalAlignment="Right"
+                                       ToolTip="Its speed relative to the body far out: what it arrives with" />
+                            <TextBlock Grid.Column="5" Text="Catch" Style="{StaticResource Label}" Margin="0" HorizontalAlignment="Right"
+                                       ToolTip="The burn at its closest that leaves it in an orbit reaching half the sphere of influence out" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Passes}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,2">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="70" />
+                                                <ColumnDefinition Width="230" />
+                                                <ColumnDefinition Width="90" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="90" />
+                                                <ColumnDefinition Width="90" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Body}" FontSize="12" />
+                                            <TextBlock Grid.Column="1" Text="{Binding When}" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                            <TextBlock Grid.Column="2" Text="{Binding In}" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                            <TextBlock Grid.Column="3" x:Name="Closest" Text="{Binding Closest}" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" />
+                                            <TextBlock Grid.Column="4" Text="{Binding Speed}" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right" />
+                                            <TextBlock Grid.Column="5" Text="{Binding Catch}" FontFamily="Cascadia Mono, Consolas" FontSize="12" HorizontalAlignment="Right" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Warning}" Style="{StaticResource Note}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                   Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Hits}" Value="True">
+                                            <Setter TargetName="Closest" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding PassesNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                    </StackPanel>
                     <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource ReportStatusColumn}" Focusable="False" />
                 </Grid>
             </StackPanel>

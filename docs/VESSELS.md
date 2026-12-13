@@ -23,7 +23,7 @@ after it ("DOS-01 Report"): a report you can copy or save as a picture.
   |---|---|---|
   | Station (a station with its station section) | `StationReportBody` | the craft report plus docking map, ports, station fuel and refuelling |
   | Relay (role Relay) | `RelayReportBody` | the craft report plus the relay group it flies in and that group's state |
-  | Asteroid / comet | `AsteroidReportBody` | mass and what it holds, and where it is (no engines, crew or Δv) |
+  | Asteroid / comet | `AsteroidReportBody` | tracking and signal, class and mass, passes by Kerbin ([ASTEROIDS.md](ASTEROIDS.md)) |
   | Debris, flag, kerbal on EVA, surface experiment | `SimpleReportBody` | header and status |
   | Anything else | `CraftReportBody` | header, figures, docked note, propulsion, status |
 

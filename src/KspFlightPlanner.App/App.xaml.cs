@@ -120,6 +120,7 @@ public partial class App : Application
                 Survey = new SurveyViewModel(survey, sync, link),
                 Designs = new DesignsViewModel(sync, designs, profiles, missions),
                 RelayGroups = new RelayGroupsViewModel(relayGroups, new ConstellationRepository(database), sync, link),
+                Asteroids = new AsteroidsViewModel(sync, designs, () => mission.LaunchToLowOrbitDv),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link),
                 Aerobraking = new AerobrakingViewModel(bodies, sync),
                 NewSurfaceBake = () => new SurfaceBakeViewModel(link, bakes, events, stockBodies),
@@ -166,6 +167,22 @@ public partial class App : Application
                 viewModel.RequestPane(Panes.Vessel);
             };
             vessels.MakeMissionRequested += id => mission.NewMissionForCraft(id);
+            // The Asteroids pane: a row's report in Tracking; a draft mission or a program for the picked ones.
+            viewModel.Asteroids.OpenReportRequested += id =>
+            {
+                if (!vessels.SelectVessel(id)) return;
+                viewModel.RequestPane(Panes.Vessels, activate: false);
+                viewModel.RequestPane(Panes.Vessel);
+            };
+            viewModel.Asteroids.PlanMissionRequested += planned =>
+            {
+                if (mission.NewMissionFrom(planned.Name, planned.Definition, planned.Report, planned.ExtraDv)) viewModel.RequestPane(Panes.MissionReport);
+            };
+            viewModel.Asteroids.MakeProgramRequested += (name, overview, report, planned) =>
+            {
+                if (mission.NewProgramWith(name, overview, report, planned.Select(p => (p.Name, p.Definition, p.Report, p.ExtraDv)).ToList()) is { } programId)
+                    viewModel.Control.OpenProgram(programId);
+            };
             // A design report's ship opens in Tracking (it opens where you are: Tracking and its Report tab are shared).
             viewModel.Designs.OpenShipRequested += id =>
             {

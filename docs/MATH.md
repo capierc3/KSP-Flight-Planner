@@ -20,6 +20,7 @@ Each section has the formulas, a worked example, the code that implements them a
 - **10. Background trips** — 10.1 Flying a burn without flying the craft; 10.2 The fuel a background burn uses; 10.3 Staying on course, and planning again; 10.4 Trips that end in an orbit
 - **11. Day and night** — 11.1 Night on the surface, and the next sunset; 11.2 Night in orbit
 - **12. Relay groups** — 12.1 How far apart relays in one orbit are; 12.2 How fast a relay drifts
+- **13. Asteroids** — 13.1 When an asteroid passes a planet or moon; 13.2 How close gravity brings it; 13.3 The burn that catches it; 13.4 Getting there, and catching it with the rock attached
 
 **Where to look for…**
 
@@ -40,6 +41,7 @@ Each section has the formulas, a worked example, the code that implements them a
 - Why a mission's legs show a given Δv: §6.1–6.4
 - Whether your rocket is good enough: §7.1, §7.2
 - How long a base's or station's nights are, landed or in orbit: §11
+- When an asteroid passes Kerbin (or any planet or moon), how close, and what catching it costs: §13
 - How far a flight is off its plan, and planning a rendezvous again on the way: §8.1, §8.2
 - Slowing down in a planet's air instead of with the engines, and where each pass leaves you: §9.2; which periapsis to aim for: §9.3; following a pass live and measuring the drag: §9.4
 
@@ -2258,6 +2260,117 @@ T = 2π √(417,709³ / 1.7658 × 10⁹) = **40,367 s**. The high one's period i
 
 - Code: `RelayGroups.Drift`, `.Status` (Core/Ksp); tested in `RelayGroupStatusTests`
 - Source: Kepler's third law (Curtis §2.9); the phasing rate is the difference of the two mean motions, 2π/T
+
+## 13. Asteroids
+
+The asteroid report (ASTEROIDS.md) lists each asteroid's passes by Kerbin over the next year. KSP's map can miss an
+encounter when the two orbits nearly match, so the passes are found by stepping both orbits instead.
+
+### 13.1 When an asteroid passes a planet or moon
+
+The asteroid orbits the Sun. Every hour for a year, its position and each body's come from Kepler's equation (§1.4); a
+moon's is its planet's plus its own round the planet. The gap between the asteroid and the body is measured. Each hour where the gap is smaller than the hours either side is a pass. Between those two neighbours the
+gap has one low point, which ternary search narrows to well under a second (60 rounds, each keeping two-thirds).
+At that moment:
+
+```
+miss d = |r_asteroid − r_Kerbin|          (its closest, as if Kerbin had no gravity)
+v∞     = |v_asteroid − v_Kerbin|          (its speed relative to Kerbin there: what it arrives with)
+```
+
+A pass closer than the body's sphere of influence (Kerbin's is 84,159 km, §1.6) is an encounter. A planet is only
+checked when its nearest and farthest from the Sun, widened by its sphere, overlap the asteroid's; a moon only when its
+planet is. Every encounter in the year is
+listed; with none, the single closest pass is shown. An hour is short against a pass: at 200 m/s an asteroid takes
+about 10 days to cross Kerbin's sphere.
+
+- Code: `PassFinder.Passes`, and `Asteroids.Passes` for Kerbin's single closest (Core/Ksp); tested in
+  `AsteroidTests.Finds_the_pass_of_an_object_a_little_ahead_of_kerbin_on_a_slightly_bigger_orbit` and
+  `.The_pass_finder_finds_passes_by_moons_and_skips_planets_too_far_away`
+- Source: Kepler's equation (Curtis §3.4); ternary search for the minimum of a unimodal function
+
+### 13.2 How close gravity brings it
+
+The miss distance d is the aim point of §3.9: how far the asteroid's straight path passes from Kerbin's centre. Gravity
+bends the path in, so the real closest r_p is lower. §3.9 gives b = r_p · √(1 + 2μ / (r_p · v∞²)); squared, it's
+r_p² + k·r_p − d² = 0 with k = 2μ / v∞², so:
+
+```
+r_p = ( −k + √(k² + 4d²) ) / 2         k = 2μ / v∞²
+```
+
+Below Kerbin's radius (600 km) it hits Kerbin.
+
+Worked example: an asteroid aimed 26,208 km from Kerbin's centre at v∞ = 200 m/s (μ = 3.5316 × 10¹² m³/s²).
+k = 2 × 3.5316 × 10¹² / 200² = 176,580 km. r_p = (−176,580 + √(176,580² + 4 × 26,208²)) / 2 = **3,808 km** from the
+centre, 3,208 km up. Gravity has pulled it seven times closer than its straight path. At 20 km/s, k is only 17.7 km and
+r_p is barely below d.
+
+Checked in game (save Protogen, Year 1): TFF-207, 2,693 km up here against 2,805 km in KSP's map; KKU-354, 8,484 km
+against 9,750 km, both on the right day.
+
+- Code: `Asteroids.Periapsis` (Core/Ksp); tested in `AsteroidTests.Gravity_bends_a_flyby_closer_than_its_miss_distance`
+- Source: Curtis §8.9 (the hyperbolic approach: aiming radius Δ = r_p √(1 + 2μ / (r_p v∞²)), solved here for r_p)
+
+### 13.3 The burn that catches it
+
+At its closest, the asteroid moves at the flyby's speed, from vis-viva (§1.3) with the energy v∞²/2 it arrives with. A
+burn there slows it to the speed of a closed orbit with the same periapsis. The orbit chosen reaches out to half the
+body's sphere of influence, r_a = r_SOI / 2, safely inside it:
+
+```
+v_flyby = √( v∞² + 2μ / r_p )
+v_orbit = √( 2μ · r_a / (r_p · (r_p + r_a)) )
+catch   = v_flyby − v_orbit
+```
+
+A pass into the ground or the air isn't given one: it would have to be pushed aside first.
+
+Worked example: TFF-207 passes Kerbin at r_p = 3,293 km from its centre, v∞ = 185 m/s; r_a = 84,159 / 2 = 42,080 km.
+v_flyby = √(185² + 2 × 3.5316 × 10¹² / 3,293,000) = 1,476.2 m/s; v_orbit = √(2 × 3.5316 × 10¹² × 42,080,000 /
+(3,293,000 × 45,373,000)) = 1,410.4 m/s. The catch is **66 m/s**: a slow pass close in is cheap to catch.
+
+This is the burn on the asteroid with the craft holding it. The craft's own burns onto its path aren't included.
+
+- Code: `Asteroids.CaptureDv` (Core/Ksp); tested in `AsteroidTests.Catching_it_takes_the_flyby_speed_down_to_an_orbit_reaching_half_the_sphere`
+- Source: vis-viva (Curtis §2.6); the capture burn at periapsis of an arrival hyperbola (Curtis §8.10)
+
+### 13.4 Getting there, and catching it with the rock attached
+
+**Reaching it.** From a circular orbit of radius r₁ to the asteroid at its closest, r_p: a Hohmann transfer up to r_p
+(§2.1), then a burn at the top from the transfer's speed there up to the flyby speed, so the craft moves with the rock:
+
+```
+a       = (r₁ + r_p) / 2
+leave   = √(μ (2/r₁ − 1/a)) − √(μ / r₁)
+arrive  = √(μ (2/r_p − 1/a))
+reach   = leave + (v_flyby − arrive)          v_flyby from §13.3
+```
+
+It's the best case: the orbit already in the plane of the pass, and the meeting at the pass's closest point. A plane
+change, or meeting it earlier on its way in, costs more.
+
+**Catching it with the rock.** The rocket equation (§7.1) with the rock's mass M added to both ends of each stage. A
+stage's exhaust speed comes from its own vacuum Δv and masses, then:
+
+```
+v_e      = Δv_stage / ln(m_start / m_end)
+Δv_rock  = v_e · ln((m_start + M) / (m_end + M))
+```
+
+The stages fly in order: the launch and the reach with the craft alone, then the catch with the rock. A stage split
+between the two burns what the reach needs alone (m = m_start / e^(Δv/v_e)), then the rest with the rock. The heaviest
+rock a craft can catch is found by halving between a mass it catches and one it doesn't.
+
+Worked example: TFF-207 again, from an 80 km orbit (r₁ = 680 km) to r_p = 3,293 km: a = 1,986.5 km; leave =
+√(3.5316 × 10¹² × (2/680,000 − 1/1,986,500)) − √(3.5316 × 10¹²/680,000) = 2,934.2 − 2,278.9 = 655.3 m/s; arrive =
+√(3.5316 × 10¹² × (2/3,293,000 − 1/1,986,500)) = 605.9 m/s; reach = 655.3 + (1,476.2 − 605.9) = **1,525.6 m/s**. For the
+catch, a 20 t tug, 10 t empty, Isp 345 s (v_e = 345 × 9.80665 = 3,383.3 m/s) has v_e · ln 2 = 2,345 m/s alone, but
+holding a 500 t rock only 3,383.3 × ln(520/510) = **65.7 m/s**, just short of the 66 m/s catch: the heaviest it catches
+is M with ln((20 + M)/(10 + M)) = 66/3,383.3, M = 497.6 t.
+
+- Code: `AsteroidCapture.ReachDv`, `AsteroidCapture.Check` (Core/Ksp); tested in `AsteroidCaptureTests`
+- Source: Hohmann transfer and vis-viva (Curtis §6.2, §2.6); [Tsiolkovsky rocket equation (Wikipedia)](https://en.wikipedia.org/wiki/Tsiolkovsky_rocket_equation)
 
 ## Sources
 

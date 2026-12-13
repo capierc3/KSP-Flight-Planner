@@ -55,6 +55,15 @@ public sealed record SavedVessel(string Id, string Name, string Type, string Sit
     /// <summary>KSP's persistent id for the vessel (persistentId), what the game's add-on and relay groups know it by.</summary>
     public string PersistentId { get; init; } = "";
 
+    /// <summary>An asteroid's or comet's DISCOVERY node: what the player knows of it and until when (docs/ASTEROIDS.md); null for craft.</summary>
+    public SavedDiscovery? Discovery { get; init; }
+
+    /// <summary>KSP has loaded it at least once (its part carries ModuleAsteroid): its part mass is real, not the 150 t placeholder.</summary>
+    public bool AsteroidLoaded { get; init; }
+
+    /// <summary>A loaded asteroid's ore, as a share of its mass (ModuleAsteroidResource abundance); null until loaded.</summary>
+    public double? OreAbundance { get; init; }
+
     /// <summary>Every part as it is now: what's left in its tanks, engine settings, who is aboard.</summary>
     public IReadOnlyList<SavedPart> Parts { get; init; } = [];
 
@@ -209,6 +218,14 @@ public sealed record SavedCommNet(bool Enabled, int TrackingStationLevel, double
 }
 
 /// <summary>A custom waypoint: a named spot on a body (degrees, north and east positive).</summary>
+/// <summary>
+/// An asteroid's or comet's DISCOVERY node. <paramref name="State"/> is KSP's DiscoveryLevels flags: 1 presence, 4 name,
+/// 8 orbit (state vectors), 16 appearance (its size); 29 = all four (tracked), −1 owned. Its signal lasts
+/// <paramref name="LifetimeS"/> from <paramref name="LastObservedUt"/>, out of <paramref name="ReferenceLifetimeS"/> at full
+/// strength. <paramref name="Size"/>: 0–8, class A–I.
+/// </summary>
+public sealed record SavedDiscovery(int State, double LastObservedUt, double LifetimeS, double ReferenceLifetimeS, int Size);
+
 public sealed record SavedWaypoint(string Name, string BodyName, double LatitudeDeg, double LongitudeDeg);
 
 /// <summary>A save folder under the KSP install (saves/&lt;name&gt;/persistent.sfs).</summary>
@@ -364,6 +381,16 @@ public static class KspSaveReader
             v.GetValue("type") ?? "", v.GetValue("sit") ?? "", orbit)
         {
             PersistentId = v.GetValue("persistentId") ?? "",
+            Discovery = v.GetNode("DISCOVERY") is { } d
+                ? new SavedDiscovery(
+                    int.TryParse(d.GetValue("state"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var state) ? state : 0,
+                    Number(d.GetValue("lastObservedTime")), Number(d.GetValue("lifetime")), Number(d.GetValue("refTime")),
+                    int.TryParse(d.GetValue("size"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var size) ? size : -1)
+                : null,
+            AsteroidLoaded = v.GetNodes("PART").SelectMany(p => p.GetNodes("MODULE")).Any(m => m.GetValue("name") is "ModuleAsteroid" or "ModuleComet"),
+            OreAbundance = v.GetNodes("PART").SelectMany(p => p.GetNodes("MODULE"))
+                .Where(m => m.GetValue("name") == "ModuleAsteroidResource" && m.GetValue("resourceName") == "Ore")
+                .Select(m => m.GetValue("abundance") is { } a ? Number(a) : double.NaN).Where(double.IsFinite).Cast<double?>().FirstOrDefault(),
             Parts = WithStackLinks(v.GetNodes("PART").ToList()),
             DockedNames = v.GetNodes("PART").SelectMany(p => p.GetNodes("MODULE"))
                 .Where(m => m.GetValue("name") == "ModuleDockingNode" && (m.GetValue("state") ?? "").StartsWith("Docked", StringComparison.Ordinal))

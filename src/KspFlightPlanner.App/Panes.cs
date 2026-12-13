@@ -86,6 +86,7 @@ public static class Panes
     public const string Survey = "survey";
     public const string Science = "science";
     public const string RelayGroups = "relaygroups";
+    public const string Asteroids = "asteroids";
     public const string Overview = "overview";
     public const string MissionReport = "missionreport";
     public const string ProgramReport = "programreport";
@@ -118,6 +119,8 @@ public static class Panes
             { Shared = true, Hint = "One rocket's flights side by side" },
         new(RelayGroups, "Relay groups", true, Control, vm => new RelayGroupsView { DataContext = vm.RelayGroups })
             { Shared = true, Hint = "Relays round a body that should share one orbit, evenly spaced: how far each is off, and its fuel" },
+        new(Asteroids, "Asteroids", true, Control, vm => new AsteroidsView { DataContext = vm.Asteroids })
+            { Shared = true, Hint = "Every asteroid and comet in the save: capture candidates, passes by a planet or moon, signals running out" },
         new(Survey, "Ore survey", true, Control, vm => new SurveyView { DataContext = vm.Survey })
             { Shared = true, Hint = "A station's engineer maps the ore of the body it orbits" },
         new(Science, "Science", true, Control, vm => new ScienceView { DataContext = vm.Science })

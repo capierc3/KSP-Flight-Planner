@@ -93,6 +93,7 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Stations with an engineer surveying the ore of the body they orbit.</summary>
     public required SurveyViewModel Survey { get; init; }
     public required RelayGroupsViewModel RelayGroups { get; init; }
+    public required AsteroidsViewModel Asteroids { get; init; }
     public required DesignsViewModel Designs { get; init; }
     public required ScienceViewModel Science { get; init; }
 

@@ -328,6 +328,67 @@ public sealed partial class MissionBuilderViewModel
         return NewMissionFromWizard(_treeProgram?.Id, vesselId);
     }
 
+    /// <summary>
+    /// A mission made elsewhere (the Asteroids pane's "Plan a mission to it"): saved as a Draft in the program picked in
+    /// the tree, if any, and opened. False when there's nowhere to save it or the user kept the open mission.
+    /// </summary>
+    public bool NewMissionFrom(string name, MissionDefinition definition, MissionReport? report = null, double extraDv = 0)
+    {
+        if (_missions is null || !ConfirmDiscard()) return false;
+        var id = _missions.Add(name, WithExtraDv(definition, extraDv), InfoInTreeProgram(new MissionInfo { Report = report ?? new() }));
+        if (_missions.Get(id) is not { } saved) return false;
+        OpenMission(saved);
+        SaveMission(); // keeps the default phases worked out on opening
+        RefreshSavedMissions();
+        return true;
+    }
+
+    /// <summary>
+    /// A new program with a Draft mission for each of <paramref name="missions"/>, numbered in order (the Asteroids pane's
+    /// "Make a program…"). Its code comes from its name, kept clear of the codes in use. Returns the program's id.
+    /// </summary>
+    public long? NewProgramWith(string name, string? overview, ProgramReport report,
+        IReadOnlyList<(string Name, MissionDefinition Definition, MissionReport Report, double ExtraDv)> missions)
+    {
+        if (_missions is null) return null;
+        var used = _missions.GetPrograms().Select(p => p.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var code = ProgramCodes.FromName(name);
+        for (var n = 2; used.Contains(code); n++) code = $"{ProgramCodes.FromName(name)}{n}";
+        var programId = _missions.AddProgram(name, code, overview, report);
+        var program = _missions.GetPrograms().First(p => p.Id == programId);
+        foreach (var (missionName, definition, missionReport, extraDv) in missions)
+            _missions.Add(missionName, WithExtraDv(definition, extraDv), new MissionInfo(programId, _missions.NextNumber(program)) { Report = missionReport });
+        RefreshPrograms();
+        RefreshSavedMissions();
+        return programId;
+    }
+
+    /// <summary>
+    /// The mission with its default phases (as opening it would give), the last carrying <paramref name="extraDv"/> on top
+    /// of its legs: a capture's reach and catch (docs/ASTEROIDS.md). Unchanged when there's no extra, or its stops aren't
+    /// all on the map.
+    /// </summary>
+    private MissionDefinition WithExtraDv(MissionDefinition definition, double extraDv)
+    {
+        if (extraDv <= 0 || _map is null || definition.Phases.Count > 0) return definition;
+        if (!definition.Stops.All(s => _map.TryGet(s.NodeKey, out _))) return definition;
+        var nodes = definition.Stops.Select(s => _map[s.NodeKey]).ToList();
+        var defaults = MissionPlanner.DefaultPhases(Route(nodes), nodes, definition.UseAerobraking);
+        if (defaults.Phases.Count == 0) return definition;
+        var phases = defaults.Phases.ToList();
+        phases[^1] = phases[^1] with { ExtraDv = phases[^1].ExtraDv + extraDv };
+        return definition with
+        {
+            Phases = phases,
+            Legs = defaults.Legs.Select(l => l with { IncludePlaneChange = definition.IncludePlaneChanges }).ToList(),
+        };
+    }
+
+    /// <summary>The Δv map's climb from Kerbin's surface to low orbit; null before the map is read.</summary>
+    public double? LaunchToLowOrbitDv =>
+        _map is not null && _map.TryGet("kerbin.surface", out var pad) && _map.TryGet(AsteroidMissions.LowKerbinOrbit, out var low)
+            ? _map.Route(pad, low).Sum(l => l.DeltaV) : null;
+
     /// <summary>Where a craft of the save is, for writing up a mission it's already flying; null for one not launched.</summary>
     /// <summary>The save's craft a mission can be flown by (no debris, flags or asteroids), with the mission already using each.</summary>
     private IReadOnlyList<MissionWizardViewModel.WizardCraft> FlyingCraft()
