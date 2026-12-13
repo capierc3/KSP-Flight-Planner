@@ -29,18 +29,15 @@
     <!-- Mission Control's desk: alerts, operations and what's coming up. Programs and missions are in the Programs pane,
          craft in Vessels. Read-outs; editing happens in the other workspaces. -->
     <Grid Margin="10,8">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="3*" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="2*" />
-        </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="3*" MinHeight="120" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="2*" MinHeight="100" />
         </Grid.RowDefinitions>
 
         <!-- Alerts across the top, when there are any -->
-        <Border Grid.ColumnSpan="3" BorderThickness="2,0,0,0" BorderBrush="{StaticResource StatusWarnBrush}" Padding="8,4" Margin="0,0,0,8"
+        <Border BorderThickness="2,0,0,0" BorderBrush="{StaticResource StatusWarnBrush}" Padding="8,4" Margin="0,0,0,8"
                 Visibility="{Binding HasAlerts, Converter={StaticResource BoolToVisibility}}">
             <StackPanel>
                 <TextBlock Text="ALERTS" Style="{StaticResource SectionHeader}" />
@@ -55,7 +52,8 @@
         </Border>
 
         <!-- Operations: what the add-on flies or watches -->
-        <DockPanel Grid.Row="1">
+        <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="8,6">
+        <DockPanel>
             <DockPanel DockPanel.Dock="Top">
                 <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshOperationsCommand}" Style="{StaticResource ToolButton}"
                         ToolTip="Read background trips, relay keeping and survey and science duty from the add-on" />
@@ -88,11 +86,15 @@
                 </DataGrid.Columns>
             </DataGrid>
         </DockPanel>
+        </Border>
 
-        <GridSplitter Grid.Column="1" Grid.Row="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="Transparent" />
+        <!-- Drag to share the height between the two lists -->
+        <GridSplitter Grid.Row="2" Height="10" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"
+                      ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Cursor="SizeNS" />
 
         <!-- Coming up: burns and launch windows -->
-        <DockPanel Grid.Column="2" Grid.Row="1">
+        <Border Grid.Row="3" Style="{StaticResource Panel}" Padding="8,6">
+        <DockPanel>
             <TextBlock DockPanel.Dock="Top" Text="COMING UP" Style="{StaticResource SectionHeader}" />
             <DataGrid Style="{StaticResource Grid}" ItemsSource="{Binding Upcoming}">
                 <DataGrid.Columns>
@@ -102,5 +104,6 @@
                 </DataGrid.Columns>
             </DataGrid>
         </DockPanel>
+        </Border>
     </Grid>
 </UserControl>

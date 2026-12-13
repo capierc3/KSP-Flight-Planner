@@ -240,37 +240,9 @@ public sealed partial class MissionBuilderViewModel : ObservableObject, IFlagOwn
         if (_flights is null || _map is null) return;
         try
         {
-            var definition = ToDefinition();
-            var (start, steps) = MissionFlights.Steps(definition, _map, _bodies, Location);
-            // Steps already done (ticked, or flown before) aren't flown again.
-            var index = FirstStepToFly(definition, steps);
-            var tag = steps.ElementAtOrDefault(index)?.VesselTag ?? definition.AllVessels[0].Tag;
-            // Each vessel flies as the save vessel it's linked to; the one flying first, unlinked, as the craft being
-            // flown if that's where the mission starts.
             // Flying it again replaces its last flight, keeping the crafts chosen there for vessels not linked to the save.
             var earlier = _missionId is { } mid ? _flights.GetAll().Where(f => f.MissionId == mid).ToList() : [];
-            FlightCraft? Chosen(string tag) => earlier.Select(f => f.VesselTag == tag && f.Craft is not null ? f.Craft : f.Vessels.FirstOrDefault(v => v.Tag == tag)?.Craft)
-                .FirstOrDefault(c => c is not null);
-            // Steps set to Traffic Control there stay so (the same stop, kind and event).
-            var traffic = earlier.SelectMany(f => f.Steps).Where(s => s.ByTraffic).Select(s => (s.StopIndex, s.Kind, s.EventIndex)).ToHashSet();
-            steps = steps.Select(s => traffic.Contains((s.StopIndex, s.Kind, s.EventIndex)) && MissionTraffic.TrafficCanFly(s) ? s with { ByTraffic = true } : s).ToList();
-            var vessels = definition.AllVessels.Select(v => new FlightVessel(v.Tag, v.Name,
-                v.SaveVesselId is { } id ? new FlightCraft(_sync?.FindVessel(id)?.Name ?? v.Name, id) : Chosen(v.Tag))).ToList();
-            var craft = vessels.First(v => v.Tag == tag).Craft
-                        ?? (_sync?.ActiveCraft is { } active && _sync.WhereIs(active) is var (body, _, _) && (body is null || body == start.BodyName) ? active : null);
-            var flight = new Flight
-            {
-                Name = DisplayName,
-                Kind = FlightKind.Mission,
-                BodyName = start.BodyName,
-                Craft = craft,
-                MissionId = _missionId,
-                VesselTag = tag,
-                Vessels = vessels,
-                MissionStart = start,
-                Steps = steps,
-                StepIndex = index,
-            };
+            var flight = MissionFlight(_missionId, DisplayName, ToDefinition(), _map, Location, earlier, useActiveCraft: true);
             foreach (var old in earlier) _flights.Delete(old.Id);
             var flightId = _flights.Add(flight);
             // A Draft or Ready mission is in flight from now.
@@ -281,6 +253,107 @@ public sealed partial class MissionBuilderViewModel : ObservableObject, IFlagOwn
         {
             Alert?.Invoke($"Can't fly this mission: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// A mission as a Fly mode flight, unplanned: its stops as steps from the first not done, each vessel flying as the
+    /// save craft it's linked to. Crafts chosen and steps set to Traffic Control on its <paramref name="earlier"/> flights
+    /// are kept; with <paramref name="useActiveCraft"/> an unlinked first vessel is the craft being flown when that's
+    /// where the mission starts. Throws ArgumentException when the mission can't be flown (a stop off the map…).
+    /// </summary>
+    private Flight MissionFlight(long? missionId, string name, MissionDefinition definition, DeltaVMap map, Func<long, CustomLocation?> location,
+        IReadOnlyList<Flight> earlier, bool useActiveCraft)
+    {
+        var (start, steps) = MissionFlights.Steps(definition, map, _bodies, location);
+        // Steps already done (ticked, or flown before) aren't flown again.
+        var index = FirstStepToFly(definition, steps);
+        var tag = steps.ElementAtOrDefault(index)?.VesselTag ?? definition.AllVessels[0].Tag;
+        FlightCraft? Chosen(string tag) => earlier.Select(f => f.VesselTag == tag && f.Craft is not null ? f.Craft : f.Vessels.FirstOrDefault(v => v.Tag == tag)?.Craft)
+            .FirstOrDefault(c => c is not null);
+        // Steps set to Traffic Control there stay so (the same stop, kind and event).
+        var traffic = earlier.SelectMany(f => f.Steps).Where(s => s.ByTraffic).Select(s => (s.StopIndex, s.Kind, s.EventIndex)).ToHashSet();
+        steps = steps.Select(s => traffic.Contains((s.StopIndex, s.Kind, s.EventIndex)) && MissionTraffic.TrafficCanFly(s) ? s with { ByTraffic = true } : s).ToList();
+        var vessels = definition.AllVessels.Select(v => new FlightVessel(v.Tag, v.Name,
+            v.SaveVesselId is { } id ? new FlightCraft(_sync?.FindVessel(id)?.Name ?? v.Name, id) : Chosen(v.Tag))).ToList();
+        var craft = vessels.First(v => v.Tag == tag).Craft
+                    ?? (useActiveCraft && _sync?.ActiveCraft is { } active && _sync.WhereIs(active) is var (body, _, _) && (body is null || body == start.BodyName) ? active : null);
+        return new Flight
+        {
+            Name = name,
+            Kind = FlightKind.Mission,
+            BodyName = start.BodyName,
+            Craft = craft,
+            MissionId = missionId,
+            VesselTag = tag,
+            Vessels = vessels,
+            MissionStart = start,
+            Steps = steps,
+            StepIndex = index,
+        };
+    }
+
+    /// <summary>
+    /// Missions in flight that no flight follows get one in Fly mode, as Fly this mission would make it (without opening
+    /// it). Then any mission flight whose step being flown is one a running Traffic Control trip is flying (the step's
+    /// ship, going where the step goes) is marked as Traffic Control's, so Fly mode follows that trip. Returns the
+    /// missions changed, by name; nothing is planned here (Fly mode plans a flight when it's opened, and reads a Traffic
+    /// Control trip's burns from the add-on).
+    /// </summary>
+    /// <param name="trips">The add-on's trips under way: the ship's name in the game and where it's going.</param>
+    public IReadOnlyList<string> FollowMissionsInFlight(IReadOnlyList<(string Vessel, string Destination)> trips)
+    {
+        if (_flights is null || _missions is null || _baseMap is null) return [];
+        var changed = new List<string>();
+        var flights = _flights.GetAll();
+        var followed = flights.Where(f => f.MissionId is not null).Select(f => f.MissionId!.Value).ToHashSet();
+        foreach (var mission in _missions.GetAll().Where(m => m.Info is { State: MissionState.InFlight, IsRecord: false } && !followed.Contains(m.Id)))
+        {
+            try
+            {
+                var places = (mission.Definition.Places ?? []).Where(p => p.IsMissionPlace).ToDictionary(p => p.Id);
+                var map = CustomLocations.WithPlaces(_baseMap, places.Values, _bodies);
+                var flight = MissionFlight(mission.Id, mission.Name, mission.Definition, map,
+                    id => places.TryGetValue(id, out var p) ? p : _locations.Get(id), [], useActiveCraft: false);
+                if (flight.StepIndex >= flight.Steps.Count) continue; // every step done: nothing to follow
+                _flights.Add(WithTrafficTrip(flight, trips) ?? flight);
+                followed.Add(mission.Id);
+                changed.Add(mission.Name);
+            }
+            catch (ArgumentException)
+            {
+                // Can't be flown as it stands (a stop off the map…): the alert stays, and Fly this mission says why.
+            }
+        }
+        foreach (var flight in flights.Where(f => f is { Kind: FlightKind.Mission, TrafficStep: null }))
+            if (WithTrafficTrip(flight, trips) is { } following)
+            {
+                _flights.Update(following);
+                changed.Add(flight.Name);
+            }
+        if (changed.Count > 0) _events.RaiseFlightsChanged();
+        return changed;
+    }
+
+    /// <summary>
+    /// <paramref name="flight"/> with its step being flown handed to Traffic Control, when one of <paramref name="trips"/>
+    /// is that step's ship (linked to the save) going where the step goes; else null.
+    /// </summary>
+    private Flight? WithTrafficTrip(Flight flight, IReadOnlyList<(string Vessel, string Destination)> trips)
+    {
+        if (flight.TrafficStep is not null || flight.Steps.ElementAtOrDefault(flight.StepIndex) is not { } step || !MissionTraffic.TrafficCanFly(step)) return null;
+        var tag = flight.TagOfStep(flight.StepIndex);
+        if ((flight.Vessels.FirstOrDefault(v => v.Tag == tag)?.Craft ?? (tag == flight.VesselTag ? flight.Craft : null)) is not { SaveVesselId: { } shipId } craft) return null;
+        var shipName = _sync?.FindVessel(shipId)?.Name ?? craft.Name;
+        var targetName = step.Target?.SaveVesselId is { } targetId ? _sync?.FindVessel(targetId)?.Name : null;
+        string? NameOfTag(string t) => flight.Vessels.FirstOrDefault(v => v.Tag == t)?.Craft is { } c
+            ? c.SaveVesselId is { } id && _sync?.FindVessel(id)?.Name is { Length: > 0 } saved ? saved : c.Name
+            : null;
+        var trip = trips.FirstOrDefault(t => string.Equals(t.Vessel, shipName, StringComparison.OrdinalIgnoreCase)
+                                             && MissionTraffic.TripFliesStep(flight.Steps, flight.StepIndex, tag ?? "", t.Destination, NameOfTag, targetName));
+        if (trip.Vessel is null) return null;
+        var steps = flight.Steps.ToList();
+        steps[flight.StepIndex] = step with { ByTraffic = true };
+        return flight.WithStepVessel() with { Steps = steps, TrafficStep = flight.StepIndex, TrafficVessel = trip.Vessel, TrafficVesselId = shipId };
     }
 
     /// <summary>Flies a saved mission: opens it first (offering to save the one open) unless it's the one open.</summary>

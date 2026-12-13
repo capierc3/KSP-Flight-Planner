@@ -135,6 +135,11 @@ public sealed partial class FlightViewModel : ObservableObject
             // A mission comes unplanned: plan it from the craft, or from where it starts.
             if (_selected is { Kind: FlightKind.Mission, StepPlans.Count: 0 }) _ = ReplanAsync();
         };
+        events.FlightsChanged += () =>
+        {
+            Reload();
+            RefreshTrafficText();
+        };
         events.SaveChanged += () =>
         {
             Reload(); // the open flight closes if it belongs to the last save

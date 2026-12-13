@@ -276,4 +276,40 @@ public sealed class MissionFlightsTests : IDisposable
         Assert.True(soonest.EndUt <= cheapest.EndUt);
         Assert.True(soonest.DeltaV <= 8_000);
     }
+
+    [Fact]
+    public void A_running_trip_is_the_step_when_it_goes_where_the_step_goes()
+    {
+        var meet = new MissionStep(MissionStepKind.Rendezvous, "Meet Min Station", "Minmus", 2)
+        {
+            Target = new FlightTarget("Min Station", "pid-1", new OrbitalElements(300_000, 0, 0, 0, 0, 0, Now), 0),
+        };
+        Assert.True(MissionTraffic.TripFliesStep(meet, "Min Station"));
+        Assert.True(MissionTraffic.TripFliesStep(meet, "min station")); // names in the game are matched ignoring case
+        Assert.True(MissionTraffic.TripFliesStep(meet, "Minmus Station", targetName: "Minmus Station")); // renamed in the game
+        Assert.False(MissionTraffic.TripFliesStep(meet, "Minmus orbit"));
+
+        var trip = new MissionStep(MissionStepKind.Trip, "Go to Minmus", "Minmus", 1);
+        Assert.True(MissionTraffic.TripFliesStep(trip, "Minmus orbit"));
+        Assert.False(MissionTraffic.TripFliesStep(trip, "Mun orbit"));
+
+        var land = new MissionStep(MissionStepKind.Land, "Land", "Minmus", 3);
+        Assert.False(MissionTraffic.TripFliesStep(land, "Minmus orbit"));
+    }
+
+    [Fact]
+    public void A_trip_straight_to_a_ship_is_the_hop_whose_stop_then_docks_with_it()
+    {
+        var steps = new List<MissionStep>
+        {
+            new(MissionStepKind.Launch, "Launch", "Kerbin", 1),
+            new(MissionStepKind.Trip, "Go to Minmus", "Minmus", 2),
+            new(MissionStepKind.Event, "Dock A with S", "Minmus", 2) { Event = new StopEvent(StopEventKind.Dock, "A", "S"), EventIndex = 0, VesselTag = "A" },
+        };
+        string? Name(string tag) => tag == "S" ? "Min Station" : null;
+        Assert.True(MissionTraffic.TripFliesStep(steps, 1, "A", "Min Station", Name));
+        Assert.True(MissionTraffic.TripFliesStep(steps, 1, "A", "Minmus orbit", Name));
+        Assert.False(MissionTraffic.TripFliesStep(steps, 1, "B", "Min Station", Name)); // another vessel docks there
+        Assert.False(MissionTraffic.TripFliesStep(steps, 1, "A", "Other Station", Name));
+    }
 }

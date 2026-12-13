@@ -33,6 +33,37 @@ public static class MissionTraffic
         step.Kind is MissionStepKind.Trip or MissionStepKind.ChangeOrbit or MissionStepKind.Rendezvous;
 
     /// <summary>
+    /// Whether a trip the add-on is flying (its line's "→ <paramref name="destination"/>") is <paramref name="step"/>: a
+    /// meeting goes to the step's target ship (by its name in the game now, <paramref name="targetName"/>, or the
+    /// mission's), a trip or orbit change to "&lt;body&gt; orbit". Names are matched ignoring case.
+    /// </summary>
+    public static bool TripFliesStep(MissionStep step, string destination, string? targetName = null)
+    {
+        if (!TrafficCanFly(step)) return false;
+        bool Same(string? a) => a is not null && string.Equals(a.Trim(), destination.Trim(), StringComparison.OrdinalIgnoreCase);
+        return step.Kind == MissionStepKind.Rendezvous
+            ? Same(targetName) || Same(step.Target?.Name)
+            : Same($"{step.BodyName} orbit");
+    }
+
+    /// <summary>
+    /// Whether a trip the add-on is flying is step <paramref name="index"/> of <paramref name="steps"/>, flown by vessel
+    /// <paramref name="tag"/>. As <see cref="TripFliesStep(MissionStep, string, string?)"/>, and also a trip straight to a
+    /// ship for a trip or orbit change whose stop then has the vessel dock with that ship: the add-on gets there and docks
+    /// in one go. <paramref name="nameOfTag"/> gives a mission vessel's name in the game now.
+    /// </summary>
+    public static bool TripFliesStep(IReadOnlyList<MissionStep> steps, int index, string tag, string destination, Func<string, string?> nameOfTag,
+        string? targetName = null)
+    {
+        if (steps.ElementAtOrDefault(index) is not { } step) return false;
+        if (TripFliesStep(step, destination, targetName)) return true;
+        if (step.Kind is not (MissionStepKind.Trip or MissionStepKind.ChangeOrbit)) return false;
+        return steps.Skip(index + 1).TakeWhile(s => s.StopIndex == step.StopIndex && s.Kind == MissionStepKind.Event)
+            .Any(s => s.Event is { Kind: StopEventKind.Dock, Other: { } other } e && e.Vessel == tag
+                      && nameOfTag(other) is { } otherName && string.Equals(otherName.Trim(), destination.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Whether <paramref name="step"/>, planned as <paramref name="plan"/> from the craft's real situation
     /// <paramref name="here"/>, can be handed to a Traffic Controller now.
     /// </summary>

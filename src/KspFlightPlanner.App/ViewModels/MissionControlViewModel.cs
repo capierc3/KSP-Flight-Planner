@@ -226,6 +226,8 @@ public sealed class MissionControlViewModel : ObservableObject
 
         var inSave = save?.Vessels.Select(v => v.Id).ToHashSet() ?? [];
         var flying = _flight.Flights.Where(f => f.MissionId is not null).Select(f => f.MissionId!.Value).ToHashSet();
+        // A mission in flight with no flight: Fly mode is given one (and follows its Traffic Control trip, if any).
+        if (all.Any(m => m.Info is { State: MissionState.InFlight, IsRecord: false } && !flying.Contains(m.Id))) FollowSoon();
         var alertMissions = all.Select(m => new AlertMission(m.Info.Number ?? m.Name, m.Info.State,
             m.Definition.AllVessels.Select(v => v.SaveVesselId).OfType<string>().ToList(),
             MissionNeeds.Unmet(m.Info.Needs, infos), flying.Contains(m.Id)));
@@ -315,6 +317,8 @@ public sealed class MissionControlViewModel : ObservableObject
         SetOperationsNote((rows.Count == 0 ? "Nothing running." : $"{rows.Count - finished} running" + (finished > 0 ? $", {finished} finished." : "."))
                           + (problems.Count > 0 ? " Couldn't read " + string.Join(", ", problems) + " (add-on too old?)." : ""));
         if (problems.Count == 0) SaveSnapshot(rows);
+        // The burns Traffic Control flies live in the game: copy them into the flights following its trips.
+        await _flight.CopyTrafficBurnsAsync();
 
         async Task Read(string what, Func<Task> read)
         {
@@ -337,6 +341,24 @@ public sealed class MissionControlViewModel : ObservableObject
             if (now is { } t) r.Tick(t);
             Operations.Add(r);
         }
+        FollowSoon();
+    }
+
+    private bool _followQueued;
+
+    /// <summary>Once things settle: missions in flight get a flight in Fly mode, and mission steps a Traffic Control trip is flying are followed.</summary>
+    private void FollowSoon()
+    {
+        if (_followQueued) return;
+        _followQueued = true;
+        System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+        {
+            _followQueued = false;
+            var trips = Operations.Where(o => o is { Kind: "Trip", StopKey: not null } && o.State is not ("done" or "stopped"))
+                .Select(o => (Vessel: o.StopKey!, Destination: o.Name.Split(" → ", 2) is [_, var to] ? to : ""))
+                .Where(t => t.Destination.Length > 0).ToList();
+            _mission.FollowMissionsInFlight(trips);
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     private sealed record Snapshot(double? Ut, List<SavedOperation> Operations, List<SavedAlarm> Alarms);

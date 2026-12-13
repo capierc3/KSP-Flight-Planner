@@ -427,7 +427,14 @@ public sealed partial class FlightViewModel
             }
             Store(f with { TrafficStep = null, TrafficVessel = null, TrafficVesselId = null });
             TrafficText = "";
-            await ReplanMissionAsync(_selected! with { StepIndex = s + 1 }, advance: false);
+            // Docked: the docking steps straight after it (this ship with another at the same stop) are done too.
+            var after = s + 1;
+            var shipTag = f.TagOfStep(s);
+            if (state == "docked")
+                while (f.Steps.ElementAtOrDefault(after) is { Kind: MissionStepKind.Event, Event: { Kind: StopEventKind.Dock } e } dock
+                       && dock.StopIndex == f.Steps[s].StopIndex && e.Vessel == shipTag)
+                    after++;
+            await ReplanMissionAsync(_selected! with { StepIndex = after }, advance: false);
             if (_selected is { Kind: FlightKind.Mission } next && next.Steps.ElementAtOrDefault(next.StepIndex) is { ByTraffic: true })
                 await HandOverAsync(auto: true);
             Status = $"Traffic Control finished step {s + 1} ({state}). " + Status;
@@ -441,6 +448,33 @@ public sealed partial class FlightViewModel
         {
             _trafficAsking = false;
         }
+    }
+
+    /// <summary>
+    /// Copies the burns the add-on is flying into every mission flight whose step Traffic Control has (open or not), so
+    /// Coming up and the flight show them, offline too. The open one is kept up by <see cref="PollTraffic"/>, which also
+    /// moves a mission on when its trip is done; here only the burns are copied. Asked by Mission Control's regular read.
+    /// </summary>
+    public async Task CopyTrafficBurnsAsync()
+    {
+        if (!_sync.Link.IsConnected || !_sync.Link.AddOnsRunHere || _busy) return;
+        var changed = false;
+        foreach (var f in Flights.Where(f => f is { Kind: FlightKind.Mission, TrafficStep: not null } && f.Id != _selected?.Id).ToList())
+        {
+            if ((f.TrafficVesselId ?? f.Craft?.SaveVesselId) is not { } id) continue;
+            IReadOnlyList<FlightBurn> real;
+            try
+            {
+                if (await _sync.Link.TripOfAsync(id) is not { Burns.Count: > 0 } trip) continue;
+                real = trip.Burns.Select(b => b.Burn).ToList();
+            }
+            catch (Exception) { return; } // an add-on without RouteOf, or the link went
+            if (SameBurns(f.Burns, real)) continue;
+            var s = f.TrafficStep!.Value;
+            _flights.Update(f with { Burns = real, StepPlans = f.StepPlans.Select(p => p.Step == s ? p with { Burns = real } : p).ToList() });
+            changed = true;
+        }
+        if (changed) Reload();
     }
 
     /// <summary>The same burns: as many, each at the same time (within a second) and of the same size (within 0.1 m/s).</summary>

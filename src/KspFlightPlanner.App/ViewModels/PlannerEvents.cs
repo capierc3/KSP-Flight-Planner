@@ -21,6 +21,11 @@ public sealed class PlannerEvents
     /// <summary>Fly mode asked to fly a saved mission; the argument is the mission's id. The Mission pane makes the flight.</summary>
     public event Action<long>? FlyMissionRequested;
 
+    /// <summary>Flights were added or changed outside Fly mode (missions in flight given one): Fly mode reads them again.</summary>
+    public event Action? FlightsChanged;
+
+    public void RaiseFlightsChanged() => FlightsChanged?.Invoke();
+
     public void RaiseLocationsChanged(object sender) => LocationsChanged?.Invoke(sender);
     public void RaiseSurfaceDataChanged(string bodyName) => SurfaceDataChanged?.Invoke(bodyName);
     public void RaiseSaveChanged() => SaveChanged?.Invoke();
