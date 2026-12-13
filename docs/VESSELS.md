@@ -94,6 +94,13 @@ footer reads "KSP Flight Planner · Vessel report", and the empty picture frame 
 
   A craft whose only antenna is its probe core's or pod's own says so, with that antenna's rating. A station's report
   lists the station's own parts (its modules, not craft parked there).
+- **Balance RCS** (below the engines, for anything with RCS, not in the image): asks the game to set thrust limiters on
+  its RCS blocks so a push moves it without turning it, as the Traffic panel's button does (`PlannerTraffic.BalanceRcs`).
+  KSP needs the ship loaded: you're flying it, or it's within a couple of kilometres. A piece docked into a stack is
+  balanced as the whole stack.
+- **Crew** (below the docked note, and below the docking map for a station): who sits in which part, with free seats
+  (a station's own seats apart from each docked ship's), their job on duty (last known while offline),
+  and moving a kerbal to another part while connected. See KERBIN-RESOURCES.md "Moving crew".
 - **Signal home** and **Power through the night** (below Equipment): where it is now, worked out from the save. A
   starting point for Engineering later (pick where a build will go, see what dish and panels it needs); for now, the
   craft as they fly. Sections below.

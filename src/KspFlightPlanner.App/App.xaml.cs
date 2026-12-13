@@ -87,6 +87,7 @@ public partial class App : Application
             {
                 FlightsOf = v => sync.Save is { } save ? Core.Ksp.FlightLogs.LogsOf(v, save, logs.GetAll()).ToList() : [],
                 Link = link,
+                CrewDuty = new Services.CrewDutyMemory(settings),
             };
             recorder.LogsChanged += vessels.RefreshDetail;
             // A mission's linked craft shows its flight logs too.

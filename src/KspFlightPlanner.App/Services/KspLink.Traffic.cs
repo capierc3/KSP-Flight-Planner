@@ -132,6 +132,15 @@ public sealed partial class KspLink
     /// <summary>What has happened on a ship's background trip, one line per event.</summary>
     public Task<IList<string>> BackgroundTripLogAsync(string vessel) => CallAsync(c => Traffic<IList<string>>(c, "RouteLog", vessel));
 
+    /// <summary>Takes every finished and stopped trip off the add-on's list (the Traffic panel's Clear button); returns how many.</summary>
+    public Task<int> ClearFinishedTripsAsync() => CallAsync(c => Traffic<int>(c, "ClearFinished"));
+
+    /// <summary>
+    /// Balances a loaded ship's RCS (thrust limiters so a push doesn't turn it), by its save id. Returns what happened, or
+    /// why not, as a sentence. Throws RPCException when the add-on is older than the call.
+    /// </summary>
+    public Task<string> BalanceRcsAsync(string vesselId) => CallAsync(c => Traffic<string>(c, "BalanceRcs", vesselId));
+
     /// <summary>
     /// Sets KSP's target to this vessel (by kRPC id), as clicking it in map view does, then reads the vessels again so the
     /// planner sees the new target straight away. Needs the flight scene.

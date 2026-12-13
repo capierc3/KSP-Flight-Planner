@@ -130,6 +130,9 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
     /// <summary>The live game link, for a station's refuelling (set by the app; none without it).</summary>
     public KspLink? Link { get; set; }
 
+    /// <summary>Each kerbal's job on duty as last read from the game, for the reports' Crew section while not connected.</summary>
+    public CrewDutyMemory? CrewDuty { get; init; }
+
     /// <summary>A vessel's logged flights, newest first (set by the app; none without it).</summary>
     public Func<SavedVessel, IReadOnlyList<FlightLogSummary>> FlightsOf { get; set; } = _ => [];
 
@@ -287,6 +290,12 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
                 ? new StationViewModel(vessel, _sync.Parts.Catalog, _sync.EffectiveDockedChoice, Link,
                     (name, isCraft) => System.Windows.Application.Current.Dispatcher.BeginInvoke(() => _sync.SetDockedChoice(name, isCraft)), RoleOf)
                 : null,
+            Crew = vessel.Type is "Debris" or "Flag" or "SpaceObject" or "EVA" ? null : CrewOf(vessel, stack),
+            // Balance RCS needs the ship loaded in the game; a piece docked into a stack is balanced as the stack.
+            BalanceRcs = vessel.Parts.Any(p => p.ModuleNames.Any(m => m is "ModuleRCS" or "ModuleRCSFX"))
+                ? () => Link is { } rcsLink ? rcsLink.BalanceRcsAsync(stack?.Id ?? vessel.Id) : Task.FromResult("Connect to KSP to balance its RCS.")
+                : null,
+            CanAskGame = () => Link is { IsConnected: true },
             MakeMissionCommand = vessel.Type is "Debris" or "Flag" or "SpaceObject" ? null : new RelayCommand(() => MakeMissionRequested?.Invoke(vessel.Id)),
             DockedNote = piece is not null
                 ? $"Docked at {stack!.Name}. Its parts, fuel and engines are shown on their own, as they'll be once it undocks."
@@ -303,6 +312,26 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
                 System.Windows.Application.Current.Dispatcher.BeginInvoke(() => _sync.SetDockedChoice(piece.Name, choice));
             },
         };
+    }
+
+    /// <summary>
+    /// The Crew section: who sits where from the save, each part named with the craft of the stack it came with. A piece
+    /// docked into a stack lists its own seats; its crew is moved from the stack's report, where every part is a choice.
+    /// </summary>
+    private CrewAboardViewModel? CrewOf(SavedVessel vessel, SavedVessel? stack)
+    {
+        var pieces = stack is null ? _sync.DockedIn(vessel) : [];
+        string? craftOf(string uid) => pieces.FirstOrDefault(p => p.Craft.Parts.Any(x => x.Uid == uid))?.Name;
+        var parts = CrewAboard.FromSave(vessel, _sync.Parts.Catalog, _sync.Save?.CrewTraits, craftOf);
+        if (parts.Count == 0) return null;
+        // Ships parked at a station have their seats counted apart from the station's own (core and modules).
+        var ships = stack is null
+            ? StationLayout.Pieces(vessel, _sync.EffectiveDockedChoice).Where(p => p.IsCraft).Select(p => p.Name).ToHashSet()
+            : [];
+        return stack is null
+            ? new CrewAboardViewModel(parts, vessel.Id, vessel.Name, Link, isShip: ships.Contains, memory: CrewDuty, now: () => _sync.Now,
+                isStation: StationLayout.IsStationLike(vessel))
+            : new CrewAboardViewModel(parts, null, vessel.Name, null, $"To move its crew, open {stack.Name}'s report: the whole stack's seats are choices there.");
     }
 
     /// <summary>The relay group rows anywhere in the tree.</summary>

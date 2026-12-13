@@ -831,6 +831,20 @@
                                 </ItemsControl>
                             </StackPanel>
 
+                            <!-- Balance RCS: the Traffic panel's button, asked of the game (not in the report image) -->
+                            <StackPanel Visibility="{Binding HasRcs, Converter={StaticResource BoolToVisibility}}">
+                                <Border Style="{StaticResource EditOnly}">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Content="Balance RCS" Command="{Binding BalanceRcsCommand}"
+                                                    AutomationProperties.Name="Balance RCS"
+                                                    ToolTip="Sets thrust limiters on its RCS blocks so a push moves it without turning it. KSP needs the ship loaded: fly it, or be within a couple of kilometres." />
+                                            <TextBlock Text="{Binding RcsStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
                             <!-- How the numbers were worked out, and their limits -->
                             <ContentControl Content="{Binding Notes}" ContentTemplate="{StaticResource NoteBox}"
                                             Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" />
@@ -957,6 +971,111 @@
                         </StackPanel>
         </DataTemplate>
 
+        <!-- Crew: who sits in which part, free seats, and moving a kerbal (docs/KERBIN-RESOURCES.md "Moving crew") -->
+        <DataTemplate x:Key="ReportCrew">
+            <StackPanel Visibility="{Binding HasCrewSection, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel DataContext="{Binding Crew}" Loaded="Crew_Loaded" Unloaded="Crew_Unloaded">
+                    <DockPanel Margin="0,20,0,8">
+                        <Button DockPanel.Dock="Right" Content="Read again" Command="{Binding RefreshCommand}"
+                                Style="{StaticResource ToolButton}" Visibility="{Binding ShowMove, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="Crew" Style="{StaticResource SectionHeader}" Margin="0" />
+                    </DockPanel>
+                    <StackPanel>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="200" /><ColumnDefinition Width="150" /><ColumnDefinition Width="80" /><ColumnDefinition Width="170" /><ColumnDefinition Width="*" MinWidth="140" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Seat" Style="{StaticResource ColumnHeader}" />
+                            <TextBlock Grid.Column="1" Text="Kerbal" Style="{StaticResource ColumnHeader}" />
+                            <TextBlock Grid.Column="2" Text="Trait" Style="{StaticResource ColumnHeader}" />
+                            <TextBlock Grid.Column="3" Text="On duty" Style="{StaticResource ColumnHeader}"
+                                       ToolTip="Their job on duty (Kerbin Resources): live while connected, otherwise as last read from the game (marked last known)." />
+                            <TextBlock Grid.Column="4" Text="Jobs from this seat" Style="{StaticResource ColumnHeader}"
+                                       ToolTip="What a kerbal on duty in this seat can work as, and the trait it needs (Kerbin Resources' rules today: a station's command seat is its Traffic Controller's, a lab seat its Science Officer's and Survey Engineer's)." />
+                            <TextBlock Grid.Column="5" Text="Move to" Style="{StaticResource ColumnHeader}" Width="290"
+                                       Visibility="{Binding ShowMove, Converter={StaticResource BoolToVisibility}}"
+                                       ToolTip="Moves them into another part with a free seat, the station's or a docked ship's, as the Station window's Move… does in the game." />
+                        </Grid>
+                        <!-- The station's own seats, then each docked ship's, counted apart -->
+                        <ItemsControl ItemsSource="{Binding Groups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border x:Name="GroupBox" Margin="0,0,0,8" BorderThickness="0" Padding="0">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,4,0,0"
+                                                       Visibility="{Binding DataContext.ShowGroupTitles, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BoolToVisibility}}" />
+                                            <TextBlock Text="{Binding SeatsText}" Style="{StaticResource Note}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                                            <ItemsControl ItemsSource="{Binding Seats}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,3" MinHeight="30">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="200" /><ColumnDefinition Width="150" /><ColumnDefinition Width="80" /><ColumnDefinition Width="170" /><ColumnDefinition Width="*" MinWidth="140" /><ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Grid.RowDefinitions>
+                                                                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                                                </Grid.RowDefinitions>
+                                                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                    <TextBlock Text="{Binding PartTitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding PartTitle}" />
+                                                                    <TextBlock Text="{Binding SeatText}" Style="{StaticResource Note}" />
+                                                                </StackPanel>
+                                                                <TextBlock x:Name="Occupant" Grid.Column="1" Text="{Binding Occupant}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                                <TextBlock Grid.Column="2" Text="{Binding Trait}" VerticalAlignment="Center" />
+                                                                <TextBlock Grid.Column="3" Text="{Binding Duty}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding DutyNote}" />
+                                                                <TextBlock Grid.Column="4" Text="{Binding Jobs}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                <!-- Moving: connected, and not in the report image -->
+                                                                <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center"
+                                                                            Visibility="{Binding DataContext.ShowMove, RelativeSource={RelativeSource AncestorType=ItemsControl, AncestorLevel=2}, Converter={StaticResource BoolToVisibility}}">
+                                                                    <StackPanel Orientation="Horizontal" Visibility="{Binding CanMoveAnywhere, Converter={StaticResource BoolToVisibility}}">
+                                                                        <ComboBox ItemsSource="{Binding Moves}" SelectedItem="{Binding MoveTo}" Width="210" MinHeight="24" Margin="0,0,6,0" ToolTip="{Binding MoveTo}"
+                                                                                  AutomationProperties.Name="{Binding Name, StringFormat='Move {0} to'}" />
+                                                                        <Button Content="Move" Width="70" Command="{Binding DataContext.MoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl, AncestorLevel=2}}"
+                                                                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name, StringFormat='Move {0}'}" />
+                                                                    </StackPanel>
+                                                                </StackPanel>
+                                                                <!-- Not trained for this seat's job (warning), or a seat with a job for them elsewhere aboard (hint) -->
+                                                                <TextBlock x:Name="Advice" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="5" Text="{Binding Advice}" TextWrapping="Wrap"
+                                                                           Style="{StaticResource Note}" Margin="0,2,0,0"
+                                                                           Visibility="{Binding HasAdvice, Converter={StaticResource BoolToVisibility}}" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding IsFree}" Value="True">
+                                                                <Setter TargetName="Occupant" Property="FontWeight" Value="Normal" />
+                                                                <Setter TargetName="Occupant" Property="Foreground" Value="{StaticResource StatusGoodBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                                                                <Setter TargetName="Advice" Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                                                <Setter TargetName="Advice" Property="Text" Value="{Binding Advice, StringFormat='⚠ {0}'}" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <!-- A docked ship's seats: set in, with an accent bar, so they don't read as the station's -->
+                                        <DataTrigger Binding="{Binding IsShip}" Value="True">
+                                            <Setter TargetName="GroupBox" Property="BorderThickness" Value="3,0,0,0" />
+                                            <Setter TargetName="GroupBox" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                            <Setter TargetName="GroupBox" Property="Padding" Value="10,0,0,0" />
+                                            <Setter TargetName="GroupBox" Property="Margin" Value="16,0,0,8" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Text="{Binding MoveElsewhereNote}" Style="{StaticResource Note}" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Visibility="{Binding HasMoveElsewhereNote, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource Note}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- ===== Report templates, one per kind (VesselDetailViewModel.ReportKind; ReportBodySelector picks "{kind}ReportBody", else Craft) ===== -->
 
         <!-- Any craft: ships, probes, landers, bases, rovers, planes -->
@@ -965,6 +1084,7 @@
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportHeader}" Focusable="False" />
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportFigures}" Focusable="False" />
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportDocked}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportCrew}" Focusable="False" />
                 <Grid Margin="0,4,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MinWidth="440" />
@@ -984,6 +1104,7 @@
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportFigures}" Focusable="False" />
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportDocked}" Focusable="False" />
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportStation}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportCrew}" Focusable="False" />
                 <Grid Margin="0,4,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MinWidth="440" />
@@ -1002,6 +1123,7 @@
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportHeader}" Focusable="False" />
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportFigures}" Focusable="False" />
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportDocked}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReportCrew}" Focusable="False" />
                 <ContentControl Content="{Binding}" Focusable="False">
                     <ContentControl.ContentTemplate>
                         <DataTemplate>

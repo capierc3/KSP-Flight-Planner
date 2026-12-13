@@ -26,6 +26,19 @@ namespace KspFlightPlanner.Traffic
             return null;
         }
 
+        /// <summary>
+        /// A craft's persistent id from its save id (the vessel GUID the planner knows it by), loaded or not; 0 when the
+        /// id isn't a GUID or no craft in the game has it.
+        /// </summary>
+        public static uint PersistentIdOf(string vesselId)
+        {
+            Guid id;
+            try { id = new Guid(vesselId ?? ""); }
+            catch (FormatException) { return 0; }
+            return FlightGlobals.Vessels?.FirstOrDefault(v => v != null && v.id == id)?.persistentId
+                   ?? HighLogic.CurrentGame?.flightState?.protoVessels?.FirstOrDefault(p => p != null && p.vesselID == id)?.persistentId ?? 0;
+        }
+
         /// <summary>The one ship with this exact name (debris and flags left out); throws if there's none or several.</summary>
         public static Vessel FindByName(string name)
         {

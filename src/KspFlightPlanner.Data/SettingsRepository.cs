@@ -169,6 +169,9 @@ public sealed class SettingsRepository(PlannerDatabase database)
 
     public void SaveSnapshot(string name, string? json) => Write(SnapshotKey(name), json);
 
+    /// <summary>The KSP save snapshots are kept for now (null when none is chosen), so a cache of one can tell it's stale.</summary>
+    public string? ActiveSaveKey => database.ActiveSave;
+
     private string SnapshotKey(string name) => database.ActiveSave is { } save ? $"snapshot.{name}.{save}" : $"snapshot.{name}";
 
     private Dictionary<string, string> ReadAll()

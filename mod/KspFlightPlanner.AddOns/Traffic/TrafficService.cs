@@ -510,6 +510,26 @@ namespace KspFlightPlanner.Traffic
             return StationView.SetAccess(stack, partId, access) ? "" : "That port has no traffic setting (is the add-on's ModuleManager patch installed?).";
         }
 
+        /// <summary>
+        /// Balance RCS, as the Traffic panel's button does: thrust limiters on the ship's RCS blocks so a push moves it
+        /// without turning it. The ship has to be loaded (KSP needs its thrusters' positions). Returns what happened, or
+        /// why not, as a sentence.
+        /// </summary>
+        [KRPCProcedure]
+        public static string BalanceRcs(string vesselId)
+        {
+            var id = Ships.PersistentIdOf(vesselId);
+            if (id == 0) return "That craft isn't in the game.";
+            var ship = Ships.Find(id);
+            if (ship == null || !ship.loaded)
+                return "It isn't loaded: switch to it in flight (or come within a couple of kilometres of it), then balance its RCS.";
+            if (!RcsBalance.Balance(ship, out var before, out var after)) return ship.vesselName + " has no RCS.";
+            return after < before
+                ? ship.vesselName + ": turning per push " + (100 * before).ToString("0.#", CultureInfo.InvariantCulture) + "% → " +
+                  (100 * after).ToString("0.#", CultureInfo.InvariantCulture) + "% (0% is perfect). The limiters are set on its RCS blocks."
+                : ship.vesselName + " is already balanced as well as it can be (" + (100 * before).ToString("0.#", CultureInfo.InvariantCulture) + "% turning per push).";
+        }
+
         /// <summary>One line per route: who's going where and how far along.</summary>
         [KRPCProcedure]
         public static IList<string> Routes()

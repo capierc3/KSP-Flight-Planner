@@ -295,7 +295,9 @@ public sealed class VesselDetailViewModel : ObservableObject
         get => _isSnapshot;
         set
         {
-            if (SetProperty(ref _isSnapshot, value) && Station is not null) Station.IsSnapshot = value;
+            if (!SetProperty(ref _isSnapshot, value)) return;
+            if (Station is not null) Station.IsSnapshot = value;
+            if (Crew is not null) Crew.IsSnapshot = value;
         }
     }
 
@@ -316,6 +318,39 @@ public sealed class VesselDetailViewModel : ObservableObject
     public StationViewModel? Station { get; init; }
 
     public bool IsStation => Station is not null;
+
+    /// <summary>Who sits where, and moving them (docs/KERBIN-RESOURCES.md "Moving crew"). Null for anything without seats.</summary>
+    public CrewAboardViewModel? Crew { get; init; }
+
+    public bool HasCrewSection => Crew is { HasSeats: true };
+
+    // ---- Balance RCS (the Traffic panel's button, through the add-on) ----
+
+    private string _rcsStatus = "";
+    private bool _balancing;
+    private RelayCommand? _balanceRcsCommand;
+
+    /// <summary>Asks the game to balance its RCS; returns what happened as a sentence. Null when it has no RCS.</summary>
+    public Func<Task<string>>? BalanceRcs { get; init; }
+
+    /// <summary>Whether the game can be asked (connected); the button shows whenever it has RCS.</summary>
+    public Func<bool>? CanAskGame { get; init; }
+
+    public bool HasRcs => BalanceRcs is not null;
+
+    public RelayCommand BalanceRcsCommand => _balanceRcsCommand ??= new RelayCommand(async () =>
+    {
+        if (BalanceRcs is null) return;
+        _balancing = true;
+        RcsStatus = "Asking the game…";
+        try { RcsStatus = await BalanceRcs(); }
+        catch (KRPC.Client.RPCException) { RcsStatus = "The add-on in KSP is older than this app: install it again to balance RCS from here."; }
+        catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException) { RcsStatus = "Couldn't reach the game: " + ex.Message; }
+        finally { _balancing = false; }
+    }, () => BalanceRcs is not null && !_balancing && (CanAskGame?.Invoke() ?? false));
+
+    /// <summary>How the last balance went, or what it needs.</summary>
+    public string RcsStatus { get => _rcsStatus; private set => SetProperty(ref _rcsStatus, value); }
 
     /// <summary>What's docked: where this vessel is docked, or what's docked into it. Null when nothing is.</summary>
     public string? DockedNote { get; init; }

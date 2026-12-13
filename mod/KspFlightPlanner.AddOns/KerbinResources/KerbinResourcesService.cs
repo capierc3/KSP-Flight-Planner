@@ -82,5 +82,45 @@ namespace KspFlightPlanner.KerbinResources
         /// <summary>Takes a kerbal off duty.</summary>
         [KRPCProcedure]
         public static void TakeOffDuty(string kerbal) => KerbinResourcesScenario.Instance?.Duty.TakeOff(kerbal, Planetarium.GetUniversalTime());
+
+        /// <summary>
+        /// Who sits where aboard a craft (a docked stack counts as one), loaded or not, by its save id: one line per part
+        /// with seats, the stack's own craft first, tab-separated: part persistent id, part title, the craft it came with,
+        /// seats, flags ("command", "lab", joined by ","), then its crew as "name:trait:job" joined by "; " (job "" when
+        /// off duty). Empty when the craft isn't in the game. docs/KERBIN-RESOURCES.md "Moving crew".
+        /// </summary>
+        [KRPCProcedure]
+        public static IList<string> Aboard(string vesselId)
+        {
+            var id = Traffic.Ships.PersistentIdOf(vesselId);
+            var view = id == 0 ? null : Traffic.StationView.Find(id);
+            if (view == null) return new List<string>();
+            var duty = KerbinResourcesScenario.Instance?.Duty;
+            return view.Parts.Where(p => p.Seats > 0)
+                .OrderBy(p => p.Craft == view.MainCraft ? 0 : 1)
+                .Select(p => string.Join(Tab, new[]
+                {
+                    p.Id.ToString(CultureInfo.InvariantCulture), p.Title, p.Craft, p.Seats.ToString(CultureInfo.InvariantCulture),
+                    string.Join(",", new[] { p.Command ? "command" : null, p.Lab ? "lab" : null }.Where(f => f != null).ToArray()),
+                    string.Join("; ", p.Crew.Select(k => k + ":" + FlightLog.TraitOf(k) + ":" + (duty?.ShiftOf(k)?.JobTitle ?? "")).ToArray()),
+                })).ToList();
+        }
+
+        /// <summary>
+        /// Moves <paramref name="kerbal"/> into the part with persistent id <paramref name="toPartId"/> of the craft with
+        /// save id <paramref name="vesselId"/> (a docked stack counts as one craft), as the Station window's Move… does.
+        /// Returns "" when done, otherwise why not.
+        /// </summary>
+        [KRPCProcedure]
+        public static string MoveCrew(string vesselId, string kerbal, string toPartId)
+        {
+            var id = Traffic.Ships.PersistentIdOf(vesselId);
+            if (id == 0) return "That craft isn't in the game.";
+            if (!uint.TryParse(toPartId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var part)) return "No such part.";
+            var scenario = KerbinResourcesScenario.Instance;
+            if (!CrewMove.Move(id, kerbal, part, scenario, out var why)) return "Can't move " + kerbal + ": " + why + ".";
+            scenario?.Duty.LookOver(Planetarium.GetUniversalTime());
+            return "";
+        }
     }
 }

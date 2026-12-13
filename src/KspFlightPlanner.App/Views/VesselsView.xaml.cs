@@ -147,6 +147,11 @@ public partial class VesselsView : UserControl
 
     private void Refuel_Unloaded(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as StationViewModel)?.Deactivate();
 
+    /// <summary>The Crew section reads the game while it's shown: on connecting and every 30 s (who's on duty, moves made in KSP).</summary>
+    private void Crew_Loaded(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as CrewAboardViewModel)?.Activate();
+
+    private void Crew_Unloaded(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as CrewAboardViewModel)?.Deactivate();
+
     // ---------------- Role ----------------
 
     /// <summary>A role picked from the list is stored at once, not only when the field loses focus.</summary>

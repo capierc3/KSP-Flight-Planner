@@ -121,6 +121,8 @@ public sealed class MissionControlViewModel : ObservableObject
         RefreshCommand = new RelayCommand(Refresh);
         RefreshOperationsCommand = new RelayCommand(() => _ = RefreshOperationsAsync(), () => _link.IsConnected && !_refreshingOps);
         StopOperationCommand = new RelayCommand<OperationRow>(o => _ = StopAsync(o!), o => o is { CanStop: true } && _link.IsConnected);
+        ClearFinishedCommand = new RelayCommand(() => _ = ClearFinishedAsync(),
+            () => _link.IsConnected && !_refreshingOps && Operations.Any(o => o is { Kind: "Trip", State: "done" or "stopped" }));
         OpenMissionCommand = new RelayCommand<ControlMissionRow>(r => { if (r is not null) OpenRequested?.Invoke(r.Id); }, r => r is not null);
 
         // The list is rebuilt one item at a time, and a new program changes only the tree: refresh once, after either settles.
@@ -181,6 +183,9 @@ public sealed class MissionControlViewModel : ObservableObject
 
     public RelayCommand RefreshCommand { get; }
     public RelayCommand RefreshOperationsCommand { get; }
+
+    /// <summary>Takes every finished and stopped trip off the add-on's list at once (the Traffic panel's Clear button).</summary>
+    public RelayCommand ClearFinishedCommand { get; }
     public RelayCommand<OperationRow> StopOperationCommand { get; }
     public RelayCommand<ControlMissionRow> OpenMissionCommand { get; }
 
@@ -408,6 +413,15 @@ public sealed class MissionControlViewModel : ObservableObject
         SetOperationsNote(why is null ? $"Not connected to KSP: as last read, {when}. Connect to see them now." : $"{why}. Showing the last full read, {when}.");
         RefreshUpcoming();
         return true;
+    }
+
+    private async Task ClearFinishedAsync()
+    {
+        int cleared;
+        try { cleared = await _link.ClearFinishedTripsAsync(); }
+        catch (Exception ex) { SetOperationsNote($"Couldn't clear the finished trips: {ex.Message}"); return; }
+        await RefreshOperationsAsync();
+        SetOperationsNote($"Cleared {cleared} finished or stopped trip{(cleared == 1 ? "" : "s")}. " + OperationsNote);
     }
 
     private async Task StopAsync(OperationRow row)

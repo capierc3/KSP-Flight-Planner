@@ -57,6 +57,8 @@
             <DockPanel DockPanel.Dock="Top">
                 <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshOperationsCommand}" Style="{StaticResource ToolButton}"
                         ToolTip="Read background trips, relay keeping and survey and science duty from the add-on" />
+                <Button DockPanel.Dock="Right" Content="Clear finished" Command="{Binding ClearFinishedCommand}" Style="{StaticResource ToolButton}" Margin="0,0,6,0"
+                        ToolTip="Take every finished and stopped trip off the add-on's list (the game's Traffic panel has the same button)" />
                 <TextBlock Text="OPERATIONS" Style="{StaticResource SectionHeader}" />
             </DockPanel>
             <TextBlock DockPanel.Dock="Top" Text="{Binding OperationsNote}" Style="{StaticResource Note}" Margin="0,0,0,4" TextWrapping="Wrap" />
