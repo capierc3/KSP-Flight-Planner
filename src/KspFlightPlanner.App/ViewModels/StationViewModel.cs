@@ -58,6 +58,13 @@ public sealed class StationPortTableRow(StationViewModel owner, StationPort port
 
     internal void SetFacing(PortFacing? facing)
     {
+        // The game's own setting wins over the save's (the save only catches up when KSP writes it).
+        if (facing?.Access is { } live && live != _access.Value && DateTime.UtcNow - _pickedAt > TimeSpan.FromSeconds(8) && PortAccessOption.All.FirstOrDefault(o => o.Value == live) is { } now)
+        {
+            _access = now;
+            OnPropertyChanged(nameof(Access));
+            OnPropertyChanged(nameof(AccessText));
+        }
         if (facing is null)
         {
             FacesNow = "";
@@ -86,11 +93,14 @@ public sealed class StationPortTableRow(StationViewModel owner, StationPort port
             if (value is null || value == _access) return;
             var before = _access;
             _access = value;
+            _pickedAt = DateTime.UtcNow; // a read already on its way has the old setting: don't let it put that back
             OnPropertyChanged();
             OnPropertyChanged(nameof(AccessText));
             owner.SetAccess(this, port, value, before);
         }
     }
+
+    private DateTime _pickedAt = DateTime.MinValue;
 
     internal void Revert(PortAccessOption before)
     {
@@ -106,6 +116,29 @@ public sealed record FuelGaugeRow(string Name, string Text, double Fraction);
 /// <summary>A piece on the refuel panel: whether it's a station tank (tickable), and for a craft its Δv, fuel and pump.</summary>
 public sealed class RefuelPieceRow(StationViewModel owner, RefuelPiece piece, string? role) : ObservableObject
 {
+    private RefuelPiece piece = piece;
+    private string? role = role;
+
+    /// <summary>The same piece read again: only what changed is redrawn, so the 5-second read doesn't blink the table.</summary>
+    internal void Update(RefuelPiece now, string? nowRole)
+    {
+        if (now == piece && nowRole == role) return;
+        var before = (Type, IsCraft, DeltaV, Fuel, Pump, MarkNote, IsStationTank, CanTick);
+        piece = now;
+        role = nowRole;
+        if (before.Type != Type) OnPropertyChanged(nameof(Type));
+        if (before.IsCraft != IsCraft) OnPropertyChanged(nameof(IsCraft));
+        if (before.DeltaV != DeltaV) OnPropertyChanged(nameof(DeltaV));
+        if (before.Fuel != Fuel) OnPropertyChanged(nameof(Fuel));
+        if (before.Pump != Pump) OnPropertyChanged(nameof(Pump));
+        if (before.MarkNote != MarkNote) OnPropertyChanged(nameof(MarkNote));
+        if (before.IsStationTank != IsStationTank) OnPropertyChanged(nameof(IsStationTank));
+        if (before.CanTick != CanTick) OnPropertyChanged(nameof(CanTick));
+        OnPropertyChanged(nameof(TickNote));
+    }
+
+    internal void PumpingChanged() => OnPropertyChanged(nameof(CanTick));
+
     public string Name => piece.Name;
     public string Type => role ?? piece.Type;
     public bool IsCraft => !piece.IsStation;
@@ -122,6 +155,11 @@ public sealed class RefuelPieceRow(StationViewModel owner, RefuelPiece piece, st
     }
 
     public bool CanTick => !owner.IsPumping && piece.Through.Length > 0; // the core is always the station's
+
+    /// <summary>What the tick means for this row.</summary>
+    public string TickNote => piece.Through.Length == 0 ? "The station's own tanks, its modules' included: always used."
+        : IsStationTank ? "Ticked: this craft's tanks count as the station's, so a fill can take from them. Untick to fill or unload it instead."
+        : "Unticked: a craft of its own, to fill or unload. Tick to use its tanks as the station's.";
 }
 
 /// <summary>
@@ -257,7 +295,7 @@ public sealed class StationViewModel : ObservableObject
     public bool CanRefuel => _link is not null;
     public bool IsLive => _live is not null;
     public ObservableCollection<RefuelPieceRow> RefuelPieces { get; } = [];
-    public IReadOnlyList<string> Crafts => _live?.Pieces.Where(p => !p.IsStation).Select(p => p.Name).ToList() ?? [];
+    public IReadOnlyList<string> Crafts { get; private set; } = [];
     public bool HasCrafts => Crafts.Count > 0;
 
     /// <summary>The craft to fill or unload.</summary>
@@ -435,19 +473,73 @@ public sealed class StationViewModel : ObservableObject
 
     private void SetLive(RefuelStack? live)
     {
+        // Read every 5 s: raise only what changed, and keep the rows, so nothing on screen blinks.
+        var before = (IsLive, HasCrafts, Craft: _craft, CraftFuel, IsPumping, CanStart, JobText, CanSetAccess, ShowAccessPicker);
         _live = live;
-        RefuelPieces.Clear();
-        foreach (var p in live?.Pieces ?? []) RefuelPieces.Add(new RefuelPieceRow(this, p, _roles.GetValueOrDefault(p.Name)));
+
+        var pieces = Shown(live);
+        if (RefuelPieces.Select(r => r.Name).SequenceEqual(pieces.Select(p => p.Name)))
+            for (var i = 0; i < pieces.Count; i++) RefuelPieces[i].Update(pieces[i], i == 0 ? null : _roles.GetValueOrDefault(pieces[i].Name));
+        else
+        {
+            RefuelPieces.Clear();
+            for (var i = 0; i < pieces.Count; i++) RefuelPieces.Add(new RefuelPieceRow(this, pieces[i], i == 0 ? null : _roles.GetValueOrDefault(pieces[i].Name)));
+        }
+
+        var crafts = pieces.Where(p => !p.IsStation).Select(p => p.Name).ToList();
+        if (!crafts.SequenceEqual(Crafts))
+        {
+            Crafts = crafts;
+            OnPropertyChanged(nameof(Crafts));
+        }
         if (live?.Job is { } job) _craft = job.Craft;
         else if (!Crafts.Contains(_craft)) _craft = Crafts.FirstOrDefault();
-        if (live is not null) StationFuel = Gauges(live.Station);
-        foreach (var name in new[]
-                 {
-                     nameof(IsLive), nameof(Crafts), nameof(HasCrafts), nameof(Craft), nameof(CraftFuel), nameof(IsPumping), nameof(CanStart),
-                     nameof(JobText), nameof(StationFuel), nameof(CanSetAccess), nameof(ShowAccessPicker),
-                 })
-            OnPropertyChanged(name);
+
+        if (live is not null)
+        {
+            var gauges = Gauges(live.Station);
+            if (!gauges.SequenceEqual(StationFuel))
+            {
+                StationFuel = gauges;
+                OnPropertyChanged(nameof(StationFuel));
+            }
+        }
+
+        if (before.IsLive != IsLive) OnPropertyChanged(nameof(IsLive));
+        if (before.HasCrafts != HasCrafts) OnPropertyChanged(nameof(HasCrafts));
+        if (before.Craft != _craft) OnPropertyChanged(nameof(Craft));
+        if (!before.CraftFuel.SequenceEqual(CraftFuel)) OnPropertyChanged(nameof(CraftFuel));
+        if (before.IsPumping != IsPumping)
+        {
+            OnPropertyChanged(nameof(IsPumping));
+            foreach (var row in RefuelPieces) row.PumpingChanged();
+        }
+        if (before.CanStart != CanStart) OnPropertyChanged(nameof(CanStart));
+        if (before.JobText != JobText) OnPropertyChanged(nameof(JobText));
+        if (before.CanSetAccess != CanSetAccess) OnPropertyChanged(nameof(CanSetAccess));
+        if (before.ShowAccessPicker != ShowAccessPicker) OnPropertyChanged(nameof(ShowAccessPicker));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>
+    /// The rows of the tanks list: the station as one row, its modules' fuel added in (station and modules are one thing
+    /// for fuel), then each docked craft, ticked when its tanks count as the station's too. A module only gets a row of
+    /// its own if it was marked a craft in the game.
+    /// </summary>
+    private static List<RefuelPiece> Shown(RefuelStack? live)
+    {
+        if (live is null || live.Pieces.Count == 0) return [];
+        var core = live.Pieces[0];
+        var modules = live.Pieces.Skip(1).Where(p => p.IsStation && p.Mark is null).ToList();
+        var fuel = modules.Aggregate(core.Fuel, (sum, m) => new FuelLevels(
+            sum.LiquidFuel + m.Fuel.LiquidFuel, sum.LiquidFuelMax + m.Fuel.LiquidFuelMax, sum.Oxidizer + m.Fuel.Oxidizer,
+            sum.OxidizerMax + m.Fuel.OxidizerMax, sum.Mono + m.Fuel.Mono, sum.MonoMax + m.Fuel.MonoMax));
+        var station = core with
+        {
+            Fuel = fuel,
+            Type = modules.Count == 0 ? "Station" : $"Station and {modules.Count} module{(modules.Count == 1 ? "" : "s")}",
+        };
+        return [station, .. live.Pieces.Skip(1).Where(p => !modules.Contains(p))];
     }
 
     private async Task StartAsync()

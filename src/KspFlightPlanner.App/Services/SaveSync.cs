@@ -85,6 +85,9 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
     /// The last game state read: the save file, with the game's live time and orbits laid over it while connected.
     /// Null if no save is configured or it couldn't be read.
     /// </summary>
+    /// <summary>The save as read from the file, before the live game goes over it: the same object until KSP writes the file again.</summary>
+    public KspSave? FromFile => _fileSave;
+
     public KspSave? Save { get => _save; private set { if (SetProperty(ref _save, value)) OnPropertyChanged(nameof(HasSave)); } }
 
     public bool HasSave => Save is not null;

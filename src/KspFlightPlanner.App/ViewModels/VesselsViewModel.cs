@@ -367,8 +367,37 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(SaveSync.Save) or nameof(PartData.Catalog)) Rebuild();
+        if (e.PropertyName is nameof(SaveSync.Save) && SameFile())
+        {
+            // Only the live game moved on (an orbit, the clock): leave the list and the open report alone, so the page
+            // doesn't blink every few seconds; its live sections read the game themselves. A vessel that came, went or
+            // landed redraws the list but keeps the report. The rest follows when KSP writes the save.
+            if (!SameVessels())
+            {
+                _keepDetail = true;
+                try { Rebuild(); } finally { _keepDetail = false; }
+            }
+        }
+        else if (e.PropertyName is nameof(SaveSync.Save) or nameof(PartData.Catalog)) Rebuild();
+        if (e.PropertyName is nameof(SaveSync.Save)) RememberSave();
         if (e.PropertyName is nameof(PartData.Summary)) OnPropertyChanged(nameof(PartDataSummary));
+    }
+
+    private KspSave? _builtFromFile;
+    private IReadOnlyList<(string Id, string Situation)> _builtVessels = [];
+
+    /// <summary>The save changed only by the live game over the same file read.</summary>
+    private bool SameFile() => _sync.FromFile is { } file && ReferenceEquals(file, _builtFromFile);
+
+    /// <summary>The same vessels, in the same situations, as when the list was last drawn.</summary>
+    private bool SameVessels() => Vessels().SequenceEqual(_builtVessels);
+
+    private List<(string Id, string Situation)> Vessels() => _sync.Save?.Vessels.Select(v => (v.Id, v.Situation.ToString())).ToList() ?? [];
+
+    private void RememberSave()
+    {
+        _builtFromFile = _sync.FromFile;
+        _builtVessels = Vessels();
     }
 
     private void Rebuild()

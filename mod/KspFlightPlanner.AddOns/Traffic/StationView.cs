@@ -227,6 +227,8 @@ namespace KspFlightPlanner.Traffic
                 var m = live.parts.FirstOrDefault(p => p.persistentId == partId)?.FindModuleImplementing<ModuleTrafficPort>();
                 if (m == null) return false;
                 m.access = access;
+                // An open right-click menu shows the field as it was drawn: draw it again.
+                MonoUtilities.RefreshPartContextWindow(m.part);
                 return true;
             }
             var pv = live?.protoVessel ?? HighLogic.CurrentGame?.flightState?.protoVessels?.FirstOrDefault(p => p != null && p.persistentId == vesselId);

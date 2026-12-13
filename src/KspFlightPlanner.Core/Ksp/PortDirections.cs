@@ -5,6 +5,9 @@ namespace KspFlightPlanner.Core.Ksp;
 /// <summary>One port's facing right now against its station's orbit: along prograde, normal and radial out (−1 to 1).</summary>
 public sealed record PortFacing(string PartPersistentId, double Prograde, double Normal, double Radial)
 {
+    /// <summary>The port's route-craft setting as the game has it now (Any, CrewSupplies, Tankers, Closed); null when the add-on doesn't say.</summary>
+    public string? Access { get; init; }
+
     private static readonly (string Name, string Opposite, Func<PortFacing, double> Along)[] Ways =
     [
         ("prograde", "retrograde", f => f.Prograde), ("retrograde", "prograde", f => -f.Prograde),
@@ -50,7 +53,7 @@ public sealed record PortDirections(bool Loaded, string Sas, IReadOnlyDictionary
                 sas = f[2];
             }
             else if (f[0] == "PORT" && f.Length >= 5 && Num(f[2]) is { } p && Num(f[3]) is { } n && Num(f[4]) is { } r)
-                ports[f[1]] = new PortFacing(f[1], p, n, r);
+                ports[f[1]] = new PortFacing(f[1], p, n, r) { Access = f.Length >= 6 && f[5].Length > 0 ? f[5] : null };
         }
         return loaded is null ? null : new PortDirections(loaded.Value, sas, ports);
     }

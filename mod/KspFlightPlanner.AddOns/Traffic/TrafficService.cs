@@ -401,7 +401,7 @@ namespace KspFlightPlanner.Traffic
         /// station's page is open. The vessel by its save id (pid, a Guid). Lines:
         /// "ORBIT", loaded|rails, the SAS hold (off, or KSP's autopilot mode name; "" on rails);
         /// then per port "PORT", the part's persistent id, and the port's facing along prograde, normal and radial out
-        /// (unit-vector parts, −1 to 1). Nothing when the vessel isn't in the game or has no orbit.
+        /// (unit-vector parts, −1 to 1), then its route-craft setting as the game has it now ("" without the add-on's module). Nothing when the vessel isn't in the game or has no orbit.
         /// Directions are KSP world vectors: prograde the orbital velocity, radial out from the body's centre, normal
         /// their cross product (radial × prograde, KSP's normal on the navball). A port faces along its part's +Y.
         /// </summary>
@@ -428,7 +428,8 @@ namespace KspFlightPlanner.Traffic
             {
                 foreach (var part in v.parts)
                     if (part.FindModuleImplementing<ModuleDockingNode>() != null)
-                        lines.Add(PortLine(part.persistentId, (Vector3d)part.transform.up, prograde, normal, radial));
+                        lines.Add(PortLine(part.persistentId, (Vector3d)part.transform.up, prograde, normal, radial) +
+                                  "\t" + (part.FindModuleImplementing<ModuleTrafficPort>()?.access ?? ""));
             }
             else if (v.protoVessel != null)
             {
@@ -436,7 +437,8 @@ namespace KspFlightPlanner.Traffic
                 var turn = v.mainBody.bodyTransform.rotation * v.srfRelRotation;
                 foreach (var pp in v.protoVessel.protoPartSnapshots)
                     if (pp.modules.Any(m => m.moduleName == "ModuleDockingNode"))
-                        lines.Add(PortLine(pp.persistentId, (Vector3d)(turn * pp.rotation * UnityEngine.Vector3.up), prograde, normal, radial));
+                        lines.Add(PortLine(pp.persistentId, (Vector3d)(turn * pp.rotation * UnityEngine.Vector3.up), prograde, normal, radial) + "\t" +
+                                  (pp.modules.FirstOrDefault(m => m.moduleName == nameof(ModuleTrafficPort))?.moduleValues?.GetValue("access") ?? ""));
             }
             return lines;
         }

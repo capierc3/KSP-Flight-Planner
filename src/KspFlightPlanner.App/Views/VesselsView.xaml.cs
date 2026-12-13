@@ -152,6 +152,21 @@ public partial class VesselsView : UserControl
 
     private void Crew_Unloaded(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as CrewAboardViewModel)?.Deactivate();
 
+    // A report rebuilt while it's shown (the save written again, a live update) keeps its page and swaps in new view
+    // models, so Loaded doesn't come again: the new ones start reading the game here, and the old ones stop.
+
+    private void Refuel_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        (e.OldValue as StationViewModel)?.Deactivate();
+        if ((sender as FrameworkElement)?.IsLoaded == true) (e.NewValue as StationViewModel)?.Activate();
+    }
+
+    private void Crew_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        (e.OldValue as CrewAboardViewModel)?.Deactivate();
+        if ((sender as FrameworkElement)?.IsLoaded == true) (e.NewValue as CrewAboardViewModel)?.Activate();
+    }
+
     // ---------------- Role ----------------
 
     /// <summary>A role picked from the list is stored at once, not only when the field loses focus.</summary>

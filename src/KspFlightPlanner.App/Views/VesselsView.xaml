@@ -678,7 +678,7 @@
                         <!-- Refuelling through the live link (not in the report image) -->
                         <Border Style="{StaticResource EditOnly}">
                         <StackPanel DataContext="{Binding Station}" Visibility="{Binding CanRefuel, Converter={StaticResource BoolToVisibility}}"
-                                    Loaded="Refuel_Loaded" Unloaded="Refuel_Unloaded">
+                                    Loaded="Refuel_Loaded" Unloaded="Refuel_Unloaded" DataContextChanged="Refuel_DataContextChanged">
                             <DockPanel Margin="0,20,0,8">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Content="Read again" Command="{Binding RefreshCommand}" />
                                 <TextBlock Text="Refuelling" Style="{StaticResource SectionHeader}" Margin="0" />
@@ -692,7 +692,7 @@
                                 </Grid.ColumnDefinitions>
                                 <!-- Station tanks -->
                                 <StackPanel>
-                                    <TextBlock Text="STATION TANKS (fuel moves to and from the ticked ones)" FontFamily="Cascadia Mono, Consolas" FontSize="10.5"
+                                    <TextBlock Text="TANKS (a fill takes from every ticked one; an unload puts into them)" FontFamily="Cascadia Mono, Consolas" FontSize="10.5"
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4" />
                                     <ItemsControl ItemsSource="{Binding RefuelPieces}">
                                         <ItemsControl.ItemTemplate>
@@ -703,7 +703,7 @@
                                                             <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <CheckBox IsChecked="{Binding IsStationTank}" IsEnabled="{Binding CanTick}" MinWidth="0" Margin="0,0,6,0"
-                                                                  AutomationProperties.Name="{Binding Name, StringFormat='{}{0} is a station tank'}" ToolTip="Station tank" />
+                                                                  AutomationProperties.Name="{Binding Name, StringFormat='{}{0} is a station tank'}" ToolTip="{Binding TickNote}" ToolTipService.ShowOnDisabled="True" />
                                                         <StackPanel Grid.Column="1">
                                                             <TextBlock>
                                                                 <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Type, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -974,7 +974,7 @@
         <!-- Crew: who sits in which part, free seats, and moving a kerbal (docs/KERBIN-RESOURCES.md "Moving crew") -->
         <DataTemplate x:Key="ReportCrew">
             <StackPanel Visibility="{Binding HasCrewSection, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel DataContext="{Binding Crew}" Loaded="Crew_Loaded" Unloaded="Crew_Unloaded">
+                <StackPanel DataContext="{Binding Crew}" Loaded="Crew_Loaded" Unloaded="Crew_Unloaded" DataContextChanged="Crew_DataContextChanged">
                     <DockPanel Margin="0,20,0,8">
                         <Button DockPanel.Dock="Right" Content="Read again" Command="{Binding RefreshCommand}"
                                 Style="{StaticResource ToolButton}" Visibility="{Binding ShowMove, Converter={StaticResource BoolToVisibility}}" />

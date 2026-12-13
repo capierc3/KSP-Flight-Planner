@@ -245,14 +245,17 @@ window does, through the add-on's kRPC service `PlannerRefueler`. The pumping it
 `RefuelerScenario`, so it carries on with the app closed, on rails and through time warp, and the Station window shows it
 too.
 
-- **Station tanks:** every vessel in the stack, with a tick for "station tank". Fuel moves to and from the ticked ones.
-  Ticking one tells the game's Refueler and sets the vessel's "Counts as" in the planner (a station tank is part of the
-  stack). Changing "Counts as" on a docked vessel's page tells the game's Refueler too, while connected. The core is
-  always the station's. The ticks are locked while fuel is moving.
+- **Tanks:** the station first, as one row: its core and its modules are one thing for fuel, so the modules' fuel is
+  added into it and they get no row of their own (unless one was marked a craft in the game). Then each docked craft,
+  with a tick for "station tank". A fill takes from every ticked tank and the station's, each giving in proportion to
+  what it holds; an unload puts into them, each taking in proportion to its room. Ticking a craft tells the game's
+  Refueler and sets the vessel's "Counts as" in the planner (a station tank is part of the stack); changing "Counts as"
+  on a docked vessel's page tells the game's Refueler too, while connected. The station's own row is always ticked.
+  The ticks are locked while fuel is moving.
 - **The pump:** pick a craft, then *Fill it* (from the station) or *Unload to the station*, keeping at least so much Δv
   in the craft. The panel shows the craft's fuel and, while pumping, the kg left and the time to go at the port's flow
   (game time). *Start* and *Stop* work as in the game. When a job ends, how it ended is shown.
-- The panel reads the game every 2 s while the page is open. Without the link it says so, and the figures above stay
+- The panel reads the game every 5 s (2 s while pumping) while the page is open, redrawing only what changed. Without the link it says so, and the figures above stay
   as the save has them.
 - **Not in the report image:** the panel is left out when the report is copied or saved as a picture.
 
