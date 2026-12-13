@@ -132,8 +132,7 @@ public sealed class VesselDetailViewModel : ObservableObject
             new("MET", vessel.MissionTimeS > 0 ? ShortDuration(vessel.MissionTimeS) : "—", "mission time"),
         ];
 
-        Parts = report.Parts.Select(p => new Fact(p.Title, $"× {p.Count}")).ToList();
-        PartsTitle = $"Parts ({(stationOnly ?? vessel).Parts.Count})";
+        Equipment = EquipmentRows(VesselEquipment.Of((stationOnly ?? vessel).Parts, catalog));
 
         var profile = profiles?.Of(vessel);
         _role = profile?.Role;
@@ -341,8 +340,119 @@ public sealed class VesselDetailViewModel : ObservableObject
     public IReadOnlyList<string> Notes { get; }
     public bool HasNotes => Notes.Count > 0;
     public IReadOnlyList<Fact> Status { get; }
-    public IReadOnlyList<Fact> Parts { get; }
-    public string PartsTitle { get; }
+    /// <summary>
+    /// The parts that say what it can do (docs/VESSELS.md "Equipment"): science, antennas, power, crew, docking, mining. The
+    /// whole parts list is the design's business (Engineering).
+    /// </summary>
+    public IReadOnlyList<EquipmentRow> Equipment { get; }
+    public bool HasEquipment => Equipment.Count > 0;
+
+    // ---- Signal home (docs/VESSELS.md "Signal home") ----
+
+    public SignalHome? Signal { get; init; }
+    public int SignalLevel { get; init; } = 3;
+    public bool HasSignal => Signal is not null;
+
+    /// <summary>One line: does it reach home, and if not, does a relay carry it.</summary>
+    public string SignalVerdict => Signal switch
+    {
+        null => "",
+        { Span: null } => "Leaving this body: no steady answer until it's in orbit somewhere.",
+        { Always: true } s => $"Reaches home all the time: signal {s.WorstStrength:0%} at its farthest.",
+        { Sometimes: true } s => "Reaches home only when its orbit brings it close enough." + RelayLine(s.Relay),
+        var s => "Out of reach of home on its own." + RelayLine(s.Relay),
+    };
+
+    public bool SignalOk => Signal is { Always: true } || Signal?.Relay is { Always: true };
+
+    private static string RelayLine(RelayRoute? relay) => relay switch
+    {
+        null => " No relay in the save covers it.",
+        { Always: true } r => $" Through {r.Relay} it's in touch all the time (weakest link {r.WorstStrength:0%} at its farthest).",
+        var r => $" Through {r.Relay} it's in touch part of the time.",
+    };
+
+    public IReadOnlyList<Fact> SignalFacts => Signal is not { } s ? [] :
+    [
+        new("Range home", $"{Units.Scaled(s.RangeM)}  (√ its {Units.Scaled(s.PowerM)} × tracking station level {SignalLevel}, {Units.Scaled(s.StationM)})"),
+        new("From home", s.Span is { } d ? $"{Units.Scaled(d.Nearest)} to {Units.Scaled(d.Farthest)}" : "leaving"),
+        .. s.Relay is { } r
+            ? new Fact[]
+            {
+                new($"To {r.Relay}", $"{Units.Scaled(r.ToRelay.Nearest)} to {Units.Scaled(r.ToRelay.Farthest)}, range {Units.Scaled(r.ToRelayM)}"),
+                new($"{r.Relay} home", $"{Units.Scaled(r.RelayToHome.Nearest)} to {Units.Scaled(r.RelayToHome.Farthest)}, range {Units.Scaled(r.RelayHomeM)}"),
+            }
+            : [],
+    ];
+
+    // ---- Power through the night (docs/VESSELS.md "Power through the night") ----
+
+    public VesselPower? Power { get; init; }
+    public bool HasPower => Power is { Core.UsedEcS: > 0 } || Power is { All.UsedEcS: > 0 } || Power?.Transmitter is not null;
+    public bool PowerOk => Power is { CoreCoverage: >= 0.999 };
+
+    public string PowerVerdict => Power is not { } p ? "" :
+        p.CoreCoverage >= 0.999
+            ? !p.HasSecondary ? "Core power all the time."
+            : p.AllCoverage >= 0.999 ? "Power all the time, for its core and its lab or mining."
+            : $"Core power all the time. Its lab or mining only {p.AllCoverage:0%} of the time: let them wait for daylight."
+            : $"Core power only {p.CoreCoverage:0%} of the time: it loses control when the batteries run flat.";
+
+    public IReadOnlyList<Fact> PowerFacts => Power is not { } p ? [] :
+    [
+        new("Where", p.Situation.NightS > 0
+            ? $"{p.Situation.Where}: night up to {Units.Duration(p.Situation.NightS)}, day {Units.Duration(p.Situation.DayS)}"
+            : $"{p.Situation.Where}: in sunlight all the time"),
+        new("Makes", $"{p.Core.MadeInSunEcS:0.##} EC/s in sunlight · {p.Core.MadeInDarkEcS:0.##} EC/s in the dark"),
+        new("Core", $"{p.Core.UsedEcS:0.###} EC/s  (probe cores and pods) · powered {p.CoreCoverage:0%} of the time"),
+        .. p.HasSecondary
+            ? new Fact[] { new("Secondary", $"+{p.All.UsedEcS - p.Core.UsedEcS:0.###} EC/s  ({Secondary(p)}) · powered {p.AllCoverage:0%} of the time") }
+            : [],
+        .. p.Transmitter is { } t
+            ? new Fact[]
+            {
+                new("Transmitting", $"{t.EcPerSecond:0.#} EC/s while sending ({t.Title}) · " +
+                    (p.SendsOnSunlight ? "the panels keep up in sunlight · " : "more than the panels make · ") +
+                    $"full batteries send for {Units.Duration(p.SendingS ?? 0)} in the dark"),
+            }
+            : [],
+        new("Batteries", p.Core.BatteryNeededEc > 0
+            ? $"{p.Core.BatteryEc:#,0} EC; the core needs {p.Core.BatteryNeededEc:#,0} EC for the night"
+            : $"{p.Core.BatteryEc:#,0} EC"),
+    ];
+
+    private static string Secondary(VesselPower p) => string.Join(", ", p.All.Lines
+        .Where(l => !l.Makes && l.IsOn && l.Kind is nameof(PowerKind.Lab) or nameof(PowerKind.Converter) or nameof(PowerKind.Drill))
+        .Select(l => l.Count == 1 ? l.Title : $"{l.Count} × {l.Title}").Distinct());
+
+    private static IReadOnlyList<EquipmentRow> EquipmentRows(VesselEquipment e)
+    {
+        static string List(IReadOnlyList<EquipmentItem> items) =>
+            string.Join(", ", items.Select(i => i.Count == 1 ? i.Title : $"{i.Count} × {i.Title}"));
+        var rows = new List<EquipmentRow>();
+        if (e.Science.Count > 0)
+            rows.Add(new("Science", List(e.Science), $"{e.Science.Sum(i => i.Count)} part{(e.Science.Sum(i => i.Count) == 1 ? "" : "s")}"));
+        if (e.Antennas.Count > 0)
+            rows.Add(new("Comms", List(e.Antennas), e.RelayPower > 0
+                ? $"relays · {Units.Scaled(e.AntennaPower)} rating{(e.RelayPower < e.AntennaPower ? $" ({Units.Scaled(e.RelayPower)} as a relay)" : "")}"
+                : $"no relay · {Units.Scaled(e.AntennaPower)} rating"));
+        else if (e.InternalOnly)
+            rows.Add(new("Comms", "Only its command part's own antenna", $"{Units.Scaled(e.AntennaPower)} rating"));
+        var makes = new List<string>();
+        if (e.SolarEcPerSecond > 0) makes.Add($"{e.SolarEcPerSecond:0.##} EC/s solar");
+        if (e.GeneratorEcPerSecond > 0) makes.Add($"{e.GeneratorEcPerSecond:0.##} EC/s RTG");
+        if (e.FuelCellEcPerSecond > 0) makes.Add($"{e.FuelCellEcPerSecond:0.##} EC/s fuel cells");
+        if (e.Power.Count > 0 || e.BatteryEc > 0)
+            rows.Add(new("Power", e.Power.Count > 0 ? List(e.Power) : "Batteries only",
+                string.Join(" · ", makes.Append($"stores {e.BatteryEc:#,0} EC"))));
+        if (e.Command.Count > 0)
+            rows.Add(new("Command & crew", List(e.Command), e.Seats > 0 ? $"{e.Seats} seat{(e.Seats == 1 ? "" : "s")}" : "uncrewed"));
+        if (e.Docking.Count > 0)
+            rows.Add(new("Docking", List(e.Docking), $"{e.Docking.Sum(i => i.Count)} port{(e.Docking.Sum(i => i.Count) == 1 ? "" : "s")}"));
+        if (e.Mining.Count > 0)
+            rows.Add(new("Mining & ISRU", List(e.Mining), ""));
+        return rows;
+    }
 
     public IReadOnlyList<VesselFlightRow> Flights { get; }
     public bool HasFlights => Flights.Count > 0;
@@ -372,3 +482,6 @@ public sealed class VesselDetailViewModel : ObservableObject
 
     private static string Capitalize(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 }
+
+/// <summary>One line of a vessel report's Equipment: what kind, its parts, and the figure that matters (rating, EC/s, seats).</summary>
+public sealed record EquipmentRow(string Label, string Parts, string Figure);

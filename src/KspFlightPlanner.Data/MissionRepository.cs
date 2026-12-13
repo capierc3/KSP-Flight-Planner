@@ -320,6 +320,27 @@ public sealed class MissionRepository(PlannerDatabase database)
         return result;
     }
 
+    /// <summary>
+    /// Save vessels that missions fly with a saved design (docs/DESIGNS.md): the vessel's save id, the design's craft file
+    /// and the mission's name. A mission vessel linked to a save vessel but no design of its own isn't one.
+    /// </summary>
+    public IReadOnlyList<(string VesselId, string DesignPath, string Mission)> DesignLinks()
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT v.save_vessel_id, v.design_path, m.name FROM mission_vessels v JOIN saved_missions m ON m.id = v.mission_id
+            WHERE v.save_vessel_id IS NOT NULL AND v.design_path IS NOT NULL AND v.design_path NOT LIKE 'vessel:%'
+              AND {PlannerDatabase.InActiveSave("m.")}
+            ORDER BY m.updated_utc;
+            """;
+        database.AddSave(cmd);
+        using var reader = cmd.ExecuteReader();
+        var result = new List<(string, string, string)>();
+        while (reader.Read()) result.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        return result;
+    }
+
     // ---------------- Programs ----------------
 
     /// <summary>The active save's programs (and shared ones), in their order.</summary>

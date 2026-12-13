@@ -6,9 +6,10 @@ namespace KspFlightPlanner.Data;
 /// <summary>
 /// What the player says about one vessel in a save: its role (null = KSP's own type), notes, and whether it has a picture
 /// (<see cref="VesselProfileRepository.GetImage"/>). <paramref name="VesselId"/> is the vessel's save id (pid);
-/// <paramref name="VesselName"/> its name when last stored.
+/// <paramref name="VesselName"/> its name when last stored. <paramref name="DesignPath"/>: the saved design (craft file) it
+/// was built from, linked by hand.
 /// </summary>
-public sealed record VesselProfile(string VesselId, string VesselName, string? Role, string? Notes, string? ImageName, bool HasImage);
+public sealed record VesselProfile(string VesselId, string VesselName, string? Role, string? Notes, string? ImageName, bool HasImage, string? DesignPath = null);
 
 /// <summary>The player's vessel profiles for the active KSP save (docs/VESSELS.md). Nothing is stored without an active save.</summary>
 public sealed class VesselProfileRepository(PlannerDatabase database)
@@ -22,13 +23,13 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT vessel_id, vessel_name, role, notes, image_name, image IS NOT NULL
+            SELECT vessel_id, vessel_name, role, notes, image_name, image IS NOT NULL, design_path
             FROM vessel_profiles WHERE ksp_save = $save ORDER BY vessel_name;
             """;
         cmd.Parameters.AddWithValue("$save", save);
         using var r = cmd.ExecuteReader();
         var list = new List<VesselProfile>();
-        while (r.Read()) list.Add(new VesselProfile(r.GetString(0), r.GetString(1), Text(r, 2), Text(r, 3), Text(r, 4), r.GetBoolean(5)));
+        while (r.Read()) list.Add(new VesselProfile(r.GetString(0), r.GetString(1), Text(r, 2), Text(r, 3), Text(r, 4), r.GetBoolean(5), Text(r, 6)));
         return list;
     }
 
@@ -64,6 +65,17 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
             cmd.Parameters.AddWithValue("$image_name", image is null ? DBNull.Value : Db(imageName));
         });
 
+    /// <summary>Stores the saved design a vessel was built from (null unlinks it), keeping the rest.</summary>
+    public void SaveDesign(string vesselId, string vesselName, string? designPath) =>
+        Upsert(vesselId, vesselName, "design_path = excluded.design_path", cmd =>
+        {
+            cmd.Parameters.AddWithValue("$role", DBNull.Value);
+            cmd.Parameters.AddWithValue("$notes", DBNull.Value);
+            cmd.Parameters.Add("$image", SqliteType.Blob).Value = DBNull.Value;
+            cmd.Parameters.AddWithValue("$image_name", DBNull.Value);
+            cmd.Parameters.AddWithValue("$design", Db(designPath));
+        });
+
     /// <summary>Gives a profile to another vessel id (its vessel came back under a new one). False if nothing moved.</summary>
     public bool MoveTo(string fromId, string toId)
     {
@@ -86,17 +98,18 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
         using var cmd = connection.CreateCommand();
         // A profile with nothing left in it goes.
         cmd.CommandText = $"""
-            INSERT INTO vessel_profiles (ksp_save, vessel_id, vessel_name, role, notes, image, image_name, updated_utc)
-            VALUES ($save, $id, $name, $role, $notes, $image, $image_name, $utc)
+            INSERT INTO vessel_profiles (ksp_save, vessel_id, vessel_name, role, notes, image, image_name, design_path, updated_utc)
+            VALUES ($save, $id, $name, $role, $notes, $image, $image_name, $design, $utc)
             ON CONFLICT (ksp_save, vessel_id) DO UPDATE SET vessel_name = excluded.vessel_name, updated_utc = excluded.updated_utc, {update};
             DELETE FROM vessel_profiles
-            WHERE ksp_save = $save AND vessel_id = $id AND role IS NULL AND notes IS NULL AND image IS NULL;
+            WHERE ksp_save = $save AND vessel_id = $id AND role IS NULL AND notes IS NULL AND image IS NULL AND design_path IS NULL;
             """;
         cmd.Parameters.AddWithValue("$save", save);
         cmd.Parameters.AddWithValue("$id", vesselId);
         cmd.Parameters.AddWithValue("$name", vesselName);
         cmd.Parameters.AddWithValue("$utc", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         bind(cmd);
+        if (!cmd.Parameters.Contains("$design")) cmd.Parameters.AddWithValue("$design", DBNull.Value);
         cmd.ExecuteNonQuery();
     }
 

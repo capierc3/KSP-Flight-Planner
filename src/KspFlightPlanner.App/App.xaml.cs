@@ -83,7 +83,7 @@ public partial class App : Application
             sync.RoleChoice = profiles.CraftByRole;
             // One store for relay groups: a group named in the fleet list shows in the Relay groups pane, and back.
             var relayGroups = new RelayGroupRepository(database);
-            var vessels = new VesselsViewModel(sync, designs, profiles, relayGroups)
+            var vessels = new VesselsViewModel(sync, profiles, relayGroups)
             {
                 FlightsOf = v => sync.Save is { } save ? Core.Ksp.FlightLogs.LogsOf(v, save, logs.GetAll()).ToList() : [],
                 Link = link,
@@ -118,6 +118,7 @@ public partial class App : Application
                 Windows = windows,
                 Control = new MissionControlViewModel(missions, settings, sync, link, flight, windows, mission),
                 Survey = new SurveyViewModel(survey, sync, link),
+                Designs = new DesignsViewModel(sync, designs, profiles, missions),
                 RelayGroups = new RelayGroupsViewModel(relayGroups, new ConstellationRepository(database), sync, link),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link),
                 Aerobraking = new AerobrakingViewModel(bodies, sync),
@@ -165,6 +166,13 @@ public partial class App : Application
                 viewModel.RequestPane(Panes.Vessel);
             };
             vessels.MakeMissionRequested += id => mission.NewMissionForCraft(id);
+            // A design report's ship opens in Tracking (it opens where you are: Tracking and its Report tab are shared).
+            viewModel.Designs.OpenShipRequested += id =>
+            {
+                if (!vessels.SelectVessel(id)) return;
+                viewModel.RequestPane(Panes.Vessels, activate: false);
+                viewModel.RequestPane(Panes.Vessel);
+            };
             if (mission.ProgramReport is { } programReport)
                 programReport.OpenMissionRequested += id =>
                 {

@@ -65,6 +65,7 @@ public static class Panes
     public const string Parts = "parts";
     public const string Part = "part";
     public const string Windows = "windows";
+    public const string Designs = "designs";
 
     // Documents
     public const string Legs = "legs";
@@ -79,6 +80,7 @@ public static class Panes
     public const string FlightCompare = "flightcompare";
     public const string TechTree = "techtree";
     public const string Engineering = "engineering";
+    public const string Design = "design";
     public const string Aerobraking = "aerobraking";
     public const string Guide = "guide";
     public const string Survey = "survey";
@@ -103,7 +105,7 @@ public static class Panes
             { Hint = "Every program and its missions: double-click for the report" },
         // The ids stay "vessels" and "vessel" for saved layouts: the pane is Tracking, the document its Report tab.
         new(Vessels, "Tracking", false, Control, vm => new VesselListView { DataContext = vm.Vessels })
-            { Shared = true, Hint = "Everything in the save (craft, stations, relays, asteroids…) and the saved designs: pick one for its report" },
+            { Shared = true, Hint = "Everything in the save (craft, stations, relays, asteroids…): pick one for its report" },
         new(Locations, "Locations", false, Control, vm => new LocationListView { DataContext = vm.Locations }) { Shared = true },
         new(FlightLog, "Flight log", false, Control, vm => new FlightLogListView { DataContext = vm.FlightLog })
             { Shared = true, OpensOnRight = true, Hint = "Every flight recorded while connected" },
@@ -122,6 +124,10 @@ public static class Panes
             { Shared = true, Hint = "Where each experiment still pays: science left per biome and situation" },
 
         // Engineering: designs and parts.
+        new(Designs, "Designs", false, Build, vm => new DesignListView { DataContext = vm.Designs })
+            { Hint = "Every saved design in the save's VAB and SPH: pick one for its report" },
+        new(Design, "Design report", true, Build, vm => new VesselsView { DataContext = vm.Designs })
+            { TitlePath = nameof(ViewModels.DesignsViewModel.ReportTitle), Hint = "The design picked in Designs: stage-by-stage Δv, and the ships in the save built from it" },
         new(Rocket, "Rocket", false, Build, vm => new RocketPaneView { DataContext = vm }) { OpensOnRight = true },
         new(Parts, "Parts", false, Build, vm => new PartListView { DataContext = vm.Parts }) { OpensOnRight = true, OpensBeside = Rocket },
         new(Part, "Part", false, Build, vm => new PartDetailView { DataContext = vm.Parts.Detail }) { OpensOnRight = true, OpensBeside = Notes },

@@ -1,7 +1,7 @@
 # Tracking: roles, notes, pictures and reports
 
 The **Tracking** pane (it was *Vessels*) lists everything in the linked KSP save (craft, stations, relays, and with the
-tick debris, asteroids and flags) and every saved design. Picking one opens its **report** in the *Report* tab, titled
+tick debris, asteroids and flags). Saved designs are in Engineering's *Designs* pane ([DESIGNS.md](DESIGNS.md)). Picking one opens its **report** in the *Report* tab, titled
 after it ("DOS-01 Report"): a report you can copy or save as a picture.
 
 ## Reports
@@ -15,7 +15,7 @@ after it ("DOS-01 Report"): a report you can copy or save as a picture.
 - Saved window layouts keep a pane's id, not its old title: a layout saved when the pane was called *Vessels* shows
   *Tracking*.
 - **A template per kind.** A vessel's report is built from shared sections (header with picture, role and notes;
-  headline figures; docked note; station; mass and propulsion; status, orbit sketch, flights and parts), and each kind
+  headline figures; docked note; station; mass, propulsion and equipment; status, orbit sketch and flights), and each kind
   has its own template that picks the sections it needs. The kind comes from KSP's type, then the report's contents,
   then the role (`VesselDetailViewModel.ReportKind`):
 
@@ -27,7 +27,7 @@ after it ("DOS-01 Report"): a report you can copy or save as a picture.
   | Debris, flag, kerbal on EVA, surface experiment | `SimpleReportBody` | header and status |
   | Anything else | `CraftReportBody` | header, figures, docked note, propulsion, status |
 
-  A relay group's row has its own report (below), and a design its design report. `ReportBodySelector` picks the
+  A relay group's row has its own report (below). `ReportBodySelector` picks the
   template named `{kind}ReportBody`, so a new kind of report (a base, a rover) is a new template with that key, built
   from the sections, without touching the others.
 
@@ -43,7 +43,7 @@ vessel can have a **role** that says what it's for.
 - The planner never guesses a role from routes, relay groups or sweeps. Only you set it.
 - A role belongs to its save, like the rest of the planner's data.
 
-**Fleet view.** The Vessels pane has a search box (it matches a vessel's name or role, and a design's name), a role
+**Fleet view.** The Tracking pane has a search box (it matches a vessel's name or role), a role
 filter (only the roles in use in the save are listed), and **Group by**: *Body* (as before) or *Role*. Each vessel's line
 shows its role in place of KSP's type. Each line starts with a small icon for its role, docked craft included: ▣ station, ▤ station
 module, ⌂ base, ◉ relay (◎ a relay group), ◆ probe, ◈ science or survey satellite, ▲ ship or crew transfer, ⏏ lander,
@@ -78,7 +78,76 @@ footer reads "KSP Flight Planner · Vessel report", and the empty picture frame 
 - **Status:** situation, orbit (Pe × Ap, inclination, eccentricity) or position if landed, launch date, mission time and
   crew. For a closed orbit there's a **to-scale sketch**: the body in its own colour, the orbit with the body at one
   focus, periapsis on the right and apoapsis on the left.
-- **Mass & propulsion, fuel and resources, engines, flight log, parts:** as before.
+- **Mass & propulsion, fuel and resources, engines, flight log:** as before.
+- **Equipment** (below the engines), in place of the full parts list: only the parts that say what it can do. The whole
+  list (struts, lights, hinges…) is the design's business, in Engineering. One line each, left out when it has none
+  (`VesselEquipment`):
+
+  | Line | Parts | Figure |
+  |---|---|---|
+  | Science | catalog category *Science* (experiments, scanners, the lab) | how many |
+  | Comms | parts with an antenna other than a command part's own | *relays* or *no relay*, its combined antenna rating, and its relay rating when that's less (CommNet, MATH.md / ROCKETS-AND-MISSIONS.md) |
+  | Power | solar panels, RTGs, fuel cells | EC/s made (solar at Kerbin's distance, facing the Sun) and EC its batteries store |
+  | Command & crew | probe cores, pods, crew cabins | seats |
+  | Docking | parts with a docking port | ports |
+  | Mining & ISRU | drills and converters | |
+
+  A craft whose only antenna is its probe core's or pod's own says so, with that antenna's rating. A station's report
+  lists the station's own parts (its modules, not craft parked there).
+- **Signal home** and **Power through the night** (below Equipment): where it is now, worked out from the save. A
+  starting point for Engineering later (pick where a build will go, see what dish and panels it needs); for now, the
+  craft as they fly. Sections below.
+
+## Signal home
+
+Does the craft's signal reach the tracking station from where it is (`SignalHome`)?
+
+- **Its range home** is √(P_craft · P_DSN), KSP's CommNet rule (ROCKETS-AND-MISSIONS.md, "Antenna range and signal"):
+  P_craft its antennas combined (with the save's range setting), P_DSN the tracking station at the save's level (2, 50,
+  250 Gm, with the save's DSN setting).
+- **How near and far from home** it gets, over every point of its orbit and Kerbin's: each is moved up to the body both
+  are in (a moon's orbit is added to its planet's, a planet's to the Sun's), and at each step a point at distance r from a
+  body that is itself between r_pe and r_ap from its parent is between max(0, r_pe − r_far, r_near − r_ap) and r_ap + r_far
+  from the parent (the triangle inequality). The tracking station is on Kerbin's surface (r = Kerbin's radius); a landed
+  craft is on its body's. Orbits are taken in one plane and at any phase, so it's the widest the gap can be.
+
+  Worked example, 250 km over the Mun (r = 450 km): the Mun is 12,000 km from Kerbin, so home is 12,000 − 450 − 600 =
+  10,950 km away at nearest and 12,000 + 450 + 600 = 13,050 km at farthest. MunLink Mk1 C's RA-2 (2 Gm) gives
+  √(2 Gm · 250 Gm) = 22.4 Gm of range: in reach all the time, at 100%.
+- **The verdict:** *all the time* if the range covers the farthest (with the signal strength there, KSP's
+  x²(3 − 2x), x = 1 − d/range); *part of the time* if it covers only the nearest; else *out of reach*.
+- **Through a relay:** when it can't reach home all the time, the save's relays (craft with relay antennas) are tried:
+  the link to the relay is √(P_craft · P_relay's relay antennas), the relay's own range home as above, each against how
+  near and far the two get. The best is shown: one that holds all the time first, then the strongest weakest link. One
+  hop only.
+- Not modelled: planets and moons blocking the line of sight, the craft's actual position now, and relay chains.
+
+## Power through the night
+
+What share of the time its loads have power where it is (`VesselPower`), on the power budget of POWER-AND-HEAT.md
+("Power through the longest night"): its orbit taken as circular at its average height (the longest night
+t = T · asin(R / a) / π), half a solar day on the ground, no night in orbit round the Sun; panels facing the Sun and
+scaled by distance from it, fuel cells off, batteries from the parts' full capacity.
+
+| Load | What | Shown as |
+|---|---|---|
+| Core | keeping control: probe cores and pods | EC/s and the share of the time it has power |
+| Secondary | work that can wait for daylight: the lab, drills, converters (all running) | extra EC/s and the share of the time the core and these all have power |
+| Transmitting | the antenna it would send through (the hungriest) | EC/s while sending, whether the panels keep up in sunlight, and how long full batteries keep it sending in the dark |
+
+Transmitting isn't a share of the time: it comes in bursts. An RA-2 draws 68.6 EC/s while sending, so MunLink Mk1 C's
+210 EC sends for about 3 s in the dark.
+
+**Share of the time**, once day and night have settled into a pattern (`VesselPower.Coverage`), with made in sunlight
+P_s, in the dark P_d, used L, battery B, day D and night N:
+
+- Day: all of it if P_s ≥ L, else D · P_s / L.
+- Night: all of it if P_d ≥ L. Otherwise the batteries hold E = min(B, (P_s − L) · D) at dusk (none without a surplus), last
+  t = min(N, E / (L − P_d)), and after that the loads run P_d / L of the time: t + (N − t) · P_d / L.
+- Share = (day + night) / (D + N).
+
+Worked example: uses 1 EC/s, panels 3 EC/s, nothing in the dark, 300 EC of batteries, 1,200 s of day and 600 s of night:
+the day leaves a 2,400 EC surplus but the batteries hold 300, which lasts 300 s of the night: (1,200 + 300) / 1,800 = 83%.
 
 ## Stations
 

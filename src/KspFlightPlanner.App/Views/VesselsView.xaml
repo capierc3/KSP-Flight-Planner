@@ -83,6 +83,37 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Ships in the save built from it (docs/DESIGNS.md) -->
+                <TextBlock Text="Ships built from it" Style="{StaticResource SectionHeader}" />
+                <ItemsControl ItemsSource="{Binding Ships}" Visibility="{Binding HasShips, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,5">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="220" /><ColumnDefinition Width="240" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center">
+                                        <Hyperlink Command="{Binding Open}" ToolTip="Its report in Tracking"><Run Text="{Binding Name, Mode=OneWay}" /></Hyperlink>
+                                    </TextBlock>
+                                    <TextBlock Grid.Column="1" Text="{Binding Where}" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{Binding How}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="3" VerticalAlignment="Center" Margin="12,0,0,0"
+                                               Visibility="{Binding CanUnlink, Converter={StaticResource BoolToVisibility}}">
+                                        <Hyperlink Command="{Binding Unlink}" ToolTip="It wasn't built from this design">Unlink</Hyperlink>
+                                    </TextBlock>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding ShipsNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding HasShipChoices, Converter={StaticResource BoolToVisibility}}">
+                    <ComboBox ItemsSource="{Binding ShipChoices}" SelectedItem="{Binding ShipChoice}" Width="340"
+                              AutomationProperties.Name="Ship to link" ToolTip="A ship in the save built from this design" />
+                    <Button Content="Link" Command="{Binding LinkShipCommand}" Margin="6,0,0,0" MinWidth="70" />
+                </StackPanel>
+
                 <!-- Stages, in firing order -->
                 <StackPanel Visibility="{Binding HasStages, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Text="Stages" Style="{StaticResource SectionHeader}" />
@@ -805,6 +836,67 @@
                                             Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock Style="{StaticResource Note}" Margin="0,10,0,0"
                                        Text="Δv assumes every tank feeds every engine (no staging). How it's worked out: Math guide §7.1." />
+
+                            <!-- Equipment: the parts that say what it can do (the full parts list is in Engineering) -->
+                            <StackPanel Visibility="{Binding HasEquipment, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Equipment" Style="{StaticResource SectionHeader}" />
+                                <ItemsControl ItemsSource="{Binding Equipment}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,5">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="130" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding Parts}" TextWrapping="Wrap" Margin="0,0,16,0" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding Figure}" Style="{StaticResource Mono}" VerticalAlignment="Top" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <!-- Signal home and power through the night, where it is now (docs/VESSELS.md) -->
+                            <StackPanel Visibility="{Binding HasSignal, Converter={StaticResource BoolToVisibility}}" Grid.IsSharedSizeScope="True">
+                                <TextBlock Text="Signal home" Style="{StaticResource SectionHeader}" />
+                                <ContentControl Content="{Binding}" Focusable="False">
+                                    <ContentControl.ContentTemplate>
+                                        <DataTemplate>
+                                            <TextBlock x:Name="Verdict" Text="{Binding SignalVerdict}" TextWrapping="Wrap" Margin="0,0,0,6" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding SignalOk}" Value="True">
+                                                    <Setter TargetName="Verdict" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ContentControl.ContentTemplate>
+                                </ContentControl>
+                                <ItemsControl ItemsSource="{Binding SignalFacts}" ItemTemplate="{StaticResource FactRow}" />
+                                <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                           Text="Nearest and farthest over every point of its orbit and home's (and the relay's), as if all in one plane. Planets and moons don't block the signal here; KSP's do." />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding HasPower, Converter={StaticResource BoolToVisibility}}" Grid.IsSharedSizeScope="True">
+                                <TextBlock Text="Power through the night" Style="{StaticResource SectionHeader}" />
+                                <ContentControl Content="{Binding}" Focusable="False">
+                                    <ContentControl.ContentTemplate>
+                                        <DataTemplate>
+                                            <TextBlock x:Name="Verdict" Text="{Binding PowerVerdict}" TextWrapping="Wrap" Margin="0,0,0,6" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding PowerOk}" Value="True">
+                                                    <Setter TargetName="Verdict" Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ContentControl.ContentTemplate>
+                                </ContentControl>
+                                <ItemsControl ItemsSource="{Binding PowerFacts}" ItemTemplate="{StaticResource FactRow}" />
+                                <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                           Text="Core: keeping control. Secondary: work that can wait for daylight (lab, drills, converters). Its orbit taken as circular at its average height, the Sun in the orbit's plane (the longest night); panels facing the Sun, fuel cells off. How it's worked out: VESSELS.md." />
+                            </StackPanel>
                         </StackPanel>
         </DataTemplate>
 
@@ -860,9 +952,6 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-
-                            <TextBlock Text="{Binding PartsTitle}" Style="{StaticResource SectionHeader}" />
-                            <ItemsControl ItemsSource="{Binding Parts}" ItemTemplate="{StaticResource FactRow}" />
                         </StackPanel>
         </DataTemplate>
 

@@ -56,7 +56,25 @@ public sealed class DockWorkspace
     public void Load()
     {
         if (!TryLoad(_file)) Reset();
+        else AddNewPanes();
         DeleteOldLayouts();
+    }
+
+    // Panes added to a workspace's default layout since layouts were last dropped (LayoutVersion): a layout saved before
+    // they existed gets them once. One the player closes afterwards stays in the layout as closed, so it isn't added again.
+    private static readonly Dictionary<Workspace, string[]> AddedPanes = new()
+    {
+        [Workspace.Engineering] = [Panes.Designs, Panes.Design],
+    };
+
+    private void AddNewPanes()
+    {
+        if (!AddedPanes.TryGetValue(Workspace, out var ids)) return;
+        foreach (var id in ids)
+        {
+            var there = _dock.Layout.Descendents().OfType<LayoutContent>().Any(c => c.ContentId == id) || _dock.Layout.Hidden.Any(c => c.ContentId == id);
+            if (!there) Show(id, activate: false);
+        }
     }
 
     public void Save()
@@ -200,8 +218,8 @@ public sealed class DockWorkspace
                 panel.Children.Add(SideColumn(320, [Panes.FlightLog], [Panes.Windows]));
                 break;
             case Workspace.Engineering:
-                panel.Children.Add(SideColumn(320, [Panes.Rocket, Panes.Parts]));
-                panel.Children.Add(Documents(Panes.Engineering, Panes.TechTree));
+                panel.Children.Add(SideColumn(320, [Panes.Designs], [Panes.Rocket, Panes.Parts]));
+                panel.Children.Add(Documents(Panes.Design, Panes.Engineering, Panes.TechTree));
                 panel.Children.Add(SideColumn(320, [Panes.Part]));
                 break;
             case Workspace.MissionPlanning:

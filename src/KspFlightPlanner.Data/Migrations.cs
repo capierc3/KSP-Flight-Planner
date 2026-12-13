@@ -490,6 +490,7 @@ internal static class Migrations
             notes         TEXT,
             image         BLOB,
             image_name    TEXT,
+            design_path   TEXT,               -- the saved design it was built from, linked by hand (docs/DESIGNS.md)
             updated_utc   TEXT NOT NULL,
             PRIMARY KEY (ksp_save, vessel_id)
         );

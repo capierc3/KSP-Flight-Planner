@@ -99,6 +99,21 @@ public sealed class VesselProfiles
         Changed?.Invoke(vessel.Id);
     }
 
+    /// <summary>A vessel's name when its profile was last stored (for one that's gone from the save).</summary>
+    public string? NameOf(string vesselId) => _byId.GetValueOrDefault(vesselId)?.VesselName;
+
+    /// <summary>Every vessel linked by hand to a saved design: save id → craft file (docs/DESIGNS.md).</summary>
+    public IReadOnlyDictionary<string, string> DesignLinks() =>
+        _byId.Values.Where(p => p.DesignPath is not null).ToDictionary(p => p.VesselId, p => p.DesignPath!);
+
+    /// <summary>Links a vessel to the saved design it was built from (null unlinks it).</summary>
+    public void SetDesign(SavedVessel vessel, string? designPath)
+    {
+        _repository.SaveDesign(vessel.Id, vessel.Name, designPath);
+        Reload();
+        Changed?.Invoke(vessel.Id);
+    }
+
     public byte[]? ImageOf(SavedVessel vessel) => Of(vessel) is { HasImage: true } ? _repository.GetImage(vessel.Id) : null;
 
     public void SetImage(SavedVessel vessel, byte[]? image, string? name)

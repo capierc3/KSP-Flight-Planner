@@ -93,6 +93,7 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Stations with an engineer surveying the ore of the body they orbit.</summary>
     public required SurveyViewModel Survey { get; init; }
     public required RelayGroupsViewModel RelayGroups { get; init; }
+    public required DesignsViewModel Designs { get; init; }
     public required ScienceViewModel Science { get; init; }
 
     /// <summary>What each pass through a planet's air does to an orbit.</summary>
@@ -183,6 +184,8 @@ public sealed class MainViewModel : ObservableObject
     public void DocumentFocused(string id)
     {
         ActiveDocument = id;
+        // Missions may have linked ships to a design since: its report reads them again.
+        if (id == Panes.Design) Designs.RefreshDetail();
     }
 
     /// <summary>A screen asked for a pane to be brought into view (the window switches workspace if it has to).</summary>

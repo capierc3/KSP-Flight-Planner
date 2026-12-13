@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Windows.Input;
 using KspFlightPlanner.App.Services;
 using KspFlightPlanner.Core;
 using KspFlightPlanner.Core.Ksp;
@@ -7,7 +8,7 @@ using KspFlightPlanner.Data;
 
 namespace KspFlightPlanner.App.ViewModels;
 
-/// <summary>A row in the vessels tree: a group (In flight, a body, Saved designs, VAB…), a relay group, a vessel or a saved design.</summary>
+/// <summary>A row in the Tracking tree (a group, a relay group or a vessel) or the Designs tree (VAB, SPH or a saved design).</summary>
 public sealed class VesselTreeItem(string title, string subtitle, string glyph, SavedVessel? vessel = null, CraftFileInfo? craft = null)
     : ObservableObject
 {
@@ -33,13 +34,12 @@ public sealed class VesselTreeItem(string title, string subtitle, string glyph, 
 
 /// <summary>
 /// The Vessels pane: every vessel in the linked KSP save, grouped by the body it's at, with its remaining Δv and fuel;
-/// and every saved design (.craft) with its stage-by-stage Δv. Reads straight from KSP's files, so it's always as
+/// (saved designs are in Engineering's Designs pane). Reads straight from KSP's files, so it's always as
 /// current as KSP's last write.
 /// </summary>
 public sealed class VesselsViewModel : ObservableObject, IReportHost
 {
     private readonly SaveSync _sync;
-    private readonly DesignLibrary _designs;
     private readonly VesselProfiles? _profiles;
     private readonly RelayGroupRepository? _relayGroups;
     private object? _detail;
@@ -57,10 +57,9 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
 
     /// <param name="profiles">The player's roles, notes and pictures; null leaves them out.</param>
     /// <param name="relayGroups">The relay groups (docs/RELAY-KEEPING.md), shown and named in the list; null groups relays by orbit only.</param>
-    public VesselsViewModel(SaveSync sync, DesignLibrary designs, VesselProfiles? profiles = null, RelayGroupRepository? relayGroups = null)
+    public VesselsViewModel(SaveSync sync, VesselProfiles? profiles = null, RelayGroupRepository? relayGroups = null)
     {
         _sync = sync;
-        _designs = designs;
         _profiles = profiles;
         _relayGroups = relayGroups;
         if (relayGroups is not null) relayGroups.Changed += () => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
@@ -70,7 +69,6 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
         });
         sync.PropertyChanged += OnSourceChanged;
         sync.Parts.PropertyChanged += OnSourceChanged;
-        designs.PropertyChanged += OnSourceChanged;
         // A new role shows in the tree at once; the page being edited stays as it is.
         if (profiles is not null) profiles.Changed += id =>
         {
@@ -87,7 +85,7 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
         Rebuild();
     }
 
-    /// <summary>Only vessels whose name or role has this in it (and designs whose name has).</summary>
+    /// <summary>Only vessels whose name or role has this in it.</summary>
     public string Search { get => _search; set { if (SetProperty(ref _search, value ?? "")) Rebuild(); } }
 
     public IReadOnlyList<string> GroupByChoices { get; } = [GroupByBody, GroupByRole];
@@ -242,7 +240,7 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
     private readonly List<ReportDocument> _open = [];
     private string _reportTitle = "Report";
 
-    /// <summary>The report for a row: a vessel's (its template by kind), a relay group's or a design's; null for a heading.</summary>
+    /// <summary>The report for a row: a vessel's (its template by kind) or a relay group's; null for a heading.</summary>
     private object? BuildDetail(VesselTreeItem item)
     {
         if (item.RelayGroup is { } group)
@@ -258,9 +256,6 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
                     store ? v => ChangeMembers(group, remove: v) : null,
                     store && at is not null ? () => SpaceRelayGroup(group, at) : null));
         }
-        if (item.Craft is { } craft)
-            return _designs.Entries.FirstOrDefault(d => d.File.Path == craft.Path) is { Report: { } report }
-                ? new DesignDetailViewModel(report, craft) : null;
         if (item.Vessel is not { } vessel) return null;
         // A relay's report says which group it flies in, and where that stands.
         var relayRow = IsRelay(vessel) ? GroupRows(Tree).FirstOrDefault(g => g.RelayGroup!.Members.Any(m => m.Id == vessel.Id)) : null;
@@ -283,6 +278,10 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
             RelayGroupReason = relayState?.Reason,
             OpenRelayGroupCommand = relayRow is null ? null : new RelayCommand(() => SelectGroup(relayRow.Key!)),
             BodyColor = orbited?.Color,
+            // Signal home and power through the night, where it is now (docs/VESSELS.md).
+            Signal = SignalHome.Of(vessel, _sync.Save.Vessels, _sync.Parts.Catalog, _sync.StockBodies(), _sync.Save.CommNet),
+            SignalLevel = _sync.Save.CommNet.TrackingStationLevel,
+            Power = VesselPower.Of(vessel, (stationOnly ?? vessel).Parts, _sync.Parts.Catalog, _sync.StockBodies()),
             Station = isStation
                 ? new StationViewModel(vessel, _sync.Parts.Catalog, _sync.EffectiveDockedChoice, Link,
                     (name, isCraft) => System.Windows.Application.Current.Dispatcher.BeginInvoke(() => _sync.SetDockedChoice(name, isCraft)), RoleOf)
@@ -338,8 +337,7 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // Designs are rebuilt when the library has re-read them (it follows Crafts and the part catalog itself).
-        if (e.PropertyName is nameof(SaveSync.Save) or nameof(PartData.Catalog) or nameof(DesignLibrary.Entries)) Rebuild();
+        if (e.PropertyName is nameof(SaveSync.Save) or nameof(PartData.Catalog)) Rebuild();
         if (e.PropertyName is nameof(PartData.Summary)) OnPropertyChanged(nameof(PartDataSummary));
     }
 
@@ -405,24 +403,6 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
                 inFlight.Children.Add(head);
             }
             if (inFlight.Children.Count > 0) Tree.Add(inFlight);
-        }
-
-        if (_designs.Entries.Count > 0)
-        {
-            var designs = new VesselTreeItem("Saved designs", "Ships in the VAB and SPH", "");
-            foreach (var facility in _designs.Entries.GroupBy(d => d.File.Facility))
-            {
-                var building = new VesselTreeItem(facility.Key, facility.Key == "VAB" ? "Vehicle Assembly Building" : "Spaceplane Hangar", "●");
-                foreach (var design in facility)
-                {
-                    if (design.Report is not { } report) continue;
-                    if (_search.Trim() is { Length: > 0 } text && !design.Title.Contains(text, StringComparison.OrdinalIgnoreCase)) continue;
-                    var dv = report.Stages.Count > 0 ? $"{Units.Dv(report.TotalDeltaVVacuum)} · {StageCount(report)} · " : "";
-                    building.Children.Add(new VesselTreeItem(design.Title, $"{dv}{Units.Tonnes(report.LaunchMassT)}", "◇", craft: design.File));
-                }
-                if (building.Children.Count > 0) designs.Children.Add(building);
-            }
-            if (designs.Children.Count > 0) Tree.Add(designs);
         }
 
         var leaves = Leaves(Tree).ToList();
@@ -551,8 +531,6 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
         return text;
     }
 
-    private static string StageCount(DesignReport report) => report.Stages.Count == 1 ? "1 stage" : $"{report.Stages.Count} stages";
-
     private static IEnumerable<VesselTreeItem> Leaves(IEnumerable<VesselTreeItem> items) =>
         items.SelectMany(i => (i.Key is null ? [] : new[] { i }).Concat(Leaves(i.Children)));
 
@@ -638,6 +616,23 @@ public sealed class DesignDetailViewModel
     public bool HasNotes => Notes.Count > 0;
     public IReadOnlyList<Fact> Parts { get; }
     public string PartsTitle { get; }
+
+    // Ships built from it (docs/DESIGNS.md), filled in by the Designs pane.
+    private DesignShipChoice? _shipChoice;
+    private IReadOnlyList<DesignShipChoice> _shipChoices = [];
+
+    public IReadOnlyList<DesignShipRow> Ships { get; init; } = [];
+    public bool HasShips => Ships.Count > 0;
+    public string ShipsNote => HasShips
+        ? "A mission's link comes from its vessel (Mission pane: the design and the save vessel it's flown as). Links made here are yours to undo."
+        : "No ship in the save is linked to this design yet. Link one below, or fly it in a mission with this design and the save vessel picked.";
+
+    public IReadOnlyList<DesignShipChoice> ShipChoices { get => _shipChoices; init => _shipChoices = value; }
+    public bool HasShipChoices => ShipChoices.Count > 0;
+    public DesignShipChoice? ShipChoice { get => _shipChoice; set => _shipChoice = value; }
+    public DesignShipActions? ShipActions { get; init; }
+
+    public ICommand LinkShipCommand => new RelayCommand(() => { if (_shipChoice is { } c) ShipActions?.Link(c.Vessel); });
 }
 
 /// <summary>What a report view needs from whatever holds it: the Tracking pane's Report tab, or a report's own tab.</summary>
