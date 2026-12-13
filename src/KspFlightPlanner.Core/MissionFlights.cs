@@ -42,6 +42,15 @@ public sealed record MissionStep(MissionStepKind Kind, string Title, string Body
     /// <summary>Launch, change orbit: the inclination to end in; null for any (a launch goes due east).</summary>
     public double? InclinationDeg { get; init; }
 
+    /// <summary>Trip: arrive inclined this much to the destination's equator (90° polar), the stop's arrival leg tool; null for however it comes in.</summary>
+    public double? ArrivalInclinationDeg { get; init; }
+
+    /// <summary>
+    /// Flown by a Traffic Controller in the game rather than by hand: only once the player hands it over (or the step
+    /// before was flown by one too). Only the kinds <see cref="MissionFlights.TrafficCanFly"/> allows.
+    /// </summary>
+    public bool ByTraffic { get; init; }
+
     /// <summary>Trip: the launch window chosen on the mission for its hop across.</summary>
     public TransferLeg? Window { get; init; }
 
@@ -253,13 +262,15 @@ public static class MissionFlights
                     if (there != here)
                     {
                         var height = target is null ? pe : LowOrbit(there);
-                        steps.Add(new MissionStep(MissionStepKind.Trip, $"Go to {there} ({Km(height)} orbit)", there, i)
+                        var tilt = stop.Arrival?.InclinationDeg;
+                        steps.Add(new MissionStep(MissionStepKind.Trip, $"Go to {there} ({Km(height)}{TiltName(tilt)} orbit)", there, i)
                         {
                             AltitudeM = height,
+                            ArrivalInclinationDeg = tilt,
                             Window = stop.Transfer,
                         });
                         altitude = height;
-                        inclination = null;
+                        inclination = tilt;
                     }
                     if (target is not null)
                     {
@@ -311,6 +322,15 @@ public static class MissionFlights
         try { return new FlightTarget(place.Name, place.KspVesselId, CustomLocationOrbits.ToElements(place, body, home, star), 0); }
         catch (ArgumentException) { return null; }
     }
+
+    /// <summary>" polar", " inclined 45°", or nothing for however it arrives.</summary>
+    private static string TiltName(double? inclinationDeg) => inclinationDeg switch
+    {
+        null => "",
+        { } i when Math.Abs(i - 90) < 0.05 => " polar",
+        { } i when i < 0.05 => " equatorial",
+        { } i => $" {i:0.#}°",
+    };
 
     private static string OrbitName(DvMapNode node, double pe, double ap) =>
         node.CustomName is { } name ? $"{name} ({OrbitSize(pe, ap)})" : $"{OrbitSize(pe, ap)} around {node.BodyName}";
@@ -457,12 +477,12 @@ public static class MissionFlights
                 if (goal is { Kind: ReplanGoal.Cheapest or ReplanGoal.Soonest })
                 {
                     // Another way from now: the cheapest, or the soonest arrival the Δv allows, whatever the leg's window.
-                    var options = TripPlanner.Options(here, to, orbit, earliest, step.AltitudeM, all, deltaVLeft: context.DeltaVBudget, correction: goal);
+                    var options = TripPlanner.Options(here, to, orbit, earliest, step.AltitudeM, all, step.ArrivalInclinationDeg, deltaVLeft: context.DeltaVBudget, correction: goal);
                     var fits = options.Where(o => context.DeltaVBudget is not { } b || o.DeltaV <= b).ToList();
                     option = goal.Kind == ReplanGoal.Cheapest ? options[0] : (fits.Count > 0 ? fits : options).MinBy(o => o.ArrivalUt)!;
                     late = null;
                 }
-                else option = TripPlanner.Plan(here, to, orbit, earliest, step.AltitudeM, all, window, correction: goal);
+                else option = TripPlanner.Plan(here, to, orbit, earliest, step.AltitudeM, all, window, step.ArrivalInclinationDeg, correction: goal);
                 var last = option.Legs[^1].Plan;
                 var notes = option.Warnings.ToList();
                 if (late is not null) notes.Insert(0, late);

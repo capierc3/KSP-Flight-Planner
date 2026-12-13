@@ -68,6 +68,19 @@ public sealed class FlightBurnRow(int number, FlightBurn burn) : ObservableObjec
 /// <summary>One step of a mission flight on the Flight pane: what it does, whether it's done, and its plan from where the craft is.</summary>
 public sealed record MissionStepRow(int Number, string Title, string StateText, string DeltaV, string When, string? Note, bool IsCurrent, bool IsDone)
 {
+    public int Index => Number - 1;
+
+    /// <summary>The step can be flown by Traffic Control (a trip, an orbit change, a meeting).</summary>
+    public bool CanTraffic { get; init; }
+
+    /// <summary>Set to be flown by Traffic Control rather than by hand.</summary>
+    public bool ByTraffic { get; init; }
+
+    /// <summary>Traffic Control is flying it now.</summary>
+    public bool IsTrafficFlying { get; init; }
+
+    public string ControlText => ByTraffic ? "Traffic Control" : "By hand";
+
     public bool HasNote => !string.IsNullOrEmpty(Note);
     public bool HasState => StateText.Length > 0;
     public bool HasWhen => When.Length > 0;
@@ -137,6 +150,7 @@ public sealed partial class FlightViewModel : ObservableObject
             if (e.PropertyName == nameof(SaveSync.Save)) RefreshLive();
         };
 
+        InitTraffic();
         UseActiveCraftCommand = new RelayCommand(() => _ = UseActiveCraftAsync(), () => _selected is not null && _sync.ActiveCraft is not null && !_busy);
         ReplanCommand = new RelayCommand(() => _ = ReplanAsync(),
             () => (_selected is { Kind: FlightKind.Mission } || _selected is { Craft: not null } f && CanReplan(f)) && !_busy);
@@ -148,11 +162,16 @@ public sealed partial class FlightViewModel : ObservableObject
             else QuickFlightRequested?.Invoke();
         }, () => _missionToFly is not null);
         RefreshSavedMissions();
-        UseReplanChoiceCommand = new RelayCommand<ReplanChoiceRow>(r => UseReplanChoice(r!), r => r is not null);
+        UseReplanChoiceCommand = new RelayCommand<ReplanChoiceRow>(r =>
+        {
+            if (_choicesHandOver) _ = PickHandOverAsync(r!);
+            else UseReplanChoice(r!);
+        }, r => r is { CanUse: true } && !_busy);
         KeepOldBurnsCommand = new RelayCommand(() =>
         {
+            var handOver = _choicesHandOver;
             ClearReplanChoices();
-            Status = "Kept the old burns.";
+            Status = !handOver ? "Kept the old burns." : IsTrafficFlying ? "Traffic Control keeps flying its plan." : "Not handed over.";
         });
         var (dvLimit, hoursLimit) = sync.SettingsRepository.LoadReplanLimits();
         _replanDvLimit = dvLimit ?? ReplanLimits.DefaultDv;
@@ -260,7 +279,7 @@ public sealed partial class FlightViewModel : ObservableObject
     public string GameTimeText => _sync.Now is { } now ? _calendar.FormatDate(now) + (_sync.Link.IsConnected ? "" : " (when KSP last saved)") : "";
 
     /// <summary>Burns can go to the game: connected and flying a craft.</summary>
-    public bool CanSend => _sync.Link.InFlight && !_busy;
+    public bool CanSend => _sync.Link.InFlight && !_busy && !IsTrafficFlying;
 
     // ---------------- The flight ----------------
 
@@ -314,13 +333,20 @@ public sealed partial class FlightViewModel : ObservableObject
             var plan = f.StepPlans.FirstOrDefault(p => p.Step == i);
             var done = i < f.StepIndex;
             var current = i == f.StepIndex;
+            var flying = current && f.TrafficStep == i;
             var dv = done || plan is not { IsPlanned: true } || step.Kind == MissionStepKind.Event ? ""
                 : step.Kind == MissionStepKind.Launch ? "by hand" : Format.Speed0(plan.DeltaV);
             var when = done || plan is not { IsPlanned: true } ? ""
                 : plan.Burns.Count > 0 ? $"{_calendar.FormatDate(plan.Burns[0].Ut)} → {_calendar.FormatDate(plan.EndUt)}"
                 : step.Kind == MissionStepKind.Launch && plan.Assumed ? $"in orbit about {_calendar.FormatDate(plan.EndUt)}" : "";
             var note = done ? null : plan?.Problem ?? (current ? null : plan?.Note);
-            MissionSteps.Add(new MissionStepRow(i + 1, step.Title, done ? "Done" : current ? "Now" : "", dv, when, note, current, done));
+            var state = done ? "Done" : flying ? "Traffic Control flying" : current && step.ByTraffic ? "Now · hand over when ready" : current ? "Now" : "";
+            MissionSteps.Add(new MissionStepRow(i + 1, step.Title, state, dv, when, note, current, done)
+            {
+                CanTraffic = MissionTraffic.TrafficCanFly(step),
+                ByTraffic = step.ByTraffic,
+                IsTrafficFlying = flying,
+            });
         }
     }
 
@@ -373,7 +399,8 @@ public sealed partial class FlightViewModel : ObservableObject
     /// </summary>
     private void Store(Flight flight)
     {
-        flight = WithKicks(flight);
+        // A step Traffic Control flies keeps the add-on's burns as they are.
+        if (flight.TrafficStep is null) flight = WithKicks(flight);
         if (Flights.FirstOrDefault(f => f.Id == flight.Id) is { } before) MarkProgress(before, flight);
         _flights.Update(flight);
         var i = Flights.ToList().FindIndex(f => f.Id == flight.Id);
@@ -457,6 +484,8 @@ public sealed partial class FlightViewModel : ObservableObject
         RefreshDrift(now);
         ReplanAfterBurn(now);
         AdvanceMission(now);
+        RefreshTrafficText();
+        PollTraffic();
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -467,7 +496,8 @@ public sealed partial class FlightViewModel : ObservableObject
     /// </summary>
     private void AdvanceMission(double? now)
     {
-        if (_busy || !_sync.Link.IsConnected || _selected is not { Kind: FlightKind.Mission, Craft: not null } f || now is not { } t
+        // A step Traffic Control flies moves on only when the add-on says it's done (PollTraffic), never from the orbit.
+        if (_busy || !_sync.Link.IsConnected || _selected is not { Kind: FlightKind.Mission, Craft: not null, TrafficStep: null } f || now is not { } t
             || _heldAt == (f.Id, f.StepIndex) || Situation(f, t) is not { } here) return;
         if (MissionFlights.Current(f.Steps, f.StepIndex, here, f.StepPlans, _sync.StockBodies(), SettleS) == f.StepIndex) return;
         _ = ReplanMissionAsync(f, advance: true);
@@ -498,11 +528,7 @@ public sealed partial class FlightViewModel : ObservableObject
         {
             var bodies = _sync.StockBodies();
             // Landings at a spot need their body's rotation; read it (live, or from the bake) before planning.
-            var rotations = new Dictionary<string, double?>();
-            foreach (var name in f.Steps.Skip(f.StepIndex).Where(s => s is { Kind: MissionStepKind.Land, Landing: not null }).Select(s => s.BodyName).Distinct())
-                if (bodies.GetValueOrDefault(name) is { } body) rotations[name] = await _rotation.InitialRotationDegAsync(body);
-            var context = new MissionPlanContext(bodies, f.LeadS, rotations.GetValueOrDefault, _rotation.Bake,
-                t => t.SaveVesselId is { } id ? _sync.OrbitOf(new FlightCraft(t.Name, id))?.ToElements() : null);
+            var context = await PlanContextAsync(f, bodies);
 
             var here = Situation(f, now);
             var from = f.StepIndex;
@@ -599,6 +625,13 @@ public sealed partial class FlightViewModel : ObservableObject
     private async Task StepToAsync(int by)
     {
         if (_selected is not { Kind: FlightKind.Mission } f) return;
+        if (IsTrafficFlying)
+        {
+            if (!Confirm($"Traffic Control is flying step {f.StepIndex + 1} with {f.TrafficVessel}. Stop it there and {(by > 0 ? "move on" : "go back")} a step?")) return;
+            try { await _sync.Link.CancelTripAsync(f.TrafficVessel!); }
+            catch (Exception) { Status = "Couldn't reach KSP to stop Traffic Control: stop it in the game's Traffic Controller window first."; return; }
+            f = f with { TrafficStep = null, TrafficVessel = null };
+        }
         var index = Math.Clamp(f.StepIndex + by, 0, f.Steps.Count);
         // Back a step: stay there, even if the craft looks to have finished it, until the player moves on.
         _heldAt = by < 0 ? (f.Id, index) : null;
@@ -649,7 +682,7 @@ public sealed partial class FlightViewModel : ObservableObject
     {
         IsDrifting = false;
         if (_selected is not { } f || now is not { } t) { DriftText = ""; return; }
-        if (f.Craft is not { } craft) { DriftText = ""; return; }
+        if (f.Craft is not { } craft || IsTrafficFlying) { DriftText = ""; return; }
         if (f.Kind == FlightKind.Mission && MissionDrift(f, craft) is { } text)
         {
             DriftText = text;
@@ -724,6 +757,12 @@ public sealed partial class FlightViewModel : ObservableObject
     /// <summary>Plans the rest of the flight again from where the craft really is, starting at least the lead time from now.</summary>
     private async Task ReplanAsync()
     {
+        // Traffic Control flying the step: plan it again from the real orbit and offer to send the new plan in place of its own.
+        if (IsTrafficFlying)
+        {
+            await HandOverAsync(auto: false);
+            return;
+        }
         if (_selected is { Kind: FlightKind.Mission } mission)
         {
             await ReplanMissionAsync(mission, advance: _heldAt != (mission.Id, mission.StepIndex));
@@ -946,17 +985,31 @@ public sealed partial class FlightViewModel : ObservableObject
     }
 
     /// <summary>The craft's Δv to spend on a re-plan (90 % of what the save last recorded), or null when unknown.</summary>
-    private double? DeltaVBudget(FlightCraft craft)
+    private double? DeltaVBudget(FlightCraft craft) => CraftDeltaV(craft) * (1 - TripPlanner.LeaveSoonMargin);
+
+    /// <summary>The craft's whole vacuum Δv as the save last recorded it, or null when unknown.</summary>
+    private double? CraftDeltaV(FlightCraft craft)
     {
         if (craft.SaveVesselId is not { } id || _sync.FindVessel(id) is not { } vessel) return null;
-        try { return VesselAnalysis.Analyze(vessel, _sync.Parts.Catalog) is { DeltaVVacuum: > 0 } r ? r.DeltaVVacuum * (1 - TripPlanner.LeaveSoonMargin) : null; }
+        try { return VesselAnalysis.Analyze(vessel, _sync.Parts.Catalog) is { DeltaVVacuum: > 0 } r ? r.DeltaVVacuum : null; }
         catch (Exception) { return null; }
     }
 
     // ---------------- Re-plan choices ----------------
 
     /// <summary>One version of a re-plan to pick from.</summary>
-    public sealed record ReplanChoiceRow(string Title, string Detail, Flight Flight);
+    public sealed record ReplanChoiceRow(string Title, string Detail, Flight Flight)
+    {
+        /// <summary>Why this version can't be used (a hand-over check it fails); null when it can.</summary>
+        public string? Problem { get; init; }
+
+        /// <summary>The plan Traffic Control is flying already: shown as Flying now, with nothing to send.</summary>
+        public bool IsCurrent { get; init; }
+
+        public bool HasProblem => Problem is not null;
+        public bool CanUse => Problem is null && !IsCurrent;
+        public bool ShowButton => !IsCurrent;
+    }
 
     /// <summary>The versions of a re-plan that changed the plan a lot, to pick from; empty otherwise.</summary>
     public ObservableCollection<ReplanChoiceRow> ReplanChoices { get; } = [];
@@ -1070,9 +1123,11 @@ public sealed partial class FlightViewModel : ObservableObject
 
     private void ClearReplanChoices()
     {
-        if (ReplanChoices.Count == 0) return;
+        var wasHandOver = _choicesHandOver;
+        _choicesHandOver = false;
+        if (ReplanChoices.Count == 0 && !wasHandOver) return;
         ReplanChoices.Clear();
-        OnPropertyChanged(nameof(HasReplanChoices));
+        RefreshChoiceButtons();
     }
 
     /// <summary>Plans a landing again from the craft's orbit around the landing body. docs/MATH.md §2.9.</summary>

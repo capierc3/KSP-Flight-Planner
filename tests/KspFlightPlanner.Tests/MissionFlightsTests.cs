@@ -127,6 +127,71 @@ public sealed class MissionFlightsTests : IDisposable
     }
 
     [Fact]
+    public void A_stops_arrival_tilt_makes_the_trip_arrive_polar()
+    {
+        var steps = Steps(new("kerbin.surface"), new("minmus.lo", Arrival: new ArrivalLeg(90)));
+        Assert.Equal([MissionStepKind.Launch, MissionStepKind.Trip], steps.Select(s => s.Kind));
+        Assert.Equal(90, steps[1].ArrivalInclinationDeg);
+        Assert.Contains("polar", steps[1].Title);
+        var plans = MissionFlights.Plan(steps, 1, new MissionSituation("Kerbin", Circular("Kerbin", 80_000), false, Now), Context);
+        Show(steps, plans);
+        Assert.True(plans[0].IsPlanned, plans[0].Problem);
+        Assert.Equal(90, plans[0].EndOrbit!.InclinationDeg, 3.0);
+        // Without the tilt it comes in near Minmus's equator.
+        var flat = Steps(new("kerbin.surface"), new("minmus.lo"));
+        Assert.Null(flat[1].ArrivalInclinationDeg);
+        Assert.DoesNotContain("polar", flat[1].Title);
+    }
+
+    // ---------------- Traffic Control hand-over checks ----------------
+
+    private (MissionStep Step, MissionStepPlan Plan, MissionSituation Here) TripFrom(OrbitalElements orbit)
+    {
+        var step = Steps(new("kerbin.lo"), new("minmus.lo"))[0];
+        var here = new MissionSituation("Kerbin", orbit, false, Now);
+        return (step, MissionFlights.Plan([step], 0, here, Context)[0], here);
+    }
+
+    [Fact]
+    public void A_round_orbit_with_the_engines_off_can_be_handed_to_traffic_control()
+    {
+        var (step, plan, here) = TripFrom(Circular("Kerbin", 80_000));
+        var check = MissionTraffic.Check(step, plan, here, _bodies["Kerbin"], _bodies["Minmus"], thrustKn: 0, deltaV: 3_000);
+        Assert.True(check.CanStart, string.Join(" ", check.Problems));
+        Assert.Empty(check.Warnings);
+    }
+
+    [Fact]
+    public void Still_circularizing_warns_and_running_engines_or_a_low_periapsis_stop_the_hand_over()
+    {
+        var kerbin = _bodies["Kerbin"];
+        var r = kerbin.EquatorialRadiusM;
+        // 80 × 73 km: stable, but not round.
+        var oval = new OrbitalElements(r + 76_500, 3_500 / (r + 76_500), 0, 0, 0, 0.3, Now);
+        var (step, plan, here) = TripFrom(oval);
+        var check = MissionTraffic.Check(step, plan, here, kerbin, _bodies["Minmus"], thrustKn: 0, deltaV: 3_000);
+        Assert.True(check.CanStart, string.Join(" ", check.Problems));
+        Assert.Contains(check.Warnings, w => w.Contains("not round"));
+
+        var burning = MissionTraffic.Check(step, plan, here, kerbin, _bodies["Minmus"], thrustKn: 60, deltaV: 3_000);
+        Assert.Contains(burning.Problems, p => p.Contains("engines are running"));
+
+        var low = new OrbitalElements(r + 60_000, 20_000 / (r + 60_000), 0, 0, 0, 0.3, Now); // 40 × 80 km
+        var dipping = MissionTraffic.Check(step, plan, here with { Orbit = low }, kerbin, _bodies["Minmus"], thrustKn: 0, deltaV: 3_000);
+        Assert.Contains(dipping.Problems, p => p.Contains("atmosphere"));
+
+        var dry = MissionTraffic.Check(step, plan, here, kerbin, _bodies["Minmus"], thrustKn: 0, deltaV: 100);
+        Assert.Contains(dry.Problems, p => p.Contains("m/s"));
+    }
+
+    [Fact]
+    public void Launches_landings_and_releases_stay_by_hand()
+    {
+        var steps = Steps(new("kerbin.surface"), new("mun.surface"));
+        Assert.Equal([false, true, false], steps.Select(MissionTraffic.TrafficCanFly));
+    }
+
+    [Fact]
     public void An_orbit_change_raises_then_rounds_then_tilts_when_asked()
     {
         var step = new MissionStep(MissionStepKind.ChangeOrbit, "", "Kerbin", 1) { AltitudeM = 250_000, InclinationDeg = 10 };

@@ -98,6 +98,36 @@ public sealed partial class KspLink
 
     public Task<IList<string>> BackgroundTripsAsync() => CallAsync(c => Traffic<IList<string>>(c, "Routes"));
 
+    /// <summary>
+    /// A ship's background trip found by its save id (pid), so a rename doesn't lose it: the add-on's summary line and
+    /// its burns; null when the ship has no trip. Throws (as kRPC does) with an add-on too old to have PlannerTraffic.RouteOf.
+    /// </summary>
+    public Task<(string Summary, IReadOnlyList<(FlightBurn Burn, bool Done)> Burns)?> TripOfAsync(string saveVesselId) => CallAsync(c =>
+    {
+        var lines = Traffic<IList<string>>(c, "RouteOf", saveVesselId);
+        if (lines.Count == 0) return ((string, IReadOnlyList<(FlightBurn, bool)>)?)null;
+        var burns = new List<(FlightBurn, bool)>();
+        foreach (var line in lines.Skip(1))
+        {
+            var f = line.Split('\t', 6);
+            if (f.Length < 6) continue;
+            double D(int i) => double.Parse(f[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture);
+            burns.Add((new FlightBurn(f[5], D(0), new NodeBurn(D(1), D(2), D(3))), f[4] == "1"));
+        }
+        return (lines[0], (IReadOnlyList<(FlightBurn, bool)>)burns);
+    });
+
+    /// <summary>
+    /// The Δv a ship can burn now (by its save id): KSP's own figure for its burning stage when it's loaded ("stage"), else
+    /// the add-on's count from its engine and tanks ("tanks"); null when it isn't in the game. Throws with an older add-on.
+    /// </summary>
+    public Task<(double DeltaV, string Source)?> BurnableDeltaVAsync(string saveVesselId) => CallAsync(c =>
+    {
+        var f = Traffic<string>(c, "BurnableDeltaV", saveVesselId).Split('\t');
+        return f.Length >= 2 && double.TryParse(f[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dv)
+            ? (dv, f[1]) : ((double, string)?)null;
+    });
+
     /// <summary>What has happened on a ship's background trip, one line per event.</summary>
     public Task<IList<string>> BackgroundTripLogAsync(string vessel) => CallAsync(c => Traffic<IList<string>>(c, "RouteLog", vessel));
 

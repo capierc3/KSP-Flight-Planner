@@ -42,7 +42,8 @@ public static class RouteReplan
     /// Throws <see cref="ArgumentException"/> when it can't be planned at all from here, or no way fits the fuel.
     /// </summary>
     public static RouteTrip? Plan(CelestialBody shipBody, OrbitalElements ship, string shipName, CelestialBody targetBody, RendezvousTarget target,
-        IReadOnlyCollection<CelestialBody> bodies, double now, double leadS, out string? wait, string? way = null, double? deltaVLeft = null, bool margin = true)
+        IReadOnlyCollection<CelestialBody> bodies, double now, double leadS, out string? wait, string? way = null, double? deltaVLeft = null, bool margin = true,
+        bool toOrbit = false)
     {
         wait = null;
         if (target.Orbit.Eccentricity >= 1) throw new ArgumentException($"{target.Name} isn't on a closed orbit round {targetBody.Name}.");
@@ -67,7 +68,8 @@ public static class RouteReplan
         }
         else ways = [Around(shipBody, ship, shipName, targetBody, target, now, leadS, escaping)];
 
-        return Pick(ways, shipName, way, deltaVLeft, margin);
+        var picked = Pick(ways, shipName, way, deltaVLeft, margin);
+        return toOrbit ? picked with { Burns = OrbitTitles(picked.Burns, target.Name) } : picked;
     }
 
     /// <summary>
@@ -75,6 +77,21 @@ public static class RouteReplan
     /// fuel (with the margin, unless <paramref name="margin"/> is false: a relay's spacing trip), else the cheapest that
     /// fits, with a note saying why. Throws when none fits.
     /// </summary>
+    /// <summary>
+    /// A trip to an orbit is planned as a meeting with a point on it (<paramref name="orbit"/>, "the planned Minmus orbit"):
+    /// its meeting burns read as getting onto that orbit rather than meeting a craft ("Settle into the planned Minmus orbit"
+    /// for the match). Other burns (leaving, aiming, capture) keep their titles.
+    /// </summary>
+    public static IReadOnlyList<FlightBurn> OrbitTitles(IReadOnlyList<FlightBurn> burns, string orbit) =>
+        burns.Select(b => b.Kind switch
+        {
+            ManeuverKind.Transfer => b with { Title = $"Line up with {orbit}" },
+            ManeuverKind.MatchVelocity => b with { Title = $"Settle into {orbit}" },
+            ManeuverKind.Phasing => b with { Title = $"Phase for {orbit}" },
+            ManeuverKind.PlaneChange => b with { Title = $"Turn into {orbit}'s plane" },
+            _ => b,
+        }).ToList();
+
     private static RouteTrip Pick(List<RouteTrip> ways, string shipName, string? way, double? deltaVLeft, bool margin)
     {
         var asked = string.IsNullOrWhiteSpace(way) ? null

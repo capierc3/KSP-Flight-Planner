@@ -53,7 +53,9 @@ public sealed record ArrivalAim(double? InclinationDeg, Vector3d? PlaneNormal = 
         : Math.Abs(arrival.Path.InclinationDeg - InclinationDeg!.Value);
 
     /// <summary>"a 90° orbit", "Mun Station's orbit".</summary>
-    public string Text => PlaneNormal is null ? $"a {InclinationDeg:0.#}° orbit" : $"{PlaneName}'s orbit";
+    public string Text => PlaneNormal is null ? $"a {InclinationDeg:0.#}° orbit"
+        : PlaneName is { } n && n.EndsWith(" orbit", StringComparison.Ordinal) ? n // "the planned Minmus orbit", not "…orbit's orbit"
+        : $"{PlaneName}'s orbit";
 
     /// <summary>"inclined 90°", "in Mun Station's plane".</summary>
     public string Short => PlaneNormal is null ? $"inclined {InclinationDeg:0.#}°" : $"in {PlaneName}'s plane";
@@ -826,7 +828,8 @@ public static class Hops
         var arrival = follow(Kepler.ElementsFrom(new StateVector(best.At.Position, best.At.Velocity + best.Dv), mu, best.Ut), best.Ut)!;
         return (new FlightBurn(inclinationDeg.PlaneNormal is null
             ? $"Aim for a {inclinationDeg.InclinationDeg:0.#}° orbit of {destination.Name}"
-            : $"Aim for {inclinationDeg.Text} around {destination.Name}", best.Ut, NodeBurn.From(best.At, best.Dv))
+            : $"Aim for {inclinationDeg.Text}" + (inclinationDeg.Text.Contains(destination.Name, StringComparison.Ordinal) ? "" : $" around {destination.Name}"),
+            best.Ut, NodeBurn.From(best.At, best.Dv))
         {
             Note = $"Moves where you pass {destination.Name} so you arrive in {inclinationDeg.Text}: far cheaper than turning the orbit once there.",
         }, arrival);

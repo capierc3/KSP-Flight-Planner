@@ -241,4 +241,17 @@ public sealed class RouteReplanTests : IDisposable
 
         Assert.Throws<ArgumentException>(() => Plan("Kerbin", diving, out _));
     }
+
+    [Fact]
+    public void A_trip_to_an_orbit_reads_as_getting_onto_it_not_meeting_a_craft()
+    {
+        var kerbin = Body("Kerbin");
+        var relay = Round("Kerbin", 700_000);
+        var slot = new RendezvousTarget("the planned Kerbin orbit", Round("Kerbin", 750_000) with { MeanAnomalyAtEpochRad = 2 });
+        var trip = RouteReplan.Plan(kerbin, relay, "KRS-01", kerbin, slot, _bodies, Now, Lead, out _, toOrbit: true)!;
+        Assert.DoesNotContain(trip.Burns, b => b.Title.StartsWith("Match velocity") || b.Title.StartsWith("Transfer burn"));
+        Assert.Equal("Settle into the planned Kerbin orbit", trip.Burns[^1].Title);
+        Assert.Equal("the planned Minmus orbit", new ArrivalAim(90, new Vector3d(0, 0, 1), "the planned Minmus orbit").Text);
+        Assert.Equal("Mun Station's orbit", new ArrivalAim(90, new Vector3d(0, 0, 1), "Mun Station").Text);
+    }
 }

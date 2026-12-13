@@ -251,6 +251,9 @@ public sealed partial class MissionBuilderViewModel : ObservableObject, IFlagOwn
             var earlier = _missionId is { } mid ? _flights.GetAll().Where(f => f.MissionId == mid).ToList() : [];
             FlightCraft? Chosen(string tag) => earlier.Select(f => f.VesselTag == tag && f.Craft is not null ? f.Craft : f.Vessels.FirstOrDefault(v => v.Tag == tag)?.Craft)
                 .FirstOrDefault(c => c is not null);
+            // Steps set to Traffic Control there stay so (the same stop, kind and event).
+            var traffic = earlier.SelectMany(f => f.Steps).Where(s => s.ByTraffic).Select(s => (s.StopIndex, s.Kind, s.EventIndex)).ToHashSet();
+            steps = steps.Select(s => traffic.Contains((s.StopIndex, s.Kind, s.EventIndex)) && MissionTraffic.TrafficCanFly(s) ? s with { ByTraffic = true } : s).ToList();
             var vessels = definition.AllVessels.Select(v => new FlightVessel(v.Tag, v.Name,
                 v.SaveVesselId is { } id ? new FlightCraft(_sync?.FindVessel(id)?.Name ?? v.Name, id) : Chosen(v.Tag))).ToList();
             var craft = vessels.First(v => v.Tag == tag).Craft

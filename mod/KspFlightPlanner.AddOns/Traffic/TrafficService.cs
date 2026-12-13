@@ -403,6 +403,59 @@ namespace KspFlightPlanner.Traffic
             return scenario == null ? new List<string>() : scenario.Routes.Select(r => r.Summary()).ToList();
         }
 
+        /// <summary>
+        /// A ship's route found by the ship itself rather than its name (it may have been renamed since it was handed over):
+        /// <paramref name="vesselId"/> is the vessel's id as the save writes it (pid, a Guid). Empty when it has none. Else
+        /// the first line is the route's summary (as <see cref="Routes"/>), then one line per burn, tab-separated: game
+        /// time, prograde, normal and radial Δv (m/s), 1 if made (else 0), and its title. The ship's name now is the
+        /// summary's start, up to " → ".
+        /// </summary>
+        [KRPCProcedure]
+        public static IList<string> RouteOf(string vesselId)
+        {
+            var list = new List<string>();
+            var scenario = TrafficScenario.Instance;
+            if (scenario == null) return list;
+            Guid id;
+            try { id = new Guid(vesselId ?? ""); }
+            catch (FormatException) { throw new ArgumentException("\"" + vesselId + "\" isn't a vessel id."); }
+            var ship = FlightGlobals.Vessels.FirstOrDefault(v => v != null && v.id == id);
+            if (ship == null) return list;
+            var route = scenario.Routes.LastOrDefault(r => r.VesselId == ship.persistentId);
+            if (route == null) return list;
+            list.Add(route.Summary());
+            foreach (var b in route.Burns)
+                list.Add(string.Join(Tab, new[] { R(b.Ut), R(b.Prograde), R(b.Normal), R(b.Radial), b.Done ? "1" : "0", b.Title ?? "" }));
+            return list;
+        }
+
+        /// <summary>
+        /// The Δv a ship can burn now, found by its save id (pid): for a loaded ship, KSP's own figure for the stage it
+        /// burns on (the operating stage, else the next one with Δv, vacuum), as the staging list shows it; otherwise the
+        /// add-on's own count from its main engine and tanks. Two tab-separated fields: the Δv (m/s) and "stage" or "tanks".
+        /// Empty when the ship isn't in the game.
+        /// </summary>
+        [KRPCProcedure]
+        public static string BurnableDeltaV(string vesselId)
+        {
+            Guid id;
+            try { id = new Guid(vesselId ?? ""); }
+            catch (FormatException) { throw new ArgumentException("\"" + vesselId + "\" isn't a vessel id."); }
+            var ship = FlightGlobals.Vessels.FirstOrDefault(v => v != null && v.id == id);
+            if (ship == null) return "";
+            var dv = ship.loaded ? ship.VesselDeltaV : null;
+            if (dv != null && dv.IsReady)
+            {
+                var operating = dv.OperatingStageInfo;
+                var stage = operating != null && operating.Count > 0 ? operating.OrderByDescending(s => s.deltaVinVac).First() : null;
+                // Nothing burning yet: the next stage down (staging counts down) that has Δv.
+                for (var i = ship.currentStage; stage == null && i >= 0; i--)
+                    if (dv.GetStage(i) is DeltaVStageInfo next && next.deltaVinVac > 0) stage = next;
+                if (stage != null) return R(stage.deltaVinVac) + Tab + "stage";
+            }
+            return R(Ships.DeltaVLeft(ship, out _)) + Tab + "tanks";
+        }
+
         /// <summary>What happened on a ship's route so far, one line per event.</summary>
         [KRPCProcedure]
         public static IList<string> RouteLog(string vessel)

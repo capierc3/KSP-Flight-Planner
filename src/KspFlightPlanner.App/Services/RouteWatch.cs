@@ -121,7 +121,7 @@ public sealed class RouteWatch
                 // measures it against that point, so the new plan lands exactly there. A spacing trip counts its fuel
                 // with no margin, as it was planned (docs/RELAY-KEEPING.md).
                 var trip = RouteReplan.Plan(shipBody, r.ShipOrbit, r.Vessel, targetBody, new RendezvousTarget(r.Target, r.TargetOrbit), all, r.Now, LeadS, out var wait,
-                    r.Way, r.DeltaVLeft, margin: r.Kind != "spacing");
+                    r.Way, r.DeltaVLeft, margin: r.Kind != "spacing", toOrbit: r.ToOrbit);
                 return (trip, wait);
             });
         }

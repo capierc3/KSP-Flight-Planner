@@ -33,6 +33,9 @@ public sealed record LiveGame(double Ut, IReadOnlyList<LiveVessel>? Vessels, str
     /// <summary>The vessel being flown's mass and running engines; null outside flight.</summary>
     public LiveEngine? ActiveEngine { get; init; }
 
+    /// <summary>The thrust the vessel being flown's engines are making right now (kN); null when not known.</summary>
+    public double? ActiveThrustKn { get; init; }
+
     /// <summary>Time warp now (1 when not warping).</summary>
     public double WarpRate { get; init; } = 1;
 

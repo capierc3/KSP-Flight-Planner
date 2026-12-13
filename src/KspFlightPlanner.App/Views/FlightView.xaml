@@ -42,11 +42,14 @@
             </DockPanel>
         </Border>
 
-        <TextBlock DockPanel.Dock="Top" Text="{Binding NoSelectionText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,18,0"
+        <!-- Everything under the game line scrolls as one page: the flight, its steps and choices, and its burns -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+        <TextBlock Text="{Binding NoSelectionText}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,18,0"
                    Visibility="{Binding HasNoSelection, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- The flight -->
-        <StackPanel DockPanel.Dock="Top" Margin="0,0,18,0" Visibility="{Binding HasFlight, Converter={StaticResource BoolToVisibility}}">
+        <StackPanel Margin="0,0,18,0" Visibility="{Binding HasFlight, Converter={StaticResource BoolToVisibility}}">
             <TextBlock Text="{Binding SelectedFlight.Name}" Style="{StaticResource SectionHeader}" Margin="0" />
             <TextBlock Text="{Binding KindText}" Style="{StaticResource Note}" TextWrapping="Wrap" />
 
@@ -133,6 +136,23 @@
                     <TextBlock Text="Steps" Style="{StaticResource SectionHeader}" Margin="0" VerticalAlignment="Center" />
                 </DockPanel>
                 <TextBlock Text="{Binding MissionTotalText}" Style="{StaticResource Note}" Margin="0,2,0,4" />
+                <!-- Traffic Control: the step being flown is handed to the game only when the player says so -->
+                <Border Margin="0,0,0,6" Padding="8,5" BorderThickness="1" CornerRadius="3" BorderBrush="#5539A0FF" Background="#1439A0FF"
+                        Visibility="{Binding HasTrafficText, Converter={StaticResource BoolToVisibility}}">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Hand over to Traffic Control" Command="{Binding HandOverCommand}" Style="{StaticResource AccentButtonStyle}" Padding="10,2"
+                                    AutomationProperties.Name="Hand over to Traffic Control"
+                                    Visibility="{Binding ShowHandOver, Converter={StaticResource BoolToVisibility}}"
+                                    ToolTip="Plan this step again from where the craft really is, check it, and hand it to a Traffic Controller in the game" />
+                            <Button Content="Take back" Command="{Binding TakeBackCommand}" Padding="10,2" Margin="6,0,0,0"
+                                    AutomationProperties.Name="Take back from Traffic Control"
+                                    Visibility="{Binding IsTrafficFlying, Converter={StaticResource BoolToVisibility}}"
+                                    ToolTip="Stop Traffic Control's trip: the craft stays on the orbit it's on and you fly the step" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding TrafficText}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    </DockPanel>
+                </Border>
                 <ItemsControl ItemsSource="{Binding MissionSteps}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -152,6 +172,12 @@
                                 </Border.Style>
                                 <StackPanel>
                                     <DockPanel>
+                                        <ToggleButton DockPanel.Dock="Right" Content="{Binding ControlText}" IsChecked="{Binding ByTraffic, Mode=OneWay}"
+                                                      Command="{Binding DataContext.ToggleTrafficCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                      CommandParameter="{Binding}" Width="104" Margin="8,0,0,0" Padding="4,0" FontSize="11"
+                                                      AutomationProperties.Name="{Binding Number, StringFormat='Step {0} control'}"
+                                                      Visibility="{Binding CanTraffic, Converter={StaticResource BoolToVisibility}}"
+                                                      ToolTip="Who flies this step: you, or a Traffic Controller in the game once you hand it over" />
                                         <TextBlock DockPanel.Dock="Right" Text="{Binding DeltaV}" Style="{StaticResource Value}" Margin="8,0,0,0" />
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="{Binding Number, StringFormat='{}{0}.'}" Width="22" />
@@ -221,19 +247,40 @@
                     <ItemsControl ItemsSource="{Binding ReplanChoices}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <DockPanel Margin="0,0,0,4">
-                                    <Button DockPanel.Dock="Right" Content="Use this" Padding="10,2" VerticalAlignment="Center"
-                                            Command="{Binding DataContext.UseReplanChoiceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                            CommandParameter="{Binding}" />
-                                    <StackPanel Margin="0,0,8,0">
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </DockPanel>
+                                <Border Padding="6,4" Margin="0,0,0,4" CornerRadius="3" BorderThickness="1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="Transparent" />
+                                            <Style.Triggers>
+                                                <!-- A version that fails a hand-over check: red, its button off -->
+                                                <DataTrigger Binding="{Binding HasProblem}" Value="True">
+                                                    <Setter Property="Background" Value="#1FE53935" />
+                                                    <Setter Property="BorderBrush" Value="#66E53935" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="{Binding DataContext.ChoiceButtonText, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Padding="10,2" VerticalAlignment="Center"
+                                                Command="{Binding DataContext.UseReplanChoiceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}" Visibility="{Binding ShowButton, Converter={StaticResource BoolToVisibility}}" />
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource StateChip}" Background="#2239A0FF" VerticalAlignment="Center"
+                                                Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}"
+                                                ToolTip="Traffic Control is flying this plan already">
+                                            <TextBlock Text="Flying now" FontSize="11" />
+                                        </Border>
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Problem}" Foreground="#FFFF5252" TextWrapping="Wrap"
+                                                       Visibility="{Binding HasProblem, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Content="Keep the old burns" Command="{Binding KeepOldBurnsCommand}" HorizontalAlignment="Left" Padding="10,2" Margin="0,2,0,0" />
+                    <Button Content="{Binding KeepChoiceText}" Command="{Binding KeepOldBurnsCommand}" HorizontalAlignment="Left" Padding="10,2" Margin="0,2,0,0" />
                 </StackPanel>
             </Border>
 
@@ -251,8 +298,7 @@
         </StackPanel>
 
         <!-- Burn list -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding HasFlight, Converter={StaticResource BoolToVisibility}}">
-            <ItemsControl ItemsSource="{Binding Burns}" Margin="0,0,18,0">
+            <ItemsControl ItemsSource="{Binding Burns}" Margin="0,0,18,0" Visibility="{Binding HasFlight, Converter={StaticResource BoolToVisibility}}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,8">
@@ -300,6 +346,7 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+        </StackPanel>
         </ScrollViewer>
     </DockPanel>
 </UserControl>

@@ -145,6 +145,17 @@ public sealed record Flight
     public IReadOnlyList<MissionStepPlan> StepPlans { get; init; } = [];
 
     /// <summary>
+    /// The step a Traffic Controller in the game is flying now (handed over by the player, or carried on from the step
+    /// before it flew), and the ship's name there; null when the player is flying. The step moves on only when the add-on
+    /// says the trip is over (docs/ROCKETS-AND-MISSIONS.md, "Steps flown by Traffic Control").
+    /// </summary>
+    public int? TrafficStep { get; init; }
+    public string? TrafficVessel { get; init; }
+
+    /// <summary>The save id (pid) of the ship Traffic Control flies the step with: its trip is followed by this, so a rename doesn't lose it.</summary>
+    public string? TrafficVesselId { get; init; }
+
+    /// <summary>
     /// A mission's vessels by tag, with the craft each is in the game (null until linked or chosen). <see cref="Craft"/> and
     /// <see cref="VesselTag"/> are the step being flown's vessel.
     /// </summary>
