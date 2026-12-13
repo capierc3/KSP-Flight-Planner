@@ -36,19 +36,58 @@ public sealed class VesselsViewModel : ObservableObject
 {
     private readonly SaveSync _sync;
     private readonly DesignLibrary _designs;
+    private readonly VesselProfiles? _profiles;
     private object? _detail;
     private string? _selectedId;
     private bool _showAll;
+    private string _search = "";
+    private string _groupBy = GroupByBody;
+    private string _roleFilter = AllRoles;
+    private IReadOnlyList<string> _roleFilters = [AllRoles];
+    private bool _keepDetail;
 
-    public VesselsViewModel(SaveSync sync, DesignLibrary designs)
+    public const string GroupByBody = "Body";
+    public const string GroupByRole = "Role";
+    public const string AllRoles = "All roles";
+
+    /// <param name="profiles">The player's roles, notes and pictures; null leaves them out.</param>
+    public VesselsViewModel(SaveSync sync, DesignLibrary designs, VesselProfiles? profiles = null)
     {
         _sync = sync;
         _designs = designs;
+        _profiles = profiles;
         sync.PropertyChanged += OnSourceChanged;
         sync.Parts.PropertyChanged += OnSourceChanged;
         designs.PropertyChanged += OnSourceChanged;
+        // A new role shows in the tree at once; the page being edited stays as it is.
+        if (profiles is not null) profiles.Changed += _ =>
+        {
+            _keepDetail = true;
+            try { Rebuild(); } finally { _keepDetail = false; }
+        };
         Rebuild();
     }
+
+    /// <summary>Only vessels whose name or role has this in it (and designs whose name has).</summary>
+    public string Search { get => _search; set { if (SetProperty(ref _search, value ?? "")) Rebuild(); } }
+
+    public IReadOnlyList<string> GroupByChoices { get; } = [GroupByBody, GroupByRole];
+
+    /// <summary>The vessels grouped by the body they're at, or by role.</summary>
+    public string GroupBy { get => _groupBy; set { if (SetProperty(ref _groupBy, value ?? GroupByBody)) Rebuild(); } }
+
+    /// <summary>The roles in the save to filter on, "All roles" first.</summary>
+    public IReadOnlyList<string> RoleFilters { get => _roleFilters; private set => SetProperty(ref _roleFilters, value); }
+
+    public string RoleFilter { get => _roleFilter; set { if (SetProperty(ref _roleFilter, value ?? AllRoles)) Rebuild(); } }
+
+    private string RoleOf(SavedVessel v) => _profiles?.RoleOf(v) ?? VesselProfiles.KspType(v);
+
+    private bool Matches(SavedVessel v) =>
+        (_roleFilter == AllRoles || string.Equals(RoleOf(v), _roleFilter, StringComparison.OrdinalIgnoreCase))
+        && (_search.Trim() is not { Length: > 0 } text
+            || v.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+            || RoleOf(v).Contains(text, StringComparison.OrdinalIgnoreCase));
 
     public ObservableCollection<VesselTreeItem> Tree { get; } = [];
 
@@ -60,11 +99,16 @@ public sealed class VesselsViewModel : ObservableObject
 
     public string Empty => _sync.Save is null
         ? "No KSP save is linked. Choose your KSP folder and save in File › Settings."
-        : "No vessels here yet." + (ShowAll ? "" : " Tick \"Show debris, asteroids & flags\" to see everything in the save.");
+        : _search.Trim().Length > 0 || _roleFilter != AllRoles
+            ? "Nothing matches the search and role."
+            : "No vessels here yet." + (ShowAll ? "" : " Tick \"Show debris, asteroids & flags\" to see everything in the save.");
 
     public bool IsEmpty => Tree.Count == 0;
 
     public string PartDataSummary => _sync.Parts.Summary;
+
+    /// <summary>KSP's screenshot folder (F1 saves there), where Add picture… starts; null if the KSP folder isn't set.</summary>
+    public string? ScreenshotsFolder => _sync.InstallPath is { } install ? System.IO.Path.Combine(install, "Screenshots") : null;
 
     /// <summary>A vessel's logged flights, newest first (set by the app; none without it).</summary>
     public Func<SavedVessel, IReadOnlyList<FlightLogSummary>> FlightsOf { get; set; } = _ => [];
@@ -116,13 +160,16 @@ public sealed class VesselsViewModel : ObservableObject
         }
         if (item?.Vessel is not { } vessel) return;
         _selectedId = vessel.Id;
-        var radius = vessel.Orbit?.BodyName is { } body && _sync.StockBodies().TryGetValue(body, out var b) ? b.EquatorialRadiusM : (double?)null;
+        var orbited = vessel.Orbit?.BodyName is { } body && _sync.StockBodies().TryGetValue(body, out var b) ? b : null;
+        var radius = orbited?.EquatorialRadiusM;
         var stack = vessel.DockedInId is { } stackId ? _sync.FindVessel(stackId) : null;
         var piece = stack is null ? null : _sync.DockedIn(stack).FirstOrDefault(p => p.Craft.Id == vessel.Id);
         var docked = piece is null ? [] : _sync.DockedIn(vessel);
-        Detail = new VesselDetailViewModel(vessel, _sync.Save!.Ut, _sync.Parts.Catalog, radius, FlightsOf(vessel), piece is null ? null : stack!.Name)
+        Detail = new VesselDetailViewModel(vessel, _sync.Save!.Ut, _sync.Parts.Catalog, radius, FlightsOf(vessel), piece is null ? null : stack!.Name,
+            _profiles, _sync.Save.Title)
         {
             OpenLogCommand = new RelayCommand<VesselFlightRow>(row => OpenLogRequested?.Invoke(row.Id)),
+            BodyColor = orbited?.Color,
             MakeMissionCommand = vessel.Type is "Debris" or "Flag" or "SpaceObject" ? null : new RelayCommand(() => MakeMissionRequested?.Invoke(vessel.Id)),
             DockedNote = piece is not null
                 ? $"Docked at {stack!.Name}. Its parts, fuel and engines are shown on their own, as they'll be once it undocks."
@@ -159,26 +206,41 @@ public sealed class VesselsViewModel : ObservableObject
         if (save is not null)
         {
             var inFlight = new VesselTreeItem("In flight", "", "");
-            var shown = save.Vessels.Where(v => ShowAll || SaveImport.IsUsuallyWanted(v));
-            foreach (var group in shown.GroupBy(v => v.Orbit?.BodyName ?? "Unknown").OrderBy(g => BodyOrder(g.Key)))
+            var shown = save.Vessels.Where(v => ShowAll || SaveImport.IsUsuallyWanted(v)).ToList();
+            var roles = shown.Concat(shown.SelectMany(v => _sync.DockedIn(v).Select(p => p.Craft))).Select(RoleOf)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            RoleFilters = [AllRoles, .. roles];
+            if (_roleFilter != AllRoles && !roles.Contains(_roleFilter, StringComparer.OrdinalIgnoreCase))
             {
-                var body = new VesselTreeItem(group.Key, group.Count() == 1 ? "1 vessel" : $"{group.Count()} vessels", "●");
-                foreach (var v in group.OrderBy(v => v.Type).ThenBy(v => v.Name))
+                _roleFilter = AllRoles;
+                OnPropertyChanged(nameof(RoleFilter));
+            }
+            // A vessel is listed if it or one of the craft docked into it fits the search and role.
+            var listed = shown.Where(v => Matches(v) || _sync.DockedIn(v).Any(p => Matches(p.Craft))).ToList();
+            var byRole = _groupBy == GroupByRole;
+            var groups = byRole
+                ? listed.GroupBy(RoleOf, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                : listed.GroupBy(v => v.Orbit?.BodyName ?? "Unknown").OrderBy(g => BodyOrder(g.Key));
+            foreach (var group in groups)
+            {
+                var head = new VesselTreeItem(group.Key, group.Count() == 1 ? "1 vessel" : $"{group.Count()} vessels", byRole ? "■" : "●");
+                foreach (var v in byRole ? group.OrderBy(v => v.Name) : group.OrderBy(RoleOf).ThenBy(v => v.Name))
                 {
                     var report = VesselAnalysis.Analyze(v, catalog);
                     var dv = report.Engines.Any(e => e.CountedForDeltaV) ? $" · {Units.Dv(report.DeltaVVacuum)}" : "";
-                    var item = new VesselTreeItem(v.Name, $"{SaveImport.TypeText(v.Type)} · {Situation(v.Situation)}{dv}", "◇", v);
+                    var place = byRole ? $"{Situation(v.Situation)} {v.Orbit?.BodyName}".TrimEnd() : Situation(v.Situation);
+                    var item = new VesselTreeItem(v.Name, $"{RoleOf(v)} · {place}{dv}", "◇", v);
                     // The vessels docked into it, each on its own: a craft of its own, or a part of the stack.
                     foreach (var piece in _sync.DockedIn(v))
                     {
                         var own = VesselAnalysis.Analyze(piece.Craft, catalog);
                         var pieceDv = own.Engines.Any(e => e.CountedForDeltaV) ? $" · {Units.Dv(own.DeltaVVacuum)}" : "";
-                        var role = piece.IsCraft(_sync.DockedChoice(piece.Name)) ? "docked craft" : "station part";
-                        item.Children.Add(new VesselTreeItem(piece.Name, $"{SaveImport.TypeText(piece.Type)} · {role}{pieceDv}", "⧉", piece.Craft));
+                        var docked = piece.IsCraft(_sync.DockedChoice(piece.Name)) ? "docked craft" : "station part";
+                        item.Children.Add(new VesselTreeItem(piece.Name, $"{RoleOf(piece.Craft)} · {docked}{pieceDv}", "⧉", piece.Craft));
                     }
-                    body.Children.Add(item);
+                    head.Children.Add(item);
                 }
-                inFlight.Children.Add(body);
+                inFlight.Children.Add(head);
             }
             if (inFlight.Children.Count > 0) Tree.Add(inFlight);
         }
@@ -192,6 +254,7 @@ public sealed class VesselsViewModel : ObservableObject
                 foreach (var design in facility)
                 {
                     if (design.Report is not { } report) continue;
+                    if (_search.Trim() is { Length: > 0 } text && !design.Title.Contains(text, StringComparison.OrdinalIgnoreCase)) continue;
                     var dv = report.Stages.Count > 0 ? $"{Units.Dv(report.TotalDeltaVVacuum)} · {StageCount(report)} · " : "";
                     building.Children.Add(new VesselTreeItem(design.Title, $"{dv}{Units.Tonnes(report.LaunchMassT)}", "◇", craft: design.File));
                 }
@@ -205,9 +268,9 @@ public sealed class VesselsViewModel : ObservableObject
         if (selected is not null)
         {
             selected.IsSelected = true;
-            Select(selected);
+            if (!(_keepDetail && selected.Key == _selectedId)) Select(selected);
         }
-        else Detail = null;
+        else if (!_keepDetail) Detail = null;
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(Empty));
         OnPropertyChanged(nameof(PartDataSummary));
@@ -244,143 +307,6 @@ public sealed record VesselFlightRow(long Id, string Heading, string Day, string
 public sealed record CountsAsOption(string Name, bool? Choice)
 {
     public override string ToString() => Name;
-}
-
-/// <summary>Everything about one vessel: status, Δv, fuel, engines, parts, and its logged flights.</summary>
-public sealed class VesselDetailViewModel
-{
-    private CountsAsOption? _countsAs;
-
-    /// <summary>What's docked: where this vessel is docked, or what's docked into it. Null when nothing is.</summary>
-    public string? DockedNote { get; init; }
-
-    public bool HasDockedNote => DockedNote is not null;
-
-    /// <summary>For a vessel docked into another: what it can count as (empty otherwise).</summary>
-    public IReadOnlyList<CountsAsOption> CountsAsChoices { get; init; } = [];
-
-    public bool IsDockedPiece => CountsAsChoices.Count > 0;
-
-    /// <summary>What it counts as now; picking another stores it.</summary>
-    public CountsAsOption? CountsAs
-    {
-        get => _countsAs;
-        set
-        {
-            if (value is null || value == _countsAs) return;
-            var first = _countsAs is null;
-            _countsAs = value;
-            if (!first) SetCountsAs?.Invoke(value.Choice);
-        }
-    }
-
-    public Action<bool?>? SetCountsAs { get; init; }
-
-    /// <param name="bodyRadiusM">Radius of the body it orbits, to show altitudes; null if unknown.</param>
-    /// <param name="flights">Its flights in the flight log, newest first.</param>
-    /// <param name="dockedAt">The station it's docked at, if it's docked into one; null otherwise.</param>
-    public VesselDetailViewModel(SavedVessel vessel, double saveUt, PartCatalog catalog, double? bodyRadiusM,
-        IReadOnlyList<FlightLogSummary>? flights = null, string? dockedAt = null)
-    {
-        Flights = (flights ?? []).Select(l => new FlightLogItem(l))
-            .Select(i => new VesselFlightRow(i.Id, i.Rocket == vessel.Name ? i.Outcome : $"{i.Outcome} · as {i.Rocket}", i.LaunchDay, i.Figures, i.Launched))
-            .ToList();
-
-        var report = VesselAnalysis.Analyze(vessel, catalog);
-        var calendar = GameCalendar.Kerbin;
-        var body = vessel.Orbit?.BodyName ?? "?";
-
-        Title = vessel.Name;
-        // Docked: say so first; where the stack is still follows (the docked piece shares its orbit).
-        var where = $"{VesselsViewModel.Situation(vessel.Situation)} {body}";
-        if (dockedAt is not null) where = $"docked at {dockedAt}, {where}";
-        Subtitle = $"{Capitalize(SaveImport.TypeText(vessel.Type))} · {where}";
-        HasEngines = report.Engines.Any(e => e.CountedForDeltaV);
-        DeltaV = HasEngines ? Units.Dv(report.DeltaVVacuum) : "—";
-        DeltaVNote = HasEngines
-            ? $"in vacuum, all engines together at Isp {report.EffectiveIspS:0} s"
-            : report.Engines.Count > 0 ? "no engine that works in a vacuum" : "no engines";
-
-        var propulsion = new List<Fact>
-        {
-            new("Mass now (wet)", Units.Tonnes(report.WetMassT)),
-            new("Dry mass", Units.Tonnes(report.DryMassT)),
-            new("Propellant", Units.Tonnes(report.PropellantMassT)),
-        };
-        if (HasEngines)
-        {
-            var limited = report.ThrustKn < report.FullThrustKn - 1e-9;
-            propulsion.Add(new("Thrust (vacuum)", limited
-                ? $"{report.ThrustKn:0.###} kN with limiters  ({report.FullThrustKn:0.###} kN full)"
-                : $"{report.FullThrustKn:0.###} kN"));
-            propulsion.Add(new("Acceleration at start", $"{report.Acceleration:0.00} m/s²  ({report.Acceleration / VesselAnalysis.G0:0.000} g)"));
-            propulsion.Add(new("Burn time for all of it", limited
-                ? $"{Units.Duration(report.BurnTimeS)} with limiters  ({Units.Duration(report.BurnTimeS * report.ThrustKn / report.FullThrustKn)} full)"
-                : Units.Duration(report.BurnTimeS)));
-        }
-        Propulsion = propulsion;
-
-        Resources = report.Resources
-            .Select(r => new ResourceRow(r.DisplayName, $"{r.Amount:#,0.##} / {r.MaxAmount:#,0.##}", r.Fraction, $"{r.Fraction:0%}",
-                r.MassT > 0 ? Units.Tonnes(r.MassT) : "—"))
-            .ToList();
-        Engines = report.Engines
-            .Select(e => new EngineRow(
-                $"{e.Count} × {e.Title}",
-                $"{e.MaxThrustKn * e.Count:0.###} kN",
-                e.ThrustLimitPercent < 100 ? $"{e.ThrustLimitPercent:0.#} %" : "—",
-                e.IspSeaLevelS > 0 ? $"{e.IspVacuumS:0} / {e.IspSeaLevelS:0} s" : $"{e.IspVacuumS:0} s",
-                string.Join(" + ", e.Propellants.Select(p => catalog.DisplayName(p.Name))),
-                e.CountedForDeltaV))
-            .ToList();
-        Notes = report.Notes;
-
-        var status = new List<Fact> { new("Situation", Capitalize(where)) };
-        if (vessel.IsOrbiting && vessel.Orbit is { } o && bodyRadiusM is { } radius)
-        {
-            status.Add(new("Periapsis × apoapsis", $"{Units.Km(o.SemiMajorAxisM * (1 - o.Eccentricity) - radius)} × " +
-                                                   Units.Km(o.SemiMajorAxisM * (1 + o.Eccentricity) - radius)));
-            status.Add(new("Inclination", Units.Degrees(Math.Round(o.InclinationDeg, 2))));
-        }
-        if (vessel.LaunchUt > 0) status.Add(new("Launched", calendar.FormatDate(vessel.LaunchUt)));
-        if (vessel.MissionTimeS > 0) status.Add(new("Mission time", calendar.FormatDuration(vessel.MissionTimeS)));
-        var crew = vessel.Crew.ToList();
-        status.Add(new("Crew", crew.Count == 0 ? "None (uncrewed)" : string.Join(", ", crew)));
-        status.Add(new("Save read at", calendar.FormatDate(saveUt)));
-        Status = status;
-
-        Parts = report.Parts.Select(p => new Fact(p.Title, $"× {p.Count}")).ToList();
-        PartsTitle = $"Parts ({vessel.Parts.Count})";
-    }
-
-    public string Title { get; }
-    public string Subtitle { get; }
-    public bool HasEngines { get; }
-    public string DeltaV { get; }
-    public string DeltaVNote { get; }
-    public IReadOnlyList<Fact> Propulsion { get; }
-    public IReadOnlyList<ResourceRow> Resources { get; }
-    public bool HasResources => Resources.Count > 0;
-    public IReadOnlyList<EngineRow> Engines { get; }
-    public bool HasEngineRows => Engines.Count > 0;
-    public IReadOnlyList<string> Notes { get; }
-    public bool HasNotes => Notes.Count > 0;
-    public IReadOnlyList<Fact> Status { get; }
-    public IReadOnlyList<Fact> Parts { get; }
-    public string PartsTitle { get; }
-
-    public IReadOnlyList<VesselFlightRow> Flights { get; }
-    public bool HasFlights => Flights.Count > 0;
-    public string FlightsTitle => Flights.Count == 0 ? "Flight log" : $"Flight log ({Flights.Count})";
-
-    /// <summary>Opens a flight in the Flight log and Flight report (set by the Vessels pane).</summary>
-    public RelayCommand<VesselFlightRow>? OpenLogCommand { get; init; }
-
-    /// <summary>Writes up a mission this craft is flying (set by the Vessels pane; null for debris and flags).</summary>
-    public RelayCommand? MakeMissionCommand { get; init; }
-    public bool CanMakeMission => MakeMissionCommand is not null;
-
-    private static string Capitalize(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 }
 
 /// <summary>One stage row of a design, in firing order.</summary>

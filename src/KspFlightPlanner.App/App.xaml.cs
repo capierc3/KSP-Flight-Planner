@@ -78,7 +78,7 @@ public partial class App : Application
             };
             recorder.LogsChanged += mission.RefreshFlown;
             // A vessel's page lists its flights: found by launch time, so they follow it through renames (or tagged by hand).
-            var vessels = new VesselsViewModel(sync, designs)
+            var vessels = new VesselsViewModel(sync, designs, new VesselProfiles(new VesselProfileRepository(database), sync))
             {
                 FlightsOf = v => sync.Save is { } save ? Core.Ksp.FlightLogs.LogsOf(v, save, logs.GetAll()).ToList() : [],
             };

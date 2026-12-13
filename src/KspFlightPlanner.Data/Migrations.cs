@@ -480,6 +480,20 @@ internal static class Migrations
             PRIMARY KEY (ksp_save, body_name)
         );
 
+        -- The player's own say on a vessel in a save (docs/VESSELS.md): what it's for (its role; NULL = KSP's type), notes,
+        -- and a picture. Keyed by the vessel's save id (pid); the name is kept so it can be found again after a re-dock.
+        CREATE TABLE vessel_profiles (
+            ksp_save      TEXT NOT NULL,
+            vessel_id     TEXT NOT NULL,
+            vessel_name   TEXT NOT NULL,
+            role          TEXT,
+            notes         TEXT,
+            image         BLOB,
+            image_name    TEXT,
+            updated_utc   TEXT NOT NULL,
+            PRIMARY KEY (ksp_save, vessel_id)
+        );
+
         -- The game's anomalies (every body's surface objects), fetched through the add-on once per save.
         CREATE TABLE survey_anomalies (
             ksp_save      TEXT NOT NULL,

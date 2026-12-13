@@ -94,6 +94,7 @@ public sealed class PlannerDatabase
         "survey_maps",
         "science_catalogs",
         "science_biome_maps",
+        "vessel_profiles",
         // Read from the KSP install rather than typed in, but kept so a rebuild doesn't need KSP to be there.
         "ksp_resources",
         "ksp_parts",

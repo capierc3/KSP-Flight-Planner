@@ -7,6 +7,21 @@
 
     <!-- Vessels in the linked save and saved designs; the selected one opens in the Vessel document. -->
     <DockPanel Margin="12,10">
+        <TextBox DockPanel.Dock="Top" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=200}" Margin="0,0,0,6"
+                 AutomationProperties.Name="Search vessels" ToolTip="Find a vessel by its name or role, or a design by its name" />
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ComboBox ItemsSource="{Binding RoleFilters}" SelectedItem="{Binding RoleFilter}" AutomationProperties.Name="Role filter"
+                      ToolTip="Only vessels with this role (yours, or KSP's type where you haven't set one)" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <TextBlock Text="Group by" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ComboBox ItemsSource="{Binding GroupByChoices}" SelectedItem="{Binding GroupBy}" Width="80" AutomationProperties.Name="Group by" />
+            </StackPanel>
+        </Grid>
         <CheckBox DockPanel.Dock="Top" Content="Show debris, asteroids &amp; flags" IsChecked="{Binding ShowAll}" Margin="0,0,0,6" />
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding PartDataSummary}" Style="{StaticResource Note}" Margin="0,8,0,0" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding Empty}" Style="{StaticResource Note}" Margin="0,6,0,0"

@@ -1,0 +1,94 @@
+using System.ComponentModel;
+using KspFlightPlanner.Core.Ksp;
+using KspFlightPlanner.Data;
+
+namespace KspFlightPlanner.App.Services;
+
+/// <summary>
+/// The player's profiles of the vessels in the linked save (docs/VESSELS.md): each one's role, notes and picture. A role is
+/// only ever set by the player; without one a vessel goes by KSP's own type. Profiles follow a vessel by its save id, and
+/// by its name when KSP gives it a new id (undocking makes a new vessel).
+/// </summary>
+public sealed class VesselProfiles
+{
+    /// <summary>Roles offered in the dropdown, beside the player's own. KSP's types are in it too.</summary>
+    public static readonly IReadOnlyList<string> SuggestedRoles =
+    [
+        "Base", "Crew transfer", "Hauler", "Lab", "Lander", "Miner", "Plane", "Probe", "Refinery", "Relay", "Rover",
+        "Science satellite", "Ship", "Station", "Survey satellite", "Sweeper", "Tanker", "Tug",
+    ];
+
+    private readonly VesselProfileRepository _repository;
+    private readonly SaveSync _sync;
+    private Dictionary<string, VesselProfile> _byId = [];
+
+    public VesselProfiles(VesselProfileRepository repository, SaveSync sync)
+    {
+        _repository = repository;
+        _sync = sync;
+        sync.PropertyChanged += OnSyncChanged;
+        Reload();
+    }
+
+    /// <summary>A role, notes or picture changed (the vessel's save id).</summary>
+    public event Action<string>? Changed;
+
+    public VesselProfile? Of(SavedVessel vessel) => _byId.GetValueOrDefault(vessel.Id);
+
+    /// <summary>What the vessel is for: the player's role, or KSP's type ("Probe").</summary>
+    public string RoleOf(SavedVessel vessel) => Of(vessel)?.Role ?? KspType(vessel);
+
+    public bool HasRole(SavedVessel vessel) => Of(vessel)?.Role is not null;
+
+    public static string KspType(SavedVessel vessel) => Capitalize(SaveImport.TypeText(vessel.Type));
+
+    /// <summary>Every role in use in the save, the player's and KSP's types, sorted.</summary>
+    public IReadOnlyList<string> RolesIn(IEnumerable<SavedVessel> vessels) =>
+        vessels.Select(RoleOf).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+    public void SetText(SavedVessel vessel, string? role, string? notes)
+    {
+        // A role typed the same as KSP's type is no role of its own.
+        if (role is not null && string.Equals(role.Trim(), KspType(vessel), StringComparison.OrdinalIgnoreCase)) role = null;
+        _repository.SaveText(vessel.Id, vessel.Name, role, notes);
+        Reload();
+        Changed?.Invoke(vessel.Id);
+    }
+
+    public byte[]? ImageOf(SavedVessel vessel) => Of(vessel) is { HasImage: true } ? _repository.GetImage(vessel.Id) : null;
+
+    public void SetImage(SavedVessel vessel, byte[]? image, string? name)
+    {
+        _repository.SaveImage(vessel.Id, vessel.Name, image, name);
+        Reload();
+        Changed?.Invoke(vessel.Id);
+    }
+
+    private void OnSyncChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SaveSync.Save)) Reload();
+    }
+
+    private void Reload()
+    {
+        var all = _repository.GetAll();
+        // A profile whose vessel has gone from the save is given to the one vessel now of that name with no profile of its own.
+        if (_sync.Save is { } save)
+        {
+            // Vessels docked into others count too: they have ids of their own while docked.
+            var vessels = save.Vessels.Concat(save.Vessels.SelectMany(v => _sync.DockedIn(v).Select(p => p.Craft))).ToList();
+            var ids = vessels.Select(v => v.Id).ToHashSet();
+            var moved = false;
+            foreach (var lost in all.Where(p => !ids.Contains(p.VesselId)))
+            {
+                var namesakes = vessels.Where(v => v.Name == lost.VesselName).ToList();
+                if (namesakes is [var found] && all.All(p => p.VesselId != found.Id))
+                    moved |= _repository.MoveTo(lost.VesselId, found.Id);
+            }
+            if (moved) all = _repository.GetAll();
+        }
+        _byId = all.ToDictionary(p => p.VesselId);
+    }
+
+    private static string Capitalize(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+}
