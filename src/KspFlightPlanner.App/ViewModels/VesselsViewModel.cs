@@ -295,6 +295,9 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
             BalanceRcs = vessel.Parts.Any(p => p.ModuleNames.Any(m => m is "ModuleRCS" or "ModuleRCSFX"))
                 ? () => Link is { } rcsLink ? rcsLink.BalanceRcsAsync(stack?.Id ?? vessel.Id) : Task.FromResult("Connect to KSP to balance its RCS.")
                 : null,
+            BalanceEngines = vessel.Parts.Count(p => p.ModuleNames.Any(m => m is "ModuleEngines" or "ModuleEnginesFX")) >= 2
+                ? () => Link is { } engineLink ? engineLink.BalanceEnginesAsync(stack?.Id ?? vessel.Id) : Task.FromResult("Connect to KSP to balance its engines.")
+                : null,
             CanAskGame = () => Link is { IsConnected: true },
             MakeMissionCommand = vessel.Type is "Debris" or "Flag" or "SpaceObject" ? null : new RelayCommand(() => MakeMissionRequested?.Invoke(vessel.Id)),
             DockedNote = piece is not null

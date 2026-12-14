@@ -9,8 +9,8 @@ namespace KspFlightPlanner.Science
     /// "Scan now" (docs/SCIENCE.md stage 4): when the vessel you're flying enters a biome or situation where an experiment
     /// aboard still pays at least the threshold, a screen message says what and how much. Once per entry, never every frame.
     /// It never runs an experiment; that stays the player's call. Values follow docs/SCIENCE.md, "What a run of an experiment earns": base × the body's
-    /// multiplier × (1 − earned ÷ cap), after the copies aboard. An uncrewed vessel only ever sends its data home, so it is
-    /// judged by the sent value (× the part's transmit fraction); a crewed one by the recovered value, with the sent one shown too.
+    /// multiplier × (1 − earned ÷ cap), after the copies aboard. Only science that can be sent home is told (× the part's
+    /// transmit fraction), crewed or not: what pays only when brought home isn't worth a message (user, 2026-12-14).
     /// </summary>
     [KSPAddon(KSPAddon.Startup.Flight, false)]
     public sealed class ScanNow : MonoBehaviour
@@ -86,24 +86,18 @@ namespace KspFlightPlanner.Science
                 var subject = ResearchAndDevelopment.GetSubjectByID(subjectId);
                 var multiplier = subject != null ? subject.subjectValue : Multiplier(body, situation);
                 var cap = subject != null ? subject.scienceCap : e.scienceCap * multiplier;
-                double earned = subject != null ? subject.science : 0;
-                var earnedSent = earned;
+                double earnedSent = subject != null ? subject.science : 0;
                 List<ScienceData> copies;
                 if (carried.TryGetValue(subjectId, out copies))
                     foreach (var data in copies)
                     {
-                        earned += Value(data.dataAmount, e.dataScale, multiplier, earned, cap);
                         earnedSent += Value(data.dataAmount, e.dataScale, multiplier, earnedSent, cap, data.baseTransmitValue);
                     }
                 var xmit = Transmit(modules, id);
-                var recovered = Value(e.baseValue * e.dataScale, e.dataScale, multiplier, earned, cap);
                 var sent = Value(e.baseValue * e.dataScale, e.dataScale, multiplier, earnedSent, cap, xmit);
-                var judged = probe ? sent : recovered;
-                if (judged < threshold) continue;
+                if (sent < threshold) continue;
                 var title = e.experimentTitle + (id == "evaReport" || id == "surfaceSample" ? " (EVA)" : "");
-                found.Add(new KeyValuePair<double, string>(judged, probe
-                    ? title + " " + Points(sent) + " sent"
-                    : title + " " + Points(recovered) + (sent >= threshold ? " (sent " + Points(sent) + ")" : " (bring it home)")));
+                found.Add(new KeyValuePair<double, string>(sent, title + " " + Points(sent) + " sent"));
             }
             return found.OrderByDescending(f => f.Key).Select(f => f.Value).ToList();
         }

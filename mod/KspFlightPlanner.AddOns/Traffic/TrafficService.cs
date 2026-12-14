@@ -532,6 +532,23 @@ namespace KspFlightPlanner.Traffic
                 : ship.vesselName + " is already balanced as well as it can be (" + (100 * before).ToString("0.#", CultureInfo.InvariantCulture) + "% turning per push).";
         }
 
+        /// <summary>
+        /// Balance engines, as the Traffic panel's button does: thrust limiters on the ship's engines (the running ones, or
+        /// all with none running) so their thrust passes through the centre of mass. The ship has to be loaded. Returns what
+        /// happened, or why not, as a sentence.
+        /// </summary>
+        [KRPCProcedure]
+        public static string BalanceEngines(string vesselId)
+        {
+            var id = Ships.PersistentIdOf(vesselId);
+            if (id == 0) return "That craft isn't in the game.";
+            var ship = Ships.Find(id);
+            if (ship == null || !ship.loaded)
+                return "It isn't loaded: switch to it in flight (or come within a couple of kilometres of it), then balance its engines.";
+            var ok = EngineBalance.Balance(ship, out var before, out var after, out var n, out var running, out var least);
+            return EngineBalance.Say(ship, ok, before, after, n, running, least);
+        }
+
         /// <summary>One line per route: who's going where and how far along.</summary>
         [KRPCProcedure]
         public static IList<string> Routes()

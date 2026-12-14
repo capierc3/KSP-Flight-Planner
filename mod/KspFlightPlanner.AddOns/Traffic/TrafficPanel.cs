@@ -17,6 +17,20 @@ namespace KspFlightPlanner.Traffic
         /// <summary>Warp stops this long before a burn (or the meeting) on rails (game s), to see it happen.</summary>
         private const double WarpLeadS = 60;
 
+        /// <summary>Balance engines: thrust limiters so the engines' thrust passes through the centre of mass (an off-centre load).</summary>
+        private void DrawEngines(Vessel ship)
+        {
+            if (ship.FindPartModulesImplementing<ModuleEngines>().Count < 2) return;
+            GUILayout.BeginVertical(GUI.skin.box);
+            if (GUILayout.Button("Balance engines on " + ship.vesselName))
+            {
+                var ok = EngineBalance.Balance(ship, out var before, out var after, out var n, out var running, out var least);
+                _engineNote = EngineBalance.Say(ship, ok, before, after, n, running, least);
+            }
+            if (_engineNote != null) GUILayout.Label(_engineNote, new GUIStyle(GUI.skin.label) { wordWrap = true });
+            GUILayout.EndVertical();
+        }
+
         private ApplicationLauncherButton _button;
         private Texture2D _icon;
         private bool _open;
@@ -25,6 +39,7 @@ namespace KspFlightPlanner.Traffic
         private bool _resizing;
 
         private string _rcsNote;
+        private string _engineNote;
         private Route _confirmCancel; // the route whose Cancel was clicked once, asking to be sure
 
         private void Start()
@@ -120,7 +135,11 @@ namespace KspFlightPlanner.Traffic
                 }
             }
             DrawControllers();
-            if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel is Vessel active) DrawRcs(active);
+            if (HighLogic.LoadedSceneIsFlight && FlightGlobals.ActiveVessel is Vessel active)
+            {
+                DrawRcs(active);
+                DrawEngines(active);
+            }
             if (PanelWindow.CloseButton()) _button?.SetFalse();
             PanelWindow.Grip(_window, ref _resizing);
             GUI.DragWindow();

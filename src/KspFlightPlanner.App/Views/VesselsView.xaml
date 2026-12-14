@@ -845,6 +845,20 @@
                                 </Border>
                             </StackPanel>
 
+                            <!-- Balance engines: thrust through the centre of mass, for an off-centre load (not in the report image) -->
+                            <StackPanel Visibility="{Binding CanBalanceEngines, Converter={StaticResource BoolToVisibility}}">
+                                <Border Style="{StaticResource EditOnly}">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Content="Balance engines" Command="{Binding BalanceEnginesCommand}"
+                                                    AutomationProperties.Name="Balance engines"
+                                                    ToolTip="Sets thrust limiters on its engines so their thrust passes through the centre of mass, as for a base part hung between two sky cranes. Uses the running engines (all, if none are running). KSP needs the ship loaded." />
+                                            <TextBlock Text="{Binding EngineStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
                             <!-- How the numbers were worked out, and their limits -->
                             <ContentControl Content="{Binding Notes}" ContentTemplate="{StaticResource NoteBox}"
                                             Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" />

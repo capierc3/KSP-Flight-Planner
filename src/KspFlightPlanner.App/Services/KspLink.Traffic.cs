@@ -141,6 +141,9 @@ public sealed partial class KspLink
     /// </summary>
     public Task<string> BalanceRcsAsync(string vesselId) => CallAsync(c => Traffic<string>(c, "BalanceRcs", vesselId));
 
+    /// <summary>Thrust limiters on a loaded ship's engines so their thrust passes through its centre of mass; what happened, as a sentence.</summary>
+    public Task<string> BalanceEnginesAsync(string vesselId) => CallAsync(c => Traffic<string>(c, "BalanceEngines", vesselId));
+
     /// <summary>
     /// Sets KSP's target to this vessel (by kRPC id), as clicking it in map view does, then reads the vessels again so the
     /// planner sees the new target straight away. Needs the flight scene.

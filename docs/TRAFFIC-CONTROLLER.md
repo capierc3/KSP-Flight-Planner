@@ -416,7 +416,19 @@ imbalance  = max_d |Σ_m s_m τ_md| / (|Σ_m s_m F_md| · size)        0 is perf
 
 The limiters are only changed when that makes it better. The autopilot balances a route craft's RCS the first time it needs RCS on a trip, and the panel has a button for the ship being flown. A block has one limiter for all six directions, so it's a best fit, and it shifts as fuel drains (the centre of mass moves).
 
-- Code: `FuelTransfer.Pieces` (loaded and saved), `.StationTanks`, `.Move`, `StackPiece.IsStation`, `.Tanks`, `.DeltaV`, `FuelTransfer.PumpKgS`, `.Movable`, `.Pump`, `RefuelerScenario.Step`, `RefuelerView`, `Ships.DeltaVLeft` (saved parts), `RefuelerSettings`, `RcsBalance.Balance`, `TrafficPanel.DrawRcs` (mod/KspFlightPlanner.AddOns)
+**Engine balance** (2026-12-14). For a load carried off centre, such as a base part hung lengthwise between two sky cranes: one thrust limiter s_i ∈ [0.05, 1] per engine, so the engines' thrust passes through the centre of mass and the light side doesn't rise while the heavy side still falls. Nothing has to fire: the game knows where the parts and their mass (fuel included) are. The engines are the running ones, or every engine that can run when none is. For engine i, F_i is its full thrust here (fuel flow × Isp at this air pressure × g₀, split over its nozzles by their multipliers, pushing against each nozzle's exhaust) and τ_i its torque about the centre of mass:
+
+```
+minimise   | Σ_i s_i · τ_i |²
+by projected gradient descent (4,000 steps), scaling after each so the largest s_i is 1
+offset     = |τ − (τ·F̂)F̂| / |F|   with F = Σ s_i F_i, τ = Σ s_i τ_i      metres; 0 is through the centre of mass
+```
+
+Torque scales with the shares, so scaling them all up keeps the balance and keeps as much thrust as it can: the strongest engines stay at 100% and the light side's are turned down. Roll about the thrust's own axis isn't counted (thrust pointing straight down doesn't roll). The limiters are only changed when the offset gets smaller. Each engine pushes against its own share of the load, so the balance holds at any throttle; it shifts as fuel drains, so balance again if the tanks empty a lot. Gimbals still steer on top. The Traffic panel has a button for the ship being flown (2 engines or more), and the app's vessel report asks the game for it (`PlannerTraffic.BalanceEngines`).
+
+Worked example: two identical cranes A and B whose thrust lines are 4 m apart, carrying a load that puts the whole craft's centre of mass 1 m from the middle, towards A. A's thrust line is then 1 m from the centre of mass and B's 3 m, so no torque needs T_A × 1 m = T_B × 3 m: A gives 75% of the lift and B 25%. A stays at 100% and B goes to 25 ÷ 75 = 33%. At full throttle that's 1.33 cranes' thrust, so check it's still enough to hover.
+
+- Code: `FuelTransfer.Pieces` (loaded and saved), `.StationTanks`, `.Move`, `StackPiece.IsStation`, `.Tanks`, `.DeltaV`, `FuelTransfer.PumpKgS`, `.Movable`, `.Pump`, `RefuelerScenario.Step`, `RefuelerView`, `Ships.DeltaVLeft` (saved parts), `RefuelerSettings`, `RcsBalance.Balance`, `TrafficPanel.DrawRcs`, `EngineBalance.Balance`, `TrafficPanel.DrawEngines` (mod/KspFlightPlanner.AddOns)
 - Source: [MATH.md §10.2](MATH.md#102-the-fuel-a-background-burn-uses); pump rates: KC-135 boom transfer rate (USAF fact sheet), ISS Progress refuelling (NASA); stock rate read from KSP 1.12 Assembly-CSharp; RCS balancing as RCS Build Aid shows the imbalance and MechJeb's RCS balancer corrects it, read for the idea
 
 ### Docking and undocking on rails

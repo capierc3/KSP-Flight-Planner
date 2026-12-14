@@ -15,7 +15,7 @@ namespace KspFlightPlanner.Science
         [GameParameters.CustomParameterUI("Scan now alerts", toolTip = "A message when the vessel you're flying enters a biome or situation where an experiment aboard still pays")]
         public bool ScanNow = true;
 
-        [GameParameters.CustomFloatParameterUI("Alert when a run pays at least", minValue = 0.5f, maxValue = 50f, displayFormat = "F1", toolTip = "Science one run would earn once recovered")]
+        [GameParameters.CustomFloatParameterUI("Alert when a run pays at least", minValue = 0.5f, maxValue = 50f, displayFormat = "F1", toolTip = "Science one run would earn when sent home")]
         public float PaysAtLeast = 1f;
 
         /// <summary>This save's settings (defaults when there's no game).</summary>

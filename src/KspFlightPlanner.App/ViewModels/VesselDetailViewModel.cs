@@ -352,6 +352,29 @@ public sealed class VesselDetailViewModel : ObservableObject
     /// <summary>How the last balance went, or what it needs.</summary>
     public string RcsStatus { get => _rcsStatus; private set => SetProperty(ref _rcsStatus, value); }
 
+    // ---- Balance engines (an off-centre load such as a base part between two sky cranes) ----
+
+    private string _engineStatus = "";
+    private RelayCommand? _balanceEnginesCommand;
+
+    /// <summary>Asks the game to balance its engines; what happened as a sentence. Null with fewer than two engines.</summary>
+    public Func<Task<string>>? BalanceEngines { get; init; }
+
+    public bool CanBalanceEngines => BalanceEngines is not null;
+
+    public RelayCommand BalanceEnginesCommand => _balanceEnginesCommand ??= new RelayCommand(async () =>
+    {
+        if (BalanceEngines is null) return;
+        _balancing = true;
+        EngineStatus = "Asking the game…";
+        try { EngineStatus = await BalanceEngines(); }
+        catch (KRPC.Client.RPCException) { EngineStatus = "The add-on in KSP is older than this app: install it again to balance engines from here."; }
+        catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException) { EngineStatus = "Couldn't reach the game: " + ex.Message; }
+        finally { _balancing = false; }
+    }, () => BalanceEngines is not null && !_balancing && (CanAskGame?.Invoke() ?? false));
+
+    public string EngineStatus { get => _engineStatus; private set => SetProperty(ref _engineStatus, value); }
+
     /// <summary>What's docked: where this vessel is docked, or what's docked into it. Null when nothing is.</summary>
     public string? DockedNote { get; init; }
 
