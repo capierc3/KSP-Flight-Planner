@@ -117,6 +117,10 @@ namespace KspFlightPlanner.Traffic
             Instance = this;
             KerbinResources.KerbinResourcesScenario.LoggedElsewhere = FliesRoute;
             KerbinResources.KerbinResourcesScenario.AddCardRows(CrewRules.CardRows);
+            // The planner shows routes and controller experience in their own sections, from file lines, not card rows.
+            KerbinResources.KerbinResourcesScenario.AddFileLines(CrewRules.FileLines);
+            KerbinResources.KerbinResourcesScenario.CardRowsNotInFile.Add(CrewRules.ClearedForRow);
+            KerbinResources.KerbinResourcesScenario.CardRowsNotInFile.Add(CrewRules.TrainingRow);
             KerbinResources.DutyRoster.AddJobGiver(CrewRules.JobOf);
             KerbinResources.KerbinResourcesScenario.KerbalRenamed += OnKerbalRenamed;
             GameEvents.onVesselGoOffRails.Add(OnVesselGoOffRails);

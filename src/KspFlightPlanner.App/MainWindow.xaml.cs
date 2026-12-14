@@ -94,6 +94,12 @@ public sealed class MainViewModel : ObservableObject
     public required SurveyViewModel Survey { get; init; }
     public required RelayGroupsViewModel RelayGroups { get; init; }
     public required AsteroidsViewModel Asteroids { get; init; }
+
+    /// <summary>The Crew pane and Astronaut report: Kerbin Resources' roster and kerbal files.</summary>
+    public required CrewViewModel Crew { get; init; }
+
+    /// <summary>The Kerbin Resources window: posts by SOI and their shift rotas.</summary>
+    public required KerbinResourcesViewModel KerbinResources { get; init; }
     public required DesignsViewModel Designs { get; init; }
     public required ScienceViewModel Science { get; init; }
 

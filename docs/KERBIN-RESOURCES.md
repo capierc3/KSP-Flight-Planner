@@ -4,6 +4,146 @@ Kerbin Resources is the kerbals' HR department, one of the planner's in-game add
 
 **Status (2026-11-08; duty roster and controller log 2026-11-09):** built and installed, not tried in game yet, not committed. The basics are done: the personnel data is for show only. Ages, retirement and the rest don't affect anything until the management update (shifts, fatigue, recruiting).
 
+## In the planner
+
+**0.3.23 (2026-12-13), not tried in game.** The in-game Crew window is moving into the planner, in Mission Control. It has two panes. The in-game window stays for now. Both panes are live while the planner is connected. Offline they show a snapshot of the last save, and the actions are greyed out so you know to connect.
+
+**Crew pane** (beside Tracking). Lists every kerbal: name, trait, age, where they are (KSC, or a craft and the part they sit in), their duty and how many flights they've logged. You can search by name, craft or job, filter by trait, and show the dead and missing. Pick a kerbal and a panel at the bottom gives you:
+
+- **Move to:** the other parts of their craft or docked stack that have a free seat, read from the game. **Move** is the same move as the Station window's Move… (see [Moving crew](#moving-crew)). Kerbals at KSC can't be moved.
+- **Put on duty / Take off duty:** works the same way as the window's data card. A kerbal goes on duty where they are (see [Duty roster](#duty-roster)). Only hired crew can go on duty.
+- **Open file:** opens their Astronaut report. A double-click on the row does the same.
+
+The roster is read again every 20 s while the pane is shown, and after every move or duty change. Offline, the list comes from the save's roster (who's where as KSP last saved). Age, flights and duty come from the last read from the game and are marked *(last known)*.
+
+**Astronaut report.** The picked kerbal's file:
+
+- **Header:** a portrait, name and call sign, trait and founding member, where they are, duty now, and courage and stupidity as bars, plus a badass mark. KSP has no portrait pictures to read: its portraits are live 3D renders. So the portrait is a picture you paste (Ctrl+V), add from a file, or drop on the frame. It's kept per save, by name, since Kerbin Resources never renames a kerbal. Without a picture, the kerbal's initials show.
+- **Record:** the data card's lines as the add-on words them (age, born, birthplace, hired, family, been to, time on duty, controlled, survey and science work, flights).
+- **This week:** each day of the calendar week with its date, and a bar showing when they're on duty. For now a kerbal is on duty full time or off duty full time. They're on from when their shift started, if that was this week. Shift schedules will split the days.
+- **Routes** (pilots): each trip they've flown, how often, and their standing under Traffic Controller's route qualification: cleared, cleared and trains others, or training (rides taken of rides needed). Also when they last flew it.
+- **Traffic Controller** (pilots): things handled, how many craft they can handle at once, and how far they are from the next tier.
+- **Trips, flights, controlled, shifts:** the window's lists, as tables.
+
+Add-on calls (PlannerCrew):
+
+- `Roster()`: everyone, with where they sit and their duty.
+- `Kerbal(name)`: a kerbal's file as tagged lines: `head`, `card`, `duty`, `trip`, `flight`, `control`, `shift`, plus other add-ons' lines through `KerbinResourcesScenario.AddFileLines`. Traffic Controller adds `route` and `controller` lines and leaves its "Cleared for" and "Training" card rows out of the file.
+- `Week()`: the calendar's week now.
+
+Moving and duty use `MoveCrew`, `PutOnDuty` and `TakeOffDuty`. The app reads the lines in Core `CrewRoster`. It keeps the last read per save in the settings snapshot `crew-roster` (`CrewRosterMemory`), and pictures in the `kerbal_profiles` table.
+
+### The manager's window
+
+**0.3.24 (2026-12-13), not tried in game.** The **Kerbin Resources** document in Mission Control is where you plan who works where, and on which days. It plans only: the game keeps the schedules but doesn't carry them out yet. You still put kerbals on and off duty from the Crew pane. Hand-overs (the outgoing kerbal off duty, the incoming one on) come in a later step.
+
+**Posts by SOI.** On the left is a tree of SOIs, with Kerbin first and the rest in the stock order. Each SOI lists its posts:
+
+- KSC (Kerbin's SOI), for the kerbals not aboard anything.
+- Every station: a vessel of type Station, or a docked stack whose core is one.
+- Every base: a vessel of type Base, or a station landed or splashed down.
+
+Each SOI's row counts its posts and kerbals, and says on how many days left this month an hour goes with no traffic controller ("TC gaps"). Under the tree is today's date and time on the agency calendar.
+
+**The calendar** has a drop-down for how much it shows, and fits the pane without scrolling sideways:
+
+- **Month**: a box for each day of the month in weekday columns (see [The calendar](#the-calendar)). Each box lists, for each job, who starts a shift that day (with the hour when it isn't 0:00). A job with an hour that day with nobody on is amber, up to the last shift planned for it. Click a box to open that kerbal day.
+- **Week**: the 6 days of the agency week, each split into its 6 hours.
+- **Day**: one kerbal day, the two Kerbin days of it, hour by hour.
+
+◀ ▶ step a month, a week or a kerbal day; **Today** comes back. Today is outlined, and hours gone by are dimmed and can't be changed.
+
+**An SOI** shows:
+
+- its posts with crew (aboard/seats), traits, the jobs they have and who's on duty now
+- **cover** for every job worked in the SOI, across its posts: in Month, the day boxes; in Week and Day, how many are on each hour. Hover for who and where. Amber is an hour with nobody on, and for traffic control that means probe burns in the SOI are missed then.
+- who's on duty as a traffic controller now
+
+**A post** shows its **staffing**, then its **duty schedule**.
+
+**Staffing** is set for each job here: how many kerbals are **on at once** (− +), and **stagger hand-overs**. More than one on at once is the point for some jobs: two Science Officers in a lab work faster, and more traffic controllers handle more craft. With stagger on, the shifts of the kerbals on at once start at different hours, spread over a shift: 2 on start at 0:00 and 3:00, 3 on at 0:00, 2:00 and 4:00. Someone is then always on through each hand-over. Staffing is kept by the planner for each save, not in the game.
+
+**Seats.** A post's seats are counted by kind, in its own parts (not a docked ship's), and shown under its name:
+
+| Seat | In | Used by |
+|---|---|---|
+| Command | a command part that isn't a lab (a cupola, a command pod) | traffic control |
+| Lab | a lab (the Mobile Processing Lab) | Science Officers and Survey Engineers, together |
+| Rest | every other crewed part (a Hitchhiker, crew cabins) | kerbals off duty |
+
+"On at once" can't go above a job's seats, and Fill never puts more on in an hour than the seats hold: with a 2-seat lab, 2 Science Officers and a Survey Engineer wanted at once get at most 2 between them (a note under the staffing says so). Shifts put on by hand can go over, so you can plan for a module not launched yet: the hours over the seats show red on the cover strip and outline the shifts in red, and the checks list them. KSC has no seat limits.
+
+Off duty, a kerbal rests out of the lab and command seats. The checks say when more of the post's crew aboard are off duty at once than it has rest seats. That's planning only, an info line and not a warning, until the game has a rule for resting.
+
+In Week and Day the schedule has two kinds of row:
+
+- **Cover** strips, one per job, with its staffing: how many are on each hour. Amber is nobody, dim amber fewer than wanted, and bold more than one.
+- A row per **kerbal** at the post, plus anyone on the shifts shown who isn't there now (marked "not here"). A shift is a coloured bar 6 hours long with the job's letter at its start: **T** Traffic Controller, **B** Base Traffic Controller, **S** Science Officer, **E** Survey Engineer. Grey is a shift at another post. A shift can run on into the next day.
+
+Click an empty hour on a kerbal's row to start a shift there, with the first job here that suits their trait. Click a shift for the next job, then off. Right-click takes it off. Hold the button and drag along the row to start shifts at the same hour on the other days passed (or, right button, take them off). A shift outlined red breaks a check; hover it for why, and for which kerbal day of their week it is ("kerbal day 3 of 5"). A double-click on a name opens their Astronaut report.
+
+A post's jobs come from its seats:
+
+| Post | Job | Needs |
+|---|---|---|
+| KSC | Traffic Controller | — |
+| Station | Traffic Controller | a command seat in the station's own parts (not a docked ship's) |
+| Base | Base Traffic Controller * | a command seat in the base's own parts |
+| Station or base | Science Officer, Survey Engineer | a lab in its own parts |
+
+\* Planning only: there's no game rule yet for a base controller working launches and departures round the base.
+
+Buttons:
+
+- **Fill** fills the open shifts shown (the month, week or kerbal day) from now on, as the staffing wants. Each Kerbin day, each job gets a shift for each kerbal wanted on at once, starting at 0:00 or at its staggered hour. For each, it picks the kerbal here with the job's trait who can work it (awake, rested, not on another shift then) and has the fewest shifts in the range. It says how many job-days are short of the staffing wanted.
+- **Clear** takes off the shifts shown that haven't started. **Undo changes** goes back to the schedule the game has.
+- **Send to game** keeps the post's schedule in the save (once KSP saves). It's greyed out offline. Leaving a post with changes not sent asks first.
+
+Under the calendar, the **checks** for the range shown, from today:
+
+- hours of a job with nobody on it (for jobs scheduled at all), and hours with fewer on than the staffing wants
+- a kerbal who isn't at the post now (aboard it, or at KSC for KSC), or who is dead or missing
+- the wrong trait for the job
+- a kerbal on two shifts at once, here or at another post
+- no sleep: more hours on duty in a kerbal day's span than the hours awake
+- a kerbal's week: a sixth kerbal day worked without 2 kerbal days off
+- more on duty at once than the command seats, or the lab seats (Science Officers and Survey Engineers share them)
+- more off duty at once than the rest seats (planning only)
+
+The **Astronaut report's week** follows a kerbal's schedule when they're on one: their shifts, with the job and post, cut at each day's end. The title sums up the week's jobs, and a line below lists their next days on duty. Otherwise it shows full-time on or off as before.
+
+#### Days, shifts and breaks
+
+A kerbal lives on their own **kerbal day**: 12 h by default, 8 awake and 4 asleep. That's two Kerbin days. A **shift** is 6 h, a Kerbin day long, and can start at any hour. Times on the schedule are hours from game time 0.
+
+The sleep rule: in any 12 h span, a kerbal is on duty at most 8 h. So one shift a kerbal day, and the next starts at least 10 h after the last one did (6 h on, then 4 more awake before 8 h is passed); 12 h apart is the ideal 6 h on and 6 h off. Two 6 h shifts back to back would be 12 h on duty in 12 h.
+
+**A kerbal's week** (planning only, a check and not a game rule yet) is a five-day working week on the kerbal's own clock: 5 kerbal days with a shift, then 2 whole kerbal days with none. That's 7 kerbal days, 14 Kerbin days. Kerbal days are counted from game time 0 in pairs of Kerbin days (days 0–1, 2–3, …). A kerbal day counts as worked when a shift starts in it.
+
+So each kerbal works 5 shifts every 14 Kerbin days, and a job worked round the clock (a shift every Kerbin day) needs 14 ÷ 5 = 2.8, so three kerbals of its trait for each one on at once. Two can alternate days, but they reach their weekend together and leave 4 Kerbin days open. Two on at once, staggered, takes six.
+
+| Setting | Default | |
+|---|---|---|
+| Kerbal day (hours awake + asleep) | 12 | Kerbin days in it = 12 h ÷ 6 h = 2 |
+| Hours awake in a kerbal day | 8 | Hours on duty in any 12 h span ≤ 8, so one 6 h shift |
+| Shift length (hours) | 6 | Hours on duty in a shift |
+| Kerbal days worked in a week | 5 | 0 turns the rule off |
+| Kerbal days off in a week | 2 | Whole kerbal days with no shift |
+
+Worked example (defaults): a kerbal works Kerbin days 0, 2, 4, 6 and 8, one shift in each of kerbal days 0–4. Day 10 starts kerbal day 5, their sixth in a row, so a shift on days 10–13 breaks the rule. Kerbal days 5 and 6 (Kerbin days 10–13) off are their weekend. Day 14 starts a new week.
+
+#### Storage and calls
+
+The schedules are kept in the save in the Kerbin Resources scenario's `SCHEDULE` node. Each `DAY` is a shift: a post (its craft's persistent id, or 0 for KSC), a post name, a job, a day (Kerbin days from game time 0), the hour of that day it starts (`start`, 0 if missing) and a kerbal. Schedules follow a craft when it's renumbered by docking, and a kerbal when they're renamed.
+
+Add-on calls (PlannerCrew):
+
+- `Rotas()` returns a `settings` line (kerbal day, awake, shift, Kerbin day in seconds, kerbal days worked in a week, kerbal days off) and then one `slot` line per shift (post, post name, job, day, kerbal, start hour).
+- `SetRota(postId, postName, slots)` replaces one post's schedule: `job`, day, kerbal and start hour per line (the hour may be left off for 0).
+- `CalendarInfo()` returns the agency calendar: a `calendar` line (Kerbin day in seconds, days in a year, the founding day's number from year 0, the founding weekday, whether the months fit the year), then `month` and `weekday` lines.
+
+The app keeps the last read in the `crew-roster` snapshot, so the window still shows the schedules and dates offline. The staffing for each post and job is kept there too. Until it has read the game, it uses the add-on's default calendar. The calendar is Core `KerbinCalendar`; the posts, jobs, checks, Fill, cover and the week are in `ShiftRotaPlanner`.
+
 ## The window
 
 The Kerbin Resources window has its own toolbar button in flight, the map, the tracking station and the space centre. It also opens by itself on the right of the Astronaut Complex. KSP's own Astronaut Complex screen isn't changed.
@@ -278,6 +418,7 @@ Rules for the session:
 - ages of new kerbals, and of the founding four
 - the family chance and largest family
 - switches for new last names and for call signs
+- duty: the kerbal day (12 h), hours awake in it (8), the shift length (6 h) and a kerbal's week (5 kerbal days on, 2 off); see [Days, shifts and breaks](#days-shifts-and-breaks)
 
 **The lists** are in `KerbinResources.cfg`, installed to `GameData/KspFlightPlanner` and free to edit:
 
@@ -341,7 +482,11 @@ Example: Jeb is first seen at the founding (ut 0) and is given 92.4 years. His b
 | `ControlLog.cs` | The controller log: burns and hand-offs |
 | `CrewWindow.cs` | The window and the data card |
 | `CrewMove.cs` | Moving a kerbal to another part of their craft, loaded or not |
-| `KerbinResourcesService.cs` | kRPC "PlannerCrew": `Flights`, `OpenTrips`, `Shifts`, `Controllers`, `PutOnDuty`, `TakeOffDuty` |
+| `KerbinResourcesService.cs` | kRPC "PlannerCrew": `Flights`, `OpenTrips`, `Shifts`, `Controllers`, `PutOnDuty`, `TakeOffDuty`, `Aboard`, `MoveCrew` |
+| `KerbinResourcesService.Roster.cs` | kRPC "PlannerCrew" for the planner's Crew and Astronaut panes and the Kerbin Resources window: `Roster`, `Kerbal`, `Week`, `Rotas`, `SetRota`, `CalendarInfo` |
+| `ShiftRotas.cs` | Duty schedules planned in the planner, kept in the save (`SCHEDULE`) |
+| `src/KspFlightPlanner.Core/Ksp/ShiftRota.cs` | The planner's side: the agency calendar, duty settings, posts and their jobs, schedule checks, Fill, SOI cover, the week from a schedule |
+| `src/KspFlightPlanner.App/ViewModels/KerbinResourcesViewModel.cs` | The Kerbin Resources window |
 | `WorkLog.cs` | The work log: biomes mapped, landmarks spotted, survey reports filed, probe science sent |
 | `../Roles/SurveyRoles.cs` | Survey Engineer and Science Officer titles, lab seats, scanners, linked probes, the engineers' craft for the planner |
 | `../Roles/ScienceOfficers.cs` | Science Officers' probe sessions, transfer times, the lab pause |

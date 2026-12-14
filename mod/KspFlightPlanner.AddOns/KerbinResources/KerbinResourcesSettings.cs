@@ -46,6 +46,21 @@ namespace KspFlightPlanner.KerbinResources
         [GameParameters.CustomParameterUI("Call signs for pilots")]
         public bool CallSigns = true;
 
+        [GameParameters.CustomIntParameterUI("Kerbal day (hours awake + asleep)", minValue = 6, maxValue = 48, toolTip = "A kerbal's own cycle of waking and sleeping: 12 h (two Kerbin days) by default. A schedule that keeps a kerbal on duty longer than they're awake in one is flagged")]
+        public int CycleHours = 12;
+
+        [GameParameters.CustomIntParameterUI("Hours awake in a kerbal day", minValue = 1, maxValue = 47, toolTip = "8 awake, 4 asleep by default")]
+        public int AwakeHours = 8;
+
+        [GameParameters.CustomIntParameterUI("Shift length (hours)", minValue = 1, maxValue = 24, toolTip = "A day on the schedule is one shift of this length: 6 h, a whole Kerbin day, by default")]
+        public int ShiftHours = 6;
+
+        [GameParameters.CustomIntParameterUI("Kerbal days worked in a week", minValue = 0, maxValue = 50, toolTip = "A kerbal's week: this many kerbal days with a shift, then the days off (0: no rule). A planning check only for now")]
+        public int WorkKerbalDays = 5;
+
+        [GameParameters.CustomIntParameterUI("Kerbal days off in a week", minValue = 1, maxValue = 20, toolTip = "Whole kerbal days with no shift that make a kerbal's weekend")]
+        public int RestKerbalDays = 2;
+
         /// <summary>This save's settings (defaults when there's no game).</summary>
         internal static KerbinResourcesSettings Current =>
             HighLogic.CurrentGame?.Parameters?.CustomParams<KerbinResourcesSettings>() ?? new KerbinResourcesSettings();

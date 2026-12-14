@@ -99,10 +99,10 @@ namespace KspFlightPlanner.KerbinResources
         internal static bool Fits => MonthDays > 0 && Math.Abs(YearSeconds - MonthDays * DaySeconds) < 1;
 
         /// <summary>Days in a year: the calendar's, or the game's (365 on Earth time).</summary>
-        private static int YearDays => Fits ? MonthDays : (int)Math.Round(YearSeconds / DaySeconds);
+        internal static int YearDays => Fits ? MonthDays : (int)Math.Round(YearSeconds / DaySeconds);
 
         /// <summary>The founding day's place in the count of days since year 0, day 1.</summary>
-        private static long FoundingDay()
+        internal static long FoundingDay()
         {
             var s = KerbinResourcesSettings.Current;
             long dayOfYear;

@@ -343,7 +343,7 @@ namespace KspFlightPlanner.KerbinResources
         private static GUIStyle RichWrap() => _richWrap ?? (_richWrap = new GUIStyle(GUI.skin.label) { wordWrap = true, richText = true });
 
         /// <summary>" (sister)" / " (brother)": everyone sharing a last name is taken as a sibling.</summary>
-        private static string Relation(string kerbal)
+        internal static string Relation(string kerbal)
         {
             var k = HighLogic.CurrentGame.CrewRoster[kerbal];
             return k == null ? "" : k.gender == ProtoCrewMember.Gender.Female ? " (sister)" : " (brother)";
@@ -354,7 +354,7 @@ namespace KspFlightPlanner.KerbinResources
         /// Minmus (orbit)". KSP adds a flight to the career log when the kerbal is recovered; the flight they're on now
         /// counts too.
         /// </summary>
-        private static string Visited(ProtoCrewMember k)
+        internal static string Visited(ProtoCrewMember k)
         {
             if (k == null) return "";
             var entries = k.careerLog.Entries.Concat(k.flightLog.Entries);

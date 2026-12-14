@@ -182,6 +182,9 @@ public sealed record KspSave(string Title, string Mode, double Ut, IReadOnlyList
     /// <summary>Every kerbal's trait (Pilot, Engineer, Scientist, Tourist…) by name, from the ROSTER.</summary>
     public IReadOnlyDictionary<string, string> CrewTraits { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>The roster's kerbals (crew and tourists, the dead and missing too; applicants left out), from the ROSTER.</summary>
+    public IReadOnlyList<SavedKerbal> Roster { get; init; } = [];
+
     /// <summary>Bodies whose orbital survey is done (the ore overlay is on), by name. ResourceScenario › PLANET_SCAN_DATA.</summary>
     public IReadOnlySet<string> ScannedBodies { get; init; } = new HashSet<string>();
 
@@ -206,6 +209,12 @@ public sealed record KspSave(string Title, string Mode, double Ut, IReadOnlyList
 
     public bool IsEngineer(string kerbal) => CrewTraits.TryGetValue(kerbal, out var trait) && trait == "Engineer";
 }
+
+/// <summary>
+/// A kerbal on the save's roster: KSP's trait, type (Crew, Tourist), state (Available, Assigned, Dead, Missing), whether a
+/// founding member, gender, courage and stupidity (0–1, NaN when missing) and badass.
+/// </summary>
+public sealed record SavedKerbal(string Name, string Trait, string Type, string State, bool Veteran, string Gender, double Courage, double Stupidity, bool Badass);
 
 /// <summary>
 /// CommNet as the save has it: the tracking station's level and the difficulty modifiers on antenna range and on the
@@ -336,6 +345,11 @@ public static class KspSaveReader
                 .Select(k => (Name: k.GetValue("name"), Trait: k.GetValue("trait")))
                 .Where(k => k is { Name.Length: > 0, Trait: not null })
                 .GroupBy(k => k.Name!).ToDictionary(g => g.Key, g => g.First().Trait!),
+            Roster = (game.GetNode("ROSTER")?.GetNodes("KERBAL") ?? [])
+                .Select(k => new SavedKerbal(k.GetValue("name") ?? "", k.GetValue("trait") ?? "", k.GetValue("type") ?? "Crew", k.GetValue("state") ?? "Available",
+                    k.GetValue("veteran") == "True", k.GetValue("gender") ?? "", Number(k.GetValue("brave")), Number(k.GetValue("dumb")), k.GetValue("badS") == "True"))
+                .Where(k => k.Name.Length > 0 && k.Type is "Crew" or "Tourist")
+                .GroupBy(k => k.Name).Select(g => g.First()).ToList(),
             ScannedBodies = (resources?.GetNodes("PLANET_SCAN_DATA") ?? [])
                 .Select(n => BodyById(n.GetValue("PlanetId"))).OfType<string>().ToHashSet(),
             AnalysedBiomes = (resources?.GetNodes("BIOME_LOCK_DATA") ?? [])

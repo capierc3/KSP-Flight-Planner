@@ -1,0 +1,284 @@
+<UserControl x:Class="KspFlightPlanner.App.Views.AstronautView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Loaded="View_Loaded" Unloaded="View_Unloaded">
+    <!-- The Astronaut report (AstronautViewModel, docs/KERBIN-RESOURCES.md "In the planner"): the picked kerbal's file. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <Style x:Key="Head" TargetType="TextBlock" BasedOn="{StaticResource SectionHeader}">
+            <Setter Property="Margin" Value="0,16,0,6" />
+        </Style>
+        <Style x:Key="Small" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid DataContext="{Binding Astronaut}">
+        <TextBlock Text="Pick a kerbal in the Crew pane to see their file here." Margin="14" TextWrapping="Wrap">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+
+        <DockPanel>
+            <DockPanel.Style>
+                <Style TargetType="DockPanel">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </DockPanel.Style>
+
+            <!-- Header: portrait, name, trait, where and duty -->
+            <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="14,10,14,10">
+                <DockPanel>
+                    <!-- The portrait: the player's picture, or initials. Paste, add from a file, or drop one on it. -->
+                    <StackPanel DockPanel.Dock="Left" Margin="0,0,16,0">
+                        <Border Width="112" Height="136" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" AllowDrop="True"
+                                DragOver="Picture_DragOver" Drop="Picture_Drop" MouseLeftButtonUp="Picture_Click"
+                                ToolTip="Their picture: paste one (Ctrl+V), add one from a file, or drop one here">
+                            <Grid>
+                                <TextBlock Text="{Binding Initials}" FontSize="40" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontFamily="{StaticResource MonoFont}"
+                                           Visibility="{Binding HasNoPicture, Converter={StaticResource BoolToVisibility}}" />
+                                <Image Source="{Binding Picture}" Stretch="UniformToFill" Cursor="Hand"
+                                       Visibility="{Binding HasPicture, Converter={StaticResource BoolToVisibility}}" />
+                            </Grid>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0" HorizontalAlignment="Center">
+                            <Button Content="Paste" Click="PastePicture_Click" Style="{StaticResource ToolButton}" ToolTip="Paste a picture from the clipboard" />
+                            <Button Content="Add…" Click="AddPicture_Click" Style="{StaticResource ToolButton}" Margin="4,0,0,0" ToolTip="A picture from a file" />
+                            <Button Content="✕" Click="RemovePicture_Click" Style="{StaticResource ToolButton}" Margin="4,0,0,0" ToolTip="Remove the picture"
+                                    Visibility="{Binding HasPicture, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel>
+                        <TextBlock FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
+                            <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding CallSign, Mode=OneWay}" FontStyle="Italic" FontWeight="Normal" FontSize="15" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding Badge}" FontFamily="{StaticResource MonoFont}" FontSize="11" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{Binding WhereText}" FontSize="12" Margin="0,6,0,0" />
+                        <TextBlock Text="{Binding DutyText}" FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding OnDuty}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <!-- Stats -->
+                        <Grid Margin="0,10,0,0" Width="320" HorizontalAlignment="Left">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="80" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="44" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition />
+                                <RowDefinition />
+                                <RowDefinition />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Courage" Style="{StaticResource Label}" Margin="0,2,8,2" />
+                            <ProgressBar Grid.Column="1" Value="{Binding Courage, Mode=OneWay}" Maximum="1" Height="6" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding CourageText}" Style="{StaticResource MonoValue}" HorizontalAlignment="Right" />
+                            <TextBlock Grid.Row="1" Text="Stupidity" Style="{StaticResource Label}" Margin="0,2,8,2" />
+                            <ProgressBar Grid.Row="1" Grid.Column="1" Value="{Binding Stupidity, Mode=OneWay}" Maximum="1" Height="6" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding StupidityText}" Style="{StaticResource MonoValue}" HorizontalAlignment="Right" />
+                            <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Text="BADASS" FontFamily="{StaticResource MonoFont}" FontSize="11" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="{Binding IsBadass, Converter={StaticResource BoolToVisibility}}" />
+                        </Grid>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="14,0,14,14" Grid.IsSharedSizeScope="True">
+                    <TextBlock Text="{Binding SourceNote}" Style="{StaticResource Note}" Margin="0,10,0,0" TextWrapping="Wrap"
+                               Visibility="{Binding HasSourceNote, Converter={StaticResource BoolToVisibility}}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MinWidth="320" />
+                            <ColumnDefinition Width="24" />
+                            <ColumnDefinition Width="*" MinWidth="320" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <!-- The data card -->
+                            <TextBlock Text="RECORD" Style="{StaticResource Head}" Visibility="{Binding HasCard, Converter={StaticResource BoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{Binding Card}" ItemTemplate="{StaticResource FactRow}" />
+
+                            <!-- This week -->
+                            <TextBlock Text="THIS WEEK" Style="{StaticResource Head}" />
+                            <TextBlock Text="{Binding WeekTitle}" Style="{StaticResource Small}" Margin="0,0,0,6"
+                                       Visibility="{Binding HasWeek, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Text="{Binding NoWeekText}" TextWrapping="Wrap">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasWeek}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ItemsControl ItemsSource="{Binding Week}" Visibility="{Binding HasWeek, Converter={StaticResource BoolToVisibility}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,1" ToolTip="{Binding Hint}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="70" />
+                                                <ColumnDefinition Width="104" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Name}" FontSize="12">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsToday}" Value="True">
+                                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Grid.Column="1" Text="{Binding Date}" Style="{StaticResource MonoValue}" FontSize="11" HorizontalAlignment="Left"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <Border Grid.Column="2" Height="16" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="{Binding Before}" />
+                                                        <ColumnDefinition Width="{Binding On}" />
+                                                        <ColumnDefinition Width="{Binding After}" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Grid.Column="1" Background="{DynamicResource SystemFillColorSuccessBrush}" Opacity="0.75"
+                                                            Visibility="{Binding HasOn, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBlock Text="{Binding OnText}" FontSize="10" Margin="4,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                                   Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding HasWeek, Converter={StaticResource BoolToVisibility}}"
+                                       Text="{Binding WeekNote}" />
+                <TextBlock Text="{Binding NextDays}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <!-- Pilots: routes and controller experience -->
+                            <StackPanel Visibility="{Binding IsPilot, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="ROUTES" Style="{StaticResource Head}" />
+                                <DataGrid ItemsSource="{Binding Routes}" Style="{StaticResource DenseGrid}" AutoGenerateColumns="False" IsReadOnly="True"
+                                          HeadersVisibility="Column" CanUserAddRows="False" FontSize="12" AutomationProperties.Name="Routes"
+                                          Visibility="{Binding HasRoutes, Converter={StaticResource BoolToVisibility}}">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Route" Binding="{Binding Route}" Width="*" MinWidth="140" />
+                                        <DataGridTextColumn Header="Flown" Binding="{Binding Flights}" Width="50" />
+                                        <DataGridTextColumn Header="Standing" Binding="{Binding Standing}" Width="Auto" MinWidth="110" />
+                                        <DataGridTextColumn Header="Last" Binding="{Binding LastFlown}" Width="Auto" MinWidth="90" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Text="{Binding RoutesNote}" Style="{StaticResource Note}" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                                <TextBlock Text="TRAFFIC CONTROLLER" Style="{StaticResource Head}" />
+                                <StackPanel Visibility="{Binding HasController, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding ControllerText}" Style="{StaticResource Small}" />
+                                    <ProgressBar Value="{Binding ControllerProgress, Mode=OneWay}" Maximum="1" Height="6" Margin="0,6,0,0" MaxWidth="300" HorizontalAlignment="Left" Width="300" />
+                                    <TextBlock Text="{Binding ControllerNext}" Style="{StaticResource Note}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock TextWrapping="Wrap" Text="Connect to KSP to read their controller experience.">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasController}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+
+                            <!-- Trips -->
+                            <TextBlock Text="TRIPS" Style="{StaticResource Head}" Visibility="{Binding HasTrips, Converter={StaticResource BoolToVisibility}}" />
+                            <DataGrid ItemsSource="{Binding Trips}" Style="{StaticResource DenseGrid}" AutoGenerateColumns="False" IsReadOnly="True"
+                                      HeadersVisibility="Column" CanUserAddRows="False" FontSize="12" AutomationProperties.Name="Trips"
+                                      Visibility="{Binding HasTrips, Converter={StaticResource BoolToVisibility}}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="From" Binding="{Binding From}" Width="*" />
+                                    <DataGridTextColumn Header="To" Binding="{Binding To}" Width="*" />
+                                    <DataGridTextColumn Header="Times" Binding="{Binding Times}" Width="50" />
+                                    <DataGridTextColumn Header="By hand" Binding="{Binding ByHand}" Width="60" />
+                                    <DataGridTextColumn Header="Last" Binding="{Binding LastDate}" Width="Auto" MinWidth="90" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Flights, controlled, shifts -->
+                    <TextBlock Text="FLIGHTS" Style="{StaticResource Head}" Visibility="{Binding HasFlights, Converter={StaticResource BoolToVisibility}}" />
+                    <DataGrid ItemsSource="{Binding Flights}" Style="{StaticResource DenseGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="300"
+                              HeadersVisibility="Column" CanUserAddRows="False" FontSize="12" AutomationProperties.Name="Flights"
+                              Visibility="{Binding HasFlights, Converter={StaticResource BoolToVisibility}}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Arrived" Binding="{Binding Date}" Width="Auto" MinWidth="90" />
+                            <DataGridTextColumn Header="From" Binding="{Binding From}" Width="*" />
+                            <DataGridTextColumn Header="To" Binding="{Binding To}" Width="*" />
+                            <DataGridTextColumn Header="Craft" Binding="{Binding Vessel}" Width="*" />
+                            <DataGridCheckBoxColumn Header="Autopilot" Binding="{Binding Autopilot}" Width="64" />
+                            <DataGridTextColumn Header="As" Binding="{Binding Trait}" Width="70" />
+                            <DataGridTextColumn Header="With" Binding="{Binding Others}" Width="2*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <TextBlock Text="CONTROLLED" Style="{StaticResource Head}" Visibility="{Binding HasControlled, Converter={StaticResource BoolToVisibility}}" />
+                    <DataGrid ItemsSource="{Binding Controlled}" Style="{StaticResource DenseGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="240"
+                              HeadersVisibility="Column" CanUserAddRows="False" FontSize="12" AutomationProperties.Name="Controlled"
+                              Visibility="{Binding HasControlled, Converter={StaticResource BoolToVisibility}}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="When" Binding="{Binding Date}" Width="Auto" MinWidth="90" />
+                            <DataGridTextColumn Header="What" Binding="{Binding What}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <TextBlock Text="SHIFTS" Style="{StaticResource Head}" Visibility="{Binding HasShifts, Converter={StaticResource BoolToVisibility}}" />
+                    <DataGrid ItemsSource="{Binding Shifts}" Style="{StaticResource DenseGrid}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="240"
+                              HeadersVisibility="Column" CanUserAddRows="False" FontSize="12" AutomationProperties.Name="Shifts"
+                              Visibility="{Binding HasShifts, Converter={StaticResource BoolToVisibility}}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Started" Binding="{Binding Date}" Width="Auto" MinWidth="90" />
+                            <DataGridTextColumn Header="Post" Binding="{Binding Post}" Width="*" />
+                            <DataGridTextColumn Header="Body" Binding="{Binding Body}" Width="70" />
+                            <DataGridTextColumn Header="Jobs" Binding="{Binding Jobs}" Width="2*" />
+                            <DataGridTextColumn Header="Ended" Binding="{Binding EndReason}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</UserControl>

@@ -65,7 +65,7 @@ public sealed class DockWorkspace
     private static readonly Dictionary<Workspace, string[]> AddedPanes = new()
     {
         [Workspace.Engineering] = [Panes.Designs, Panes.Design],
-        [Workspace.MissionControl] = [Panes.Asteroids],
+        [Workspace.MissionControl] = [Panes.Asteroids, Panes.Crew, Panes.Astronaut, Panes.KerbinResources],
     };
 
     private void AddNewPanes()
@@ -214,8 +214,8 @@ public sealed class DockWorkspace
         switch (Workspace)
         {
             case Workspace.MissionControl:
-                panel.Children.Add(SideColumn(320, [Panes.Programs], [Panes.Vessels, Panes.Locations]));
-                panel.Children.Add(Documents(Panes.Overview, Panes.Vessel, Panes.Location, Panes.RelayGroups, Panes.Asteroids, Panes.Survey, Panes.Science, Panes.FlightReport, Panes.FlightCompare));
+                panel.Children.Add(SideColumn(320, [Panes.Programs], [Panes.Vessels, Panes.Crew, Panes.Locations]));
+                panel.Children.Add(Documents(Panes.Overview, Panes.Vessel, Panes.KerbinResources, Panes.Astronaut, Panes.Location, Panes.RelayGroups, Panes.Asteroids, Panes.Survey, Panes.Science, Panes.FlightReport, Panes.FlightCompare));
                 panel.Children.Add(SideColumn(320, [Panes.FlightLog], [Panes.Windows]));
                 break;
             case Workspace.Engineering:

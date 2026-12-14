@@ -94,6 +94,7 @@ public partial class App : Application
             mission.FlightsOf = vessels.FlightsOf;
             recorder.LogsChanged += mission.RefreshCraftInfo;
             var windows = new TransferWindowsViewModel(bodies, sync);
+            var crew = new CrewViewModel(sync, new Services.CrewRosterMemory(settings), new KerbalProfileRepository(database));
             var viewModel = new MainViewModel(
                 mission,
                 new LocationsViewModel(bodies, maps, locations, events, bakes),
@@ -122,6 +123,8 @@ public partial class App : Application
                 Designs = new DesignsViewModel(sync, designs, profiles, missions),
                 RelayGroups = new RelayGroupsViewModel(relayGroups, new ConstellationRepository(database), sync, link),
                 Asteroids = new AsteroidsViewModel(sync, designs, () => mission.LaunchToLowOrbitDv),
+                Crew = crew,
+                KerbinResources = new KerbinResourcesViewModel(sync, crew),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link),
                 Aerobraking = new AerobrakingViewModel(bodies, sync),
                 NewSurfaceBake = () => new SurfaceBakeViewModel(link, bakes, events, stockBodies),
@@ -168,6 +171,14 @@ public partial class App : Application
                 viewModel.RequestPane(Panes.Vessel);
             };
             vessels.MakeMissionRequested += id => mission.NewMissionForCraft(id);
+            // The Crew pane: a kerbal's file in the Astronaut report.
+            viewModel.Crew.OpenReportRequested += () => viewModel.RequestPane(Panes.Astronaut);
+            // Kerbin Resources: a kerbal's row opens their file.
+            viewModel.KerbinResources.OpenKerbalRequested += name =>
+            {
+                if (!crew.SelectKerbal(name)) return;
+                viewModel.RequestPane(Panes.Astronaut);
+            };
             // The Asteroids pane: a row's report in Tracking; a draft mission or a program for the picked ones.
             viewModel.Asteroids.OpenReportRequested += id =>
             {

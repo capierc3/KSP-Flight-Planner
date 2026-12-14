@@ -66,6 +66,7 @@ public static class Panes
     public const string Part = "part";
     public const string Windows = "windows";
     public const string Designs = "designs";
+    public const string Crew = "crew";
 
     // Documents
     public const string Legs = "legs";
@@ -91,6 +92,8 @@ public static class Panes
     public const string MissionReport = "missionreport";
     public const string ProgramReport = "programreport";
     public const string Programs = "programs";
+    public const string Astronaut = "astronaut";
+    public const string KerbinResources = "kerbinresources";
 
     private const Workspace Control = Workspace.MissionControl;
     private const Workspace Build = Workspace.Engineering;
@@ -108,11 +111,17 @@ public static class Panes
         new(Vessels, "Tracking", false, Control, vm => new VesselListView { DataContext = vm.Vessels })
             { Shared = true, Hint = "Everything in the save (craft, stations, relays, asteroids…): pick one for its report" },
         new(Locations, "Locations", false, Control, vm => new LocationListView { DataContext = vm.Locations }) { Shared = true },
+        new(Crew, "Crew", false, Control, vm => new CrewListView { DataContext = vm.Crew })
+            { Shared = true, OpensBeside = Vessels, Hint = "Every kerbal: where they sit and their duty. Move them and put them on duty (Kerbin Resources)" },
         new(FlightLog, "Flight log", false, Control, vm => new FlightLogListView { DataContext = vm.FlightLog })
             { Shared = true, OpensOnRight = true, Hint = "Every flight recorded while connected" },
         new(Vessel, "Report", true, Control, vm => new VesselsView { DataContext = vm.Vessels })
             { Shared = true, TitlePath = nameof(ViewModels.VesselsViewModel.ReportTitle), Hint = "The report on what's picked in Tracking (double-click a row to keep one open in its own tab)" },
         new(Location, "Location", true, Control, vm => new LocationsView { DataContext = vm.Locations }) { Shared = true },
+        new(KerbinResources, "Kerbin Resources", true, Control, vm => new KerbinResourcesView { DataContext = vm.KerbinResources })
+            { Shared = true, Hint = "The manager's window: posts (KSC, stations, bases) by SOI, who's at each, and their shift rotas" },
+        new(Astronaut, "Astronaut", true, Control, vm => new AstronautView { DataContext = vm.Crew })
+            { Shared = true, TitlePath = nameof(ViewModels.CrewViewModel.ReportTitle), Hint = "The file of the kerbal picked in Crew: record, this week, routes and controller experience, flights" },
         new(FlightReport, "Flight report", true, Control, vm => new FlightReportView { DataContext = vm.FlightLog.Report })
             { Shared = true, Hint = "The flight picked in the Flight log" },
         new(FlightCompare, "Compare flights", true, Control, vm => new FlightCompareView { DataContext = vm.FlightLog.Compare })

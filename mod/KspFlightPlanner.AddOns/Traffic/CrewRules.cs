@@ -123,8 +123,45 @@ namespace KspFlightPlanner.Traffic
                 else if (st.TrainingRides > 0) training.Add(name + " (" + st.TrainingRides + "/" + s.TrainingRides + " rides)");
             }
             if (!s.RouteQualification) yield break;
-            yield return new KeyValuePair<string, string>("Cleared for", cleared.Count > 0 ? string.Join(", ", cleared) : "No routes yet");
-            if (training.Count > 0) yield return new KeyValuePair<string, string>("Training", string.Join(", ", training));
+            yield return new KeyValuePair<string, string>(ClearedForRow, cleared.Count > 0 ? string.Join(", ", cleared) : "No routes yet");
+            if (training.Count > 0) yield return new KeyValuePair<string, string>(TrainingRow, string.Join(", ", training));
+        }
+
+        internal const string ClearedForRow = "Cleared for", TrainingRow = "Training";
+
+        /// <summary>
+        /// A pilot's lines for their file in the planner (PlannerCrew.Kerbal), tab-separated:
+        /// <list type="bullet">
+        /// <item>"route", from, to, flights that count, training rides taken, rides needed, flights to train others, game
+        /// time last arrived, and "on" or "off" for whether route qualification is on: one per trip they've flown.</item>
+        /// <item>"controller", things handled (burns, hand-offs, clearances), slots now, handled needed for the next tier
+        /// (0 at the top), slots then, and "on" or "off" for whether the controller rules are on.</item>
+        /// </list>
+        /// </summary>
+        internal static IEnumerable<string> FileLines(string kerbal)
+        {
+            var log = KerbinResourcesScenario.Instance?.Log;
+            if (log == null || CrewLog.TraitOf(kerbal) != "Pilot") yield break;
+            var s = TrafficSettings.Current;
+            string N(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            var trips = log.FlightsOf(kerbal).GroupBy(f => (f.FromId != 0 ? f.FromId.ToString() : f.FromName) + "→" + (f.ToId != 0 ? f.ToId.ToString() : f.ToName));
+            foreach (var trip in trips)
+            {
+                var last = trip.OrderBy(f => f.ArrivedUt).Last();
+                if (!Standings(log, last.FromId, last.FromName, last.ToId, last.ToName).TryGetValue(kerbal, out var st)) continue;
+                yield return string.Join("\t", new[]
+                {
+                    "route", last.FromName, last.ToName, st.Flights.ToString(), st.TrainingRides.ToString(), s.TrainingRides.ToString(),
+                    s.MentorFlights.ToString(), N(last.ArrivedUt), s.RouteQualification ? "on" : "off",
+                });
+            }
+            var handled = Handled(kerbal);
+            var next = handled < s.MidFrom ? s.MidFrom : handled < s.VeteranFrom ? s.VeteranFrom : 0;
+            var nextSlots = handled < s.MidFrom ? s.CapacityMid : handled < s.VeteranFrom ? s.CapacityVeteran : 0;
+            yield return string.Join("\t", new[]
+            {
+                "controller", handled.ToString(), Capacity(kerbal).ToString(), next.ToString(), nextSlots.ToString(), s.ControllerRules ? "on" : "off",
+            });
         }
 
         internal const string TrafficControllerJob = "Traffic Controller", ShuttlePilotJob = "Shuttle pilot";

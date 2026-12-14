@@ -28,6 +28,9 @@ namespace KspFlightPlanner.KerbinResources
         /// <summary>Who's on duty and where, with every shift kept (docs/KERBIN-RESOURCES.md "Duty roster").</summary>
         internal readonly DutyRoster Duty = new DutyRoster();
 
+        /// <summary>Duty schedules planned in the planner, per post (docs/KERBIN-RESOURCES.md "The manager's window").</summary>
+        internal readonly ShiftRotas Rotas = new ShiftRotas();
+
         /// <summary>The burns and hand-offs each controller oversaw, written by Traffic Controller (docs/KERBIN-RESOURCES.md "Controller log").</summary>
         internal readonly ControlLog Control = new ControlLog();
 
@@ -50,6 +53,31 @@ namespace KspFlightPlanner.KerbinResources
         internal static void AddCardRows(Func<string, IEnumerable<KeyValuePair<string, string>>> giver)
         {
             if (giver != null && !CardRowGivers.Contains(giver)) CardRowGivers.Add(giver);
+        }
+
+        /// <summary>
+        /// Extra lines for a kerbal's file in the planner (PlannerCrew.Kerbal), tab-separated, kind first, from other add-ons
+        /// (Traffic Controller: "route" lines for the trips a pilot is cleared for, and their "controller" line).
+        /// </summary>
+        private static readonly List<Func<string, IEnumerable<string>>> FileLineGivers = new List<Func<string, IEnumerable<string>>>();
+
+        /// <summary>Card rows the planner leaves out, because the giver sends them as file lines instead (by label).</summary>
+        internal static readonly HashSet<string> CardRowsNotInFile = new HashSet<string>();
+
+        internal static void AddFileLines(Func<string, IEnumerable<string>> giver)
+        {
+            if (giver != null && !FileLineGivers.Contains(giver)) FileLineGivers.Add(giver);
+        }
+
+        internal static IEnumerable<string> FileLines(string kerbal)
+        {
+            foreach (var giver in FileLineGivers)
+            {
+                List<string> lines;
+                try { lines = giver(kerbal).ToList(); }
+                catch (Exception e) { Debug.LogWarning("[KspFlightPlanner] Kerbin Resources: file lines failed: " + e.Message); continue; }
+                foreach (var l in lines) yield return l;
+            }
         }
 
         internal static IEnumerable<KeyValuePair<string, string>> CardRows(string kerbal)
@@ -118,6 +146,7 @@ namespace KspFlightPlanner.KerbinResources
             Personnel.Renamed(from, to);
             Log.RenameKerbal(from, to);
             Duty.RenameKerbal(from, to);
+            Rotas.RenameKerbal(from, to);
             Control.RenameKerbal(from, to);
             Work.RenameKerbal(from, to);
             KerbalRenamed?.Invoke(from, to);
@@ -165,6 +194,7 @@ namespace KspFlightPlanner.KerbinResources
         {
             Log.Renumber(from, to);
             Duty.Renumber(from, to);
+            Rotas.Renumber(from, to);
         }
 
         private void OnRecovered(ProtoVessel pv, bool quick)
@@ -193,6 +223,7 @@ namespace KspFlightPlanner.KerbinResources
             Log.Save(node);
             Personnel.Save(node.AddNode("PERSONNEL"));
             Duty.Save(node.AddNode("DUTY"));
+            Rotas.Save(node.AddNode("SCHEDULE"));
             Control.Save(node.AddNode("CONTROLLERS"));
             Work.Save(node.AddNode("WORK"));
         }
@@ -202,6 +233,7 @@ namespace KspFlightPlanner.KerbinResources
             Log.Load(node);
             Personnel.Load(node.GetNode("PERSONNEL"));
             Duty.Load(node.GetNode("DUTY"));
+            Rotas.Load(node.GetNode("SCHEDULE"));
             Control.Load(node.GetNode("CONTROLLERS"));
             Work.Load(node.GetNode("WORK"));
         }

@@ -495,6 +495,17 @@ internal static class Migrations
             PRIMARY KEY (ksp_save, vessel_id)
         );
 
+        -- The player's picture of a kerbal in a save (docs/KERBIN-RESOURCES.md "In the planner"). Kerbin Resources keeps a
+        -- kerbal's name for good, so the name is the key.
+        CREATE TABLE kerbal_profiles (
+            ksp_save      TEXT NOT NULL,
+            kerbal        TEXT NOT NULL,
+            image         BLOB,
+            image_name    TEXT,
+            updated_utc   TEXT NOT NULL,
+            PRIMARY KEY (ksp_save, kerbal)
+        );
+
         -- The game's anomalies (every body's surface objects), fetched through the add-on once per save.
         CREATE TABLE survey_anomalies (
             ksp_save      TEXT NOT NULL,

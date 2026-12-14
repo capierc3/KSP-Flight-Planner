@@ -8,7 +8,7 @@ namespace KspFlightPlanner.KerbinResources
 {
     /// <summary>kRPC service "PlannerCrew": Kerbin Resources' flight log, duty roster and controller log, for the planner.</summary>
     [KRPCService(Name = "PlannerCrew", GameScene = GameScene.All)]
-    public static class KerbinResourcesService
+    public static partial class KerbinResourcesService
     {
         private const string Tab = "\t";
 
