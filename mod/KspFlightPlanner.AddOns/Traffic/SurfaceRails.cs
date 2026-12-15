@@ -20,8 +20,12 @@ namespace KspFlightPlanner.Traffic
         /// <summary>A climb costs the orbit's speed plus this share for gravity and steering.</summary>
         private const double ClimbShare = 0.1;
 
-        /// <summary>Set down with its lowest point this far over the ground (m): KSP settles it onto its legs when it loads.</summary>
-        private const double SetDownGapM = 0.5;
+        /// <summary>
+        /// Set down with its lowest point this far over the ground (m), and KSP settles it onto its legs when it loads. Its
+        /// height is measured with the legs up (in orbit, when the landing starts), and deployed legs reach a metre or so lower:
+        /// a short drop (2.5 m falls at 1.6 m/s on Minmus, 2.9 on the Mun) is safe, feet set into the ground aren't.
+        /// </summary>
+        private const double SetDownGapM = 2.5;
 
         /// <summary>
         /// A landing nobody is near: its burns down when they're due, then the touchdown at the braking time. True when it
