@@ -511,6 +511,25 @@ namespace KspFlightPlanner.Traffic
         /// there. Only the pack/unpack distances change (changing those and the load distances in one physics tick isn't
         /// safe), kept inside the load distance; a copy, so other ships keep KSP's defaults.
         /// </summary>
+        /// <summary>
+        /// Lets <paramref name="v"/> load and come off rails from <paramref name="m"/> away from the player, in space and
+        /// in the air: a craft coming down to land near the player (docs/SURFACE-TRAFFIC.md "On rails"), which KSP would
+        /// otherwise load only 2.25 km out, after the braking has begun. Never lowers a range.
+        /// </summary>
+        public static void RaiseLoadRange(Vessel v, float m)
+        {
+            if (v.vesselRanges.orbit.unpack >= m && v.vesselRanges.subOrbital.unpack >= m) return;
+            var ranges = new VesselRanges(v.vesselRanges);
+            foreach (var s in new[] { ranges.orbit, ranges.subOrbital, ranges.flying })
+            {
+                s.load = Math.Max(s.load, m + 1000);
+                s.unload = Math.Max(s.unload, m + 1500);
+                s.pack = Math.Max(s.pack, m + 500);
+                s.unpack = Math.Max(s.unpack, m);
+            }
+            v.vesselRanges = ranges;
+        }
+
         public static void RaisePhysicsRange(Vessel v, float unpackM)
         {
             var orbit = v.vesselRanges.orbit;
@@ -814,6 +833,15 @@ namespace KspFlightPlanner.Traffic
                     if (r.resourceName == "MonoPropellant" && r.flowState) mono += r.amount * r.info.density;
             }
             return isp <= 0 || mono <= 0 || mono >= mass ? 0 : isp * G0 * Math.Log(mass / (mass - mono));
+        }
+
+        /// <summary>The same for a whole craft, loaded or not (on rails: from its saved parts).</summary>
+        public static string DockingRcsShort(Vessel v, string name)
+        {
+            if (v.loaded) return DockingRcsShort(v.parts, name);
+            var dv = RelayCraft.RcsDeltaV(v);
+            return dv >= DockingRcsMs ? null
+                : name + " has " + dv.ToString("0.0") + " m/s of RCS in its monopropellant; docking needs at least " + DockingRcsMs.ToString("0") + " m/s. Fill its monopropellant first.";
         }
 
         /// <summary>Why <paramref name="parts"/> can't be sent to dock: too little monopropellant for its RCS (or none); null when it can.</summary>

@@ -71,6 +71,7 @@ namespace KspFlightPlanner.Traffic
             // name: that one is undocked once everything is checked, and backs off before its first burn.
             Vessel ship;
             Vessel stack = null;
+            Vessel railsFrom = null;
             ModuleDockingNode dockedPort = null;
             try
             {
@@ -82,8 +83,12 @@ namespace KspFlightPlanner.Traffic
             }
             catch (ArgumentException) when (RailsDocking.FindDockedIn(vessel) is Vessel away)
             {
-                throw new ArgumentException(vessel + " is docked at " + away.vesselName + " with nobody near it: a landing undocks only with the station loaded. Switch to " +
-                                            away.vesselName + " and send it again.");
+                // Docked at a station nobody is near (the player at the base, or in the tracking station): undocked on
+                // rails, 60 m ahead of it on its orbit, as a trip is; then checked as a craft of its own.
+                if (!Ships.InSpace(away)) throw new ArgumentException(away.vesselName + " isn't in space (" + away.situation + ").");
+                ship = RailsDocking.Undock(away, vessel, out var problem);
+                if (ship == null) throw new ArgumentException("Couldn't undock " + vessel + " on rails: " + problem);
+                railsFrom = away;
             }
             if (!Ships.InSpace(ship)) throw new ArgumentException(vessel + " isn't in space (" + ship.situation + ").");
             var body = ship.mainBody;
@@ -91,8 +96,8 @@ namespace KspFlightPlanner.Traffic
             if (Math.Abs(latitude) > 90 || Math.Abs(longitude) > 360) throw new ArgumentException("That isn't a latitude and longitude.");
             if (burns.Count % 4 != 0) throw new ArgumentException("Burns come as four numbers each: time, prograde, normal, radial.");
             var parts = dockedPort != null ? Ships.DockedCraftParts(dockedPort) : ship.parts;
-            if (!SurfaceMayFly(parts, out var why)) throw new ArgumentException(vessel + " can't be flown by Traffic Control: " + why);
-            var have = Ships.DeltaVLeft(parts, out var engine);
+            if (!(dockedPort != null ? SurfaceMayFly(parts, out var why) : SurfaceMayFly(ship, out why))) throw new ArgumentException(vessel + " can't be flown by Traffic Control: " + why);
+            var have = dockedPort != null || ship.loaded ? Ships.DeltaVLeft(parts, out var engine) : Ships.DeltaVLeft(ship, out engine);
             if (engine == null) throw new ArgumentException(vessel + " has no engine with fuel on board.");
             var now = Planetarium.GetUniversalTime();
             if (brakeUt < now) throw new ArgumentException("The braking time has passed: plan again.");
@@ -129,7 +134,7 @@ namespace KspFlightPlanner.Traffic
             }
             // Taken over as it is: whatever docking switched off (engines, RCS, reaction wheels) goes back on, undocked by
             // the add-on or by hand (a craft docked before the add-on kept track of what it shut down isn't woken on undocking).
-            else undocked = Ships.ReadyToFly(ship);
+            else undocked = (railsFrom != null ? " Undocked on rails from " + railsFrom.vesselName + "." : "") + Ships.ReadyToFly(ship);
             var route = NewSurfaceRoute(ship, body.bodyName + " " + Coords(latitude, longitude), way, now);
             route.Lands = true;
             route.LandLat = latitude;
@@ -138,6 +143,11 @@ namespace KspFlightPlanner.Traffic
             route.MeetUt = brakeUt;
             route.LandHeightM = SurfaceRails.RootHeight(ship);
             route.Burns.AddRange(burnList);
+            if (railsFrom != null)
+            {
+                route.FromId = railsFrom.persistentId;
+                route.FromName = railsFrom.vesselName;
+            }
             if (dockedPort != null)
             {
                 route.ShipPortPartId = dockedPort.part.persistentId;
@@ -148,8 +158,7 @@ namespace KspFlightPlanner.Traffic
             }
             AddSurfaceRoute(scenario, route, ship, "Landing at " + Coords(latitude, longitude) + ": " + route.Burns.Count + " burns down (" + route.Burns.Sum(b => b.DeltaV).ToString("0") +
                                                    " m/s), braking about " + brakeDv.ToString("0") + " m/s, with " + engine + "; " + have.ToString("0") + " m/s in the tanks." + undocked);
-            ScreenMessages.PostScreenMessage(ship.vesselName + " will land at " + Coords(latitude, longitude) + " on its own" +
-                                             ": stay with it", 8f, ScreenMessageStyle.UPPER_CENTER);
+            ScreenMessages.PostScreenMessage(ship.vesselName + " will land at " + Coords(latitude, longitude) + " on its own", 8f, ScreenMessageStyle.UPPER_CENTER);
             return route.Summary();
         }
 
@@ -168,7 +177,7 @@ namespace KspFlightPlanner.Traffic
             if (!ship.LandedOrSplashed) throw new ArgumentException(vessel + " isn't on the ground (" + ship.situation + ").");
             var body = ship.mainBody;
             if (body.atmosphere) throw new ArgumentException("Lift-offs are flown only from bodies without air for now; " + body.bodyName + " has air.");
-            if (!SurfaceMayFly(ship.parts, out var why)) throw new ArgumentException(vessel + " can't be flown by Traffic Control: " + why);
+            if (!SurfaceMayFly(ship, out var why)) throw new ArgumentException(vessel + " can't be flown by Traffic Control: " + why);
             var engine = Ships.MainEngine(ship) ?? throw new ArgumentException(vessel + " has no engine with fuel on board.");
             var now = Planetarium.GetUniversalTime();
             if (liftUt < now - 5) throw new ArgumentException("The lift-off time has passed: plan again.");
@@ -182,7 +191,7 @@ namespace KspFlightPlanner.Traffic
             {
                 target = Ships.FindByName(meet);
                 if (target.mainBody != body || !Ships.InSpace(target)) throw new ArgumentException(meet + " isn't in orbit round " + body.bodyName + ".");
-                if (Ships.DockingRcsShort(ship.parts, vessel) is string noMono) throw new ArgumentException(noMono);
+                if (Ships.DockingRcsShort(ship, vessel) is string noMono) throw new ArgumentException(noMono);
             }
             var g = body.gravParameter / (body.Radius + ship.altitude) / (body.Radius + ship.altitude);
             var twr = engine.ThrustKn / Math.Max(1e-3, Ships.Mass(ship)) / g;
@@ -208,7 +217,7 @@ namespace KspFlightPlanner.Traffic
             AddSurfaceRoute(scenario, route, ship, "Lift-off at " + KSPUtil.dateTimeFormatter.PrintDateCompact(route.LiftUt, true, true) + ", heading " + route.LiftHeading.ToString("0.0") +
                                                    "°, apoapsis " + (apoapsisM / 1000).ToString("0.0") + " km" + (target != null ? ", then to meet " + target.vesselName : "") + "; " + twr.ToString("0.00") +
                                                    " × its weight with " + engine + ", " + have.ToString("0") + " m/s in the tanks." + ready);
-            ScreenMessages.PostScreenMessage(ship.vesselName + " lifts off on its own in " + KSPUtil.PrintTimeCompact(route.LiftUt - now, false) + ": stay near it", 6f, ScreenMessageStyle.UPPER_CENTER);
+            ScreenMessages.PostScreenMessage(ship.vesselName + " lifts off on its own in " + KSPUtil.PrintTimeCompact(route.LiftUt - now, false), 6f, ScreenMessageStyle.UPPER_CENTER);
             return route.Summary();
         }
 
@@ -216,6 +225,22 @@ namespace KspFlightPlanner.Traffic
         /// Who Traffic Control flies down and up for now: a probe (a probe core that can control it), or a crewed craft with a
         /// pilot in a command part (pod or cockpit). The controller rules for surface legs come later (docs/SURFACE-TRAFFIC.md).
         /// </summary>
+        /// <summary>The same for a whole craft, loaded or not (on rails: from its saved parts and crew).</summary>
+        private static bool SurfaceMayFly(Vessel v, out string why)
+        {
+            if (v.loaded) return SurfaceMayFly(v.parts, out why);
+            why = "";
+            foreach (var pp in v.protoVessel?.protoPartSnapshots ?? new List<ProtoPartSnapshot>())
+            {
+                var command = pp.partInfo?.partPrefab?.FindModuleImplementing<ModuleCommand>();
+                if (command == null) continue;
+                if (command.minimumCrew == 0) return true;
+                if (pp.protoModuleCrew.Any(c => c.trait == "Pilot")) return true;
+            }
+            why = "it needs a probe core, or a pilot in its pod or cockpit";
+            return false;
+        }
+
         private static bool SurfaceMayFly(IEnumerable<Part> parts, out string why)
         {
             why = "";

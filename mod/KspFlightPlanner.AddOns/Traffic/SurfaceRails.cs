@@ -29,12 +29,37 @@ namespace KspFlightPlanner.Traffic
         /// </summary>
         internal static void Land(Route route, Vessel ship, double now)
         {
+            // The player near the spot (at the base): it's loaded from far out and the physics flyer brings it down, so it
+            // isn't set down here, unless it never loads (then on rails two minutes after the braking time).
+            if (WatchedFromSpot(route, ship) && now < route.BrakeUt + WatchedGraceS && route.Burns.All(b => b.Done)) return;
             for (var i = 0; i < 4 && route.Burns.FirstOrDefault(b => !b.Done) is RouteBurn burn && burn.Ut <= now && route.State == RouteState.Flying; i++)
                 RailsFlyer.MakeBurn(route, ship, burn);
             if (route.State != RouteState.Flying || route.Burns.Any(b => !b.Done)) return;
             var at = route.State == RouteState.Descending ? now : route.BrakeUt;
             if (now < at) return;
             SetDown(route, ship, at);
+        }
+
+        /// <summary>A landing whose spot is near the craft the player is flying: loaded from this far away.</summary>
+        internal const float LoadNearSpotM = 60_000;
+
+        /// <summary>The spot counts as watched when the player's craft is within this of it (m).</summary>
+        private const double WatchedSpotM = 20_000;
+
+        /// <summary>Watched, it waits this long past the braking time for physics before it's set down on rails anyway (s).</summary>
+        private const double WatchedGraceS = 120;
+
+        /// <summary>
+        /// The player is flying a craft near the landing spot (in the flight scene): the ship is let load and come off rails
+        /// from <see cref="LoadNearSpotM"/>, so it comes into view and the physics flyer lands it. True when so.
+        /// </summary>
+        internal static bool WatchedFromSpot(Route route, Vessel ship)
+        {
+            if (!HighLogic.LoadedSceneIsFlight || FlightGlobals.ActiveVessel is not Vessel me || me == ship || me.mainBody != ship.mainBody) return false;
+            var spot = me.mainBody.GetWorldSurfacePosition(route.LandLat, route.LandLon, me.mainBody.TerrainAltitude(route.LandLat, route.LandLon));
+            if ((me.GetWorldPos3D() - spot).magnitude > WatchedSpotM) return false;
+            Ships.RaiseLoadRange(ship, LoadNearSpotM);
+            return true;
         }
 
         /// <summary>Come down mid-descent, nobody near any more: set down from where it is now.</summary>
@@ -246,7 +271,13 @@ namespace KspFlightPlanner.Traffic
         /// <summary>How far the craft's root sits above its lowest point, along its long axis (m): measured while it's loaded, for setting it down on rails later.</summary>
         internal static double RootHeight(Vessel v)
         {
-            if (!v.loaded) return 0;
+            if (!v.loaded)
+            {
+                // On rails: from the saved parts' places along the craft's long axis, a metre for the lowest part's own size.
+                var parts = v.protoVessel?.protoPartSnapshots;
+                if (parts == null || parts.Count == 0) return 0;
+                return Math.Max(0, parts.Max(p => -(double)p.position.y)) + 1;
+            }
             var down = -(Vector3d)v.transform.up;
             var origin = (Vector3d)v.transform.position;
             double best = 0;

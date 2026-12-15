@@ -89,6 +89,18 @@ downrange angle = ½ v_orbit · t_climb / r,  t_climb = clamp(v_orbit / (0.7 a),
 
 Example (Minmus, R = 60 km, μ = 1.766 × 10⁹ m³/s²): to a 10 km orbit, v_orbit = √(1.766e9 / 70,000) = **158.8 m/s**, the ground turns at 2π × 60,000 × cos 49.6° / 40,400 s = 6.0 m/s, so a lift-off heading east costs 158.8 × 1.1 − 6.0 = **168.7 m/s**. A landing at 160 m/s from 1 km up (g = 0.36 at 70 km) costs (160 + √(2 × 0.36 × 1,000)) × 1.15 + 20 = **234.8 m/s**.
 
+**Switching between physics and rails.** As with trips between stations, any mix of watching works:
+
+| Player | What they see |
+|---|---|
+| At the station | The craft undocks and backs off in physics, then its burns and the landing are made on rails as it drifts out of range. |
+| At the base (spot within 20 km) | It undocks on rails at the station. Its burns are made on rails, then KSP is let load it from 60 km out, so it comes into view and the physics flyer brakes and lands it. If it never loads, it's set down on rails two minutes after the braking time. |
+| Tracking station, or far off | Everything on rails, seen in the map. |
+| Station, then switched to the base | Physics at the station, rails between, physics again at the base. |
+| Lift-off watched from the base | Climbs in physics, kept loaded to 60 km. If it packs or you leave, it's put into its orbit on rails from where it is; the meeting and docking go on as any trip. |
+
+Any landed craft that is loaded but still packed at its lift-off or landing time is done on rails too.
+
 The cheats: the way down and up isn't flown (no ground check; the planner raised the low point over high ground, and the start checks counted the fuel), and the climb's spot doesn't turn under it in the minute or two it takes. A landing undocks only with its station loaded; once it drifts out of range, it goes on on rails.
 
 ## Traffic Control rules

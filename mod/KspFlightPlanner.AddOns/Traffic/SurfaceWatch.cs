@@ -33,15 +33,17 @@ namespace KspFlightPlanner.Traffic
                 case RouteState.Grounded:
                     if (ship.loaded) StopWarpBy(route.LiftUt - LiftLeadS, now, route.VesselName + " lifts off soon");
                     // Nobody near: lifted off on rails at its time. Near but not flown (physics never came on): called off.
-                    if (!ship.loaded && now >= route.LiftUt) SurfaceRails.LiftOff(route, ship, now);
+                    if ((!ship.loaded || ship.packed) && !flown && now >= route.LiftUt) SurfaceRails.LiftOff(route, ship, now);
                     else if (now > route.LiftUt + MissedLiftS && !flown)
                         TrafficScenario.Stop(route, "Missed its lift-off: it was loaded but its physics never came on. Send it again.");
                     break;
                 case RouteState.Climbing:
                 case RouteState.Descending:
                     if (ship.loaded) StopWarpBy(now, now, route.VesselName + (route.State == RouteState.Climbing ? " is climbing" : " is landing"));
-                    // The player went off mid-flight: finished on rails from where it is.
-                    if (!flown && !ship.loaded)
+                    // Watched from elsewhere (the player at the base or the station): kept in physics from further out, so it's
+                    // seen climbing or coming down. The player gone off, or out of that range: finished on rails from where it is.
+                    if (ship.loaded && ship != FlightGlobals.ActiveVessel) Ships.RaiseLoadRange(ship, SurfaceRails.LoadNearSpotM);
+                    if (!flown && (!ship.loaded || ship.packed))
                     {
                         if (route.State == RouteState.Climbing) SurfaceRails.FinishClimb(route, ship, now);
                         else SurfaceRails.FinishDescent(route, ship, now);
@@ -52,7 +54,7 @@ namespace KspFlightPlanner.Traffic
                         StopWarpBy((double.IsNaN(route.DescentDueUt) ? PhysicsFlyer.DescentStartUt(route, ship) : Math.Min(route.DescentDueUt, PhysicsFlyer.DescentStartUt(route, ship))) - LiftLeadS, now, route.VesselName + " is coming down to land");
                     // Near the player its burns and descent are flown by the physics flyer (which stops warp for them); with
                     // nobody near, on rails: the burns as any trip's, then set down at the braking time.
-                    if (!flown && !ship.loaded) SurfaceRails.Land(route, ship, now);
+                    if (!flown && (!ship.loaded || ship.packed)) SurfaceRails.Land(route, ship, now);
                     break;
             }
         }
