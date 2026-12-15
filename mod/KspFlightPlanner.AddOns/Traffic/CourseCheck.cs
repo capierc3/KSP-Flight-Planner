@@ -22,6 +22,8 @@ namespace KspFlightPlanner.Traffic
         /// <param name="expected">The ship was moved on purpose (backing off a station): planning it again is routine, so it's said as that, not as a fault.</param>
         internal static bool Check(Route route, Vessel ship, double fromUt, string when, bool expected = false)
         {
+            // A landing has no orbit to stay on: its burns bring it down, and the descent steers onto the spot.
+            if (route.Lands) return true;
             // A trip to an orbit with its last burn made: there (how close is said when it arrives). Its place along the
             // orbit is no longer worth correcting, only its shape was the point.
             if (route.EndsInOrbit && route.Burns.All(b => b.Done)) return true;
@@ -223,6 +225,9 @@ namespace KspFlightPlanner.Traffic
 
         /// <summary>A burn was missed (nobody uploaded it): the route goes off course, to be planned again from where it coasts on.</summary>
         internal static void Missed(Route route, Vessel ship, string why) => GoOffCourse(route, ship, why);
+
+        /// <summary>Has the planner plan the trip from where the ship is now, as routine (a lift-off round, ready to meet its craft).</summary>
+        internal static void PlanFromHere(Route route, Vessel ship, string why) => GoOffCourse(route, ship, why, expected: true);
 
         /// <summary>Pauses the route (no more burns, no parking) and stops time warp, so the planner can plan it again in time.</summary>
         private static void GoOffCourse(Route route, Vessel ship, string why, bool expected = false)

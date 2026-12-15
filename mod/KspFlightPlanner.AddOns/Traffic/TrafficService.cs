@@ -57,6 +57,216 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>
+        /// Starts <paramref name="vessel"/>, in orbit round a body without air, on a landing at <paramref name="latitude"/>,
+        /// <paramref name="longitude"/> (degrees, east +): the planner's burns down (deorbit, and the one swinging the track over
+        /// the spot), as <see cref="StartRoute"/> takes them, then the add-on brakes and sets it down (docs/SURFACE-TRAFFIC.md).
+        /// <paramref name="brakeUt"/> and <paramref name="brakeDv"/> are the planner's braking burn, its time and Δv: not flown
+        /// as a burn, but its time stops time warp ahead and its Δv counts in the fuel check. Flown only near the player for now.
+        /// </summary>
+        [KRPCProcedure]
+        public static string StartLanding(string vessel, IList<double> burns, IList<string> titles, double brakeUt, double brakeDv, double latitude, double longitude, string way)
+        {
+            var scenario = RequireScenario();
+            // A ship on its own, or a craft docked in the stack being flown (a tanker at its station), found by its own
+            // name: that one is undocked once everything is checked, and backs off before its first burn.
+            Vessel ship;
+            Vessel stack = null;
+            ModuleDockingNode dockedPort = null;
+            try
+            {
+                ship = Ships.FindByName(vessel);
+            }
+            catch (ArgumentException) when ((dockedPort = Ships.FindDockedCraftPort(vessel, out stack)) != null)
+            {
+                ship = stack;
+            }
+            catch (ArgumentException) when (RailsDocking.FindDockedIn(vessel) is Vessel away)
+            {
+                throw new ArgumentException(vessel + " is docked at " + away.vesselName + " with nobody near it: for now a landing is flown only near you. Switch to " +
+                                            away.vesselName + " and send it again.");
+            }
+            if (!Ships.InSpace(ship)) throw new ArgumentException(vessel + " isn't in space (" + ship.situation + ").");
+            var body = ship.mainBody;
+            if (body.atmosphere) throw new ArgumentException("Landings are flown only on bodies without air for now; " + body.bodyName + " has air.");
+            if (Math.Abs(latitude) > 90 || Math.Abs(longitude) > 360) throw new ArgumentException("That isn't a latitude and longitude.");
+            if (burns.Count % 4 != 0) throw new ArgumentException("Burns come as four numbers each: time, prograde, normal, radial.");
+            var parts = dockedPort != null ? Ships.DockedCraftParts(dockedPort) : ship.parts;
+            if (!SurfaceMayFly(parts, out var why)) throw new ArgumentException(vessel + " can't be flown by Traffic Control: " + why);
+            var have = Ships.DeltaVLeft(parts, out var engine);
+            if (engine == null) throw new ArgumentException(vessel + " has no engine with fuel on board.");
+            var now = Planetarium.GetUniversalTime();
+            if (brakeUt < now) throw new ArgumentException("The braking time has passed: plan again.");
+            var burnList = new List<RouteBurn>();
+            for (var i = 0; i < burns.Count; i += 4)
+                burnList.Add(new RouteBurn
+                {
+                    Ut = burns[i], Prograde = burns[i + 1], Normal = burns[i + 2], Radial = burns[i + 3],
+                    Title = titles != null && i / 4 < titles.Count ? titles[i / 4] : "",
+                });
+            burnList.Sort((a, b) => a.Ut.CompareTo(b.Ut));
+            if (burnList.Count > 0 && burnList[0].Ut < now - 5) throw new ArgumentException("The first burn's time has passed: plan again.");
+            var need = burnList.Sum(b => b.DeltaV) + Math.Max(0, brakeDv);
+            // (The planner shows the same margin: LandingFlights.FlyingMargin.)
+            // The braking is flown, not made as a node: steering onto the spot and the drop from the gate cost more than the
+            // plan's braking burn, so a landing keeps a bigger margin than a trip (the test of 2026-12-15 used 50 m/s over).
+            var landingNeed = need * (1 + FuelMarginShare) + FuelMarginMs + LandingMarginShare * Math.Max(0, brakeDv) + LandingMarginMs;
+            if (have < landingNeed)
+                throw new ArgumentException(vessel + " has " + have.ToString("0") + " m/s of fuel; this landing plans on " + need.ToString("0") + " m/s and needs " +
+                                            landingNeed.ToString("0") + " m/s with the margin for flying the braking and the touchdown.");
+
+            // Docked: undocked now (the plan was made from the stack's orbit, which is the craft's until it moves off).
+            var undocked = "";
+            Vessel station = null;
+            ModuleDockingNode stationPort = null;
+            if (dockedPort != null)
+            {
+                stationPort = dockedPort.otherNode;
+                station = stationPort != null ? stationPort.part.vessel : stack;
+                var wasFlying = stack == FlightGlobals.ActiveVessel;
+                dockedPort.Undock();
+                ship = dockedPort.part.vessel;
+                undocked = " Undocked from " + station.vesselName + "." + Ships.ReadyToFly(ship);
+                // A landing is flown only near the player, and backing off drifts it kilometres from the station before a
+                // burn hours away: the player is switched to it, so it stays loaded.
+                if (wasFlying && ship != FlightGlobals.ActiveVessel)
+                {
+                    FlightGlobals.ForceSetActiveVessel(ship);
+                    undocked += " Switched you to it: landings are flown only near you.";
+                }
+            }
+            // Taken over as it is: whatever docking switched off (engines, RCS, reaction wheels) goes back on, undocked by
+            // the add-on or by hand (a craft docked before the add-on kept track of what it shut down isn't woken on undocking).
+            else undocked = Ships.ReadyToFly(ship);
+            var route = NewSurfaceRoute(ship, body.bodyName + " " + Coords(latitude, longitude), way, now);
+            route.Lands = true;
+            route.LandLat = latitude;
+            route.LandLon = longitude;
+            route.BrakeUt = brakeUt;
+            route.MeetUt = brakeUt;
+            route.Burns.AddRange(burnList);
+            if (dockedPort != null)
+            {
+                route.ShipPortPartId = dockedPort.part.persistentId;
+                route.BackOffPortId = stationPort != null ? stationPort.part.persistentId : 0;
+                route.BackingOff = route.BackOffPortId != 0;
+                route.FromId = station.persistentId;
+                route.FromName = station.vesselName;
+            }
+            AddSurfaceRoute(scenario, route, ship, "Landing at " + Coords(latitude, longitude) + ": " + route.Burns.Count + " burns down (" + route.Burns.Sum(b => b.DeltaV).ToString("0") +
+                                                   " m/s), braking about " + brakeDv.ToString("0") + " m/s, with " + engine + "; " + have.ToString("0") + " m/s in the tanks." + undocked);
+            ScreenMessages.PostScreenMessage(ship.vesselName + " will land at " + Coords(latitude, longitude) + " on its own" +
+                                             ": stay with it", 8f, ScreenMessageStyle.UPPER_CENTER);
+            return route.Summary();
+        }
+
+        /// <summary>
+        /// Starts <paramref name="vessel"/>, landed on a body without air, on a lift-off at <paramref name="liftUt"/> (game
+        /// time; now or later): it climbs toward compass heading <paramref name="headingDeg"/> till its apoapsis is
+        /// <paramref name="apoapsisM"/> above the datum, then circularises there (docs/SURFACE-TRAFFIC.md). With
+        /// <paramref name="meet"/> naming a craft round that body, the planner then plans the meeting with it and it flies
+        /// on to dock as any trip does; with it empty, it ends in that orbit. Flown only near the player for now.
+        /// </summary>
+        [KRPCProcedure]
+        public static string StartLiftOff(string vessel, double liftUt, double headingDeg, double apoapsisM, string meet, string way)
+        {
+            var scenario = RequireScenario();
+            var ship = Ships.FindByName(vessel);
+            if (!ship.LandedOrSplashed) throw new ArgumentException(vessel + " isn't on the ground (" + ship.situation + ").");
+            var body = ship.mainBody;
+            if (body.atmosphere) throw new ArgumentException("Lift-offs are flown only from bodies without air for now; " + body.bodyName + " has air.");
+            if (!SurfaceMayFly(ship.parts, out var why)) throw new ArgumentException(vessel + " can't be flown by Traffic Control: " + why);
+            var engine = Ships.MainEngine(ship) ?? throw new ArgumentException(vessel + " has no engine with fuel on board.");
+            var now = Planetarium.GetUniversalTime();
+            if (liftUt < now - 5) throw new ArgumentException("The lift-off time has passed: plan again.");
+            if (apoapsisM < ship.altitude + 1000)
+                throw new ArgumentException("An apoapsis of " + (apoapsisM / 1000).ToString("0.0") + " km is too low: " + vessel + " is at " + (ship.altitude / 1000).ToString("0.0") + " km already.");
+            var peaks = body.pqsController != null ? body.pqsController.radiusMax - body.Radius : 0;
+            if (apoapsisM < peaks + 500)
+                throw new ArgumentException("An orbit at " + (apoapsisM / 1000).ToString("0.0") + " km would hit " + body.bodyName + "'s mountains (up to " + (peaks / 1000).ToString("0.0") + " km): aim higher.");
+            Vessel target = null;
+            if (!string.IsNullOrEmpty(meet))
+            {
+                target = Ships.FindByName(meet);
+                if (target.mainBody != body || !Ships.InSpace(target)) throw new ArgumentException(meet + " isn't in orbit round " + body.bodyName + ".");
+                if (Ships.DockingRcsShort(ship.parts, vessel) is string noMono) throw new ArgumentException(noMono);
+            }
+            var g = body.gravParameter / (body.Radius + ship.altitude) / (body.Radius + ship.altitude);
+            var twr = engine.ThrustKn / Math.Max(1e-3, Ships.Mass(ship)) / g;
+            if (twr < PhysicsFlyer.MinSurfaceTwr)
+                throw new ArgumentException(vessel + "'s " + engine.Part + " lifts only " + twr.ToString("0.00") + " times its weight here; it needs " + PhysicsFlyer.MinSurfaceTwr.ToString("0.0") + ".");
+            var have = Ships.DeltaVLeft(ship, out _);
+            var orbitSpeed = Math.Sqrt(body.gravParameter / (body.Radius + apoapsisM));
+            if (have < orbitSpeed * 1.15)
+                throw new ArgumentException(vessel + " has " + have.ToString("0") + " m/s of fuel; reaching orbit here takes about " + (orbitSpeed * 1.15).ToString("0") + " m/s.");
+            var route = NewSurfaceRoute(ship, target != null ? target.vesselName : body.bodyName + " orbit", way, now);
+            var ready = Ships.ReadyToFly(ship);
+            route.LiftsOff = true;
+            route.LiftUt = Math.Max(liftUt, now);
+            route.LiftHeading = ((headingDeg % 360) + 360) % 360;
+            route.LiftApM = apoapsisM;
+            route.MeetUt = route.LiftUt;
+            route.State = RouteState.Grounded;
+            if (target != null)
+            {
+                route.LiftMeetId = target.persistentId;
+                route.LiftMeetName = target.vesselName;
+            }
+            AddSurfaceRoute(scenario, route, ship, "Lift-off at " + KSPUtil.dateTimeFormatter.PrintDateCompact(route.LiftUt, true, true) + ", heading " + route.LiftHeading.ToString("0.0") +
+                                                   "°, apoapsis " + (apoapsisM / 1000).ToString("0.0") + " km" + (target != null ? ", then to meet " + target.vesselName : "") + "; " + twr.ToString("0.00") +
+                                                   " × its weight with " + engine + ", " + have.ToString("0") + " m/s in the tanks." + ready);
+            ScreenMessages.PostScreenMessage(ship.vesselName + " lifts off on its own in " + KSPUtil.PrintTimeCompact(route.LiftUt - now, false) + ": stay near it", 6f, ScreenMessageStyle.UPPER_CENTER);
+            return route.Summary();
+        }
+
+        /// <summary>
+        /// Who Traffic Control flies down and up for now: a probe (a probe core that can control it), or a crewed craft with a
+        /// pilot in a command part (pod or cockpit). The controller rules for surface legs come later (docs/SURFACE-TRAFFIC.md).
+        /// </summary>
+        private static bool SurfaceMayFly(IEnumerable<Part> parts, out string why)
+        {
+            why = "";
+            foreach (var part in parts)
+            {
+                var command = part.FindModuleImplementing<ModuleCommand>();
+                if (command == null) continue;
+                if (command.minimumCrew == 0) return true;
+                if (part.protoModuleCrew.Any(c => c.experienceTrait != null && c.experienceTrait.TypeName == "Pilot")) return true;
+            }
+            why = "it needs a probe core, or a pilot in its pod or cockpit";
+            return false;
+        }
+
+        private static Route NewSurfaceRoute(Vessel ship, string to, string way, double now)
+        {
+            var route = new Route
+            {
+                VesselId = ship.persistentId,
+                VesselName = ship.vesselName,
+                TargetName = to,
+                Way = way ?? "",
+                NoControllers = true,
+                FromName = ship.mainBody.bodyName,
+                StartedUt = now,
+                Role = PortAccess.RoleOf(ship),
+            };
+            route.Crew.AddRange(ship.GetVesselCrew().Where(c => c != null).Select(c => c.name));
+            return route;
+        }
+
+        private static void AddSurfaceRoute(TrafficScenario scenario, Route route, Vessel ship, string started)
+        {
+            var old = scenario.Routes.LastOrDefault(r => r.VesselId == ship.persistentId || r.VesselName == ship.vesselName);
+            if (old != null) route.Log.AddRange(old.Log);
+            scenario.Routes.RemoveAll(r => r.VesselId == ship.persistentId || r.VesselName == ship.vesselName);
+            route.Log.Add("Started: " + started);
+            scenario.Routes.Add(route);
+        }
+
+        private static string Coords(double lat, double lon) =>
+            Math.Abs(lat).ToString("0.000", CultureInfo.InvariantCulture) + "°" + (lat >= 0 ? "N" : "S") + " " +
+            Math.Abs(lon).ToString("0.000", CultureInfo.InvariantCulture) + "°" + (lon >= 0 ? "E" : "W");
+
+        /// <summary>
         /// The craft a trip meets, by name. Debris (left out of the name search, and often sharing a name) is found again by
         /// the ship's last route to it: that's how a sweep planned again on the way (off course) finds its debris.
         /// </summary>
@@ -123,6 +333,10 @@ namespace KspFlightPlanner.Traffic
             var engine = docked ? null : spacing ? Ships.SpacingEngine(ship, 0) : Ships.MainEngine(ship);
             if (!docked && engine == null) throw new ArgumentException(vessel + " has no engine with fuel on board.");
             if (sweep != null && !docked && !SweepFlyer.HasKlaw(ship)) throw new ArgumentException(vessel + " has no klaw (Advanced Grabbing Unit) to sweep with.");
+            // Flying to a craft ends in docking (or the klaw) on RCS: not without the monopropellant for it. (A craft docked in a
+            // stack nobody is near can't be weighed part by part. A trip planned again on the way isn't stopped by it: it's flying already.)
+            if (!toOrbit && railsStack == null && !scenario.Routes.Any(r => r.VesselName == vessel && !r.Finished) && Ships.DockingRcsShort(dockedPort != null ? Ships.DockedCraftParts(dockedPort) : ship.parts, vessel) is string noMono)
+                throw new ArgumentException(noMono);
 
             var route = new Route
             {
@@ -823,7 +1037,7 @@ namespace KspFlightPlanner.Traffic
         private const double StartMissM = 50000;
 
         /// <summary>The fuel margin a trip must have on top of its planned Δv: this share of it, plus this many m/s.</summary>
-        private const double FuelMarginShare = 0.05, FuelMarginMs = 30;
+        private const double FuelMarginShare = 0.05, FuelMarginMs = 30, LandingMarginShare = 0.15, LandingMarginMs = 20;
 
         private static string R(double x) => x.ToString("R", CultureInfo.InvariantCulture);
 

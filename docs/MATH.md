@@ -590,7 +590,18 @@ Worked example — the Mun from a 30 km circular orbit inclined 15° (Ω = 20°)
 - Brake node at +2,567 s: **606.08 m/s**, as §2.6's step 5. In all **624.9 m/s**. A later pass with a 661 m miss costs 0.1 m/s less but lands 8 hours later, so only this one is offered.
 - From an *equatorial* 30 km orbit instead: **Tilt the orbit to 13.5°** first (2 × 532.18 × sin 6.73° = **124.65 m/s**). *Least Δv* (748.1 m/s) then waits for a pass 228 m off (a 0.63 m/s fix) and lands about 19 hours later; *Sooner* lands 3.8 hours earlier with an 18.9 km miss and a **51.89 m/s** fix (799.4 m/s).
 
-- Code: `LandingFlights.Options` (steps 1–5), `LandingFlights.Plan` (a Landing flight), `LandingFlights.SiteDirection`; the panes are `FromHereViewModel` (Land at a spot), `FlightViewModel` (re-plan) and `MissionBuilderViewModel.FlyLanding`; θ₀ from `BodyRotation`. Tested in `LandingFlightsTests` (`Mun_landing_comes_down_on_the_spot` checks that the descent's plane holds the spot and its low point is a braking distance short of it)
+**High ground on the way in.** The low point is 1 km over the *spot's* ground, but the way down crosses other ground first: the coast from the deorbit burn is only a few hundred metres above the low point for tens of km before it, and the braking holds that height for the braking distance. With a surface bake (§1.9), each pass is checked: the descent orbit is sampled every 10 s from the deorbit burn to the low point, and each point's ground read where the body will have turned to by then, the inverse of Ŝ(t) above:
+
+```
+φ = asin(z / |r|),   λ = atan2(y, x) − θ₀ − 360° · t / T_rot
+shortfall = max( h_ground(φ, λ) + 300 m − (|r| − R) )   over the coast,  and  peak + 300 m − h_low  over the braking stretch (§2.6 "the approach")
+```
+
+When the shortfall is positive, the low point is raised by it plus 100 m and the pass planned again (steps 2–5), up to four times, never above the orbit. The plan says so; if it still can't clear (the orbit is too low), it warns instead.
+
+Worked example (`Low_point_is_raised_over_high_ground_on_the_way_in`): §2.9's Mun landing from 30 km at 15°, over a bake flat at 2,000 m with a 5,000 m ridge between 9° and 11° N, 20° and 39° E (across the northbound way in). Flat, the low point is **3,000 m** and the landing costs 624.9 m/s. With the ridge it's raised to **5,395 m** (5,000 + 300 + a step), the deorbit burn drops from 16.86 to 15.26 m/s, and the whole landing costs **616.3 m/s**: coming in higher, it's moving a little slower at the low point, which saves more braking than the extra height costs.
+
+- Code: `LandingFlights.Options` (steps 1–5), `LandingFlights.Plan` (a Landing flight), `LandingFlights.SiteDirection`, `LandingFlights.ClearTerrain`/`Shortfall`/`GroundUnder` (high ground on the way in); the panes are `FromHereViewModel` (Land at a spot), `FlightViewModel` (re-plan) and `MissionBuilderViewModel.FlyLanding`; θ₀ from `BodyRotation`. Tested in `LandingFlightsTests` (`Mun_landing_comes_down_on_the_spot` checks that the descent's plane holds the spot and its low point is a braking distance short of it)
 - Source: §2.6 and its sources; plane change at a point 90° away: Curtis 6.10 (plane change maneuvers)
 
 ### 2.10 Changing the inclination from where you are

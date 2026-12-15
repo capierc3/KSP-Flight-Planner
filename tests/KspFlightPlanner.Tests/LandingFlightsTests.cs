@@ -1,3 +1,4 @@
+using KspFlightPlanner.Core.Ksp;
 using KspFlightPlanner.Core;
 using KspFlightPlanner.Core.Models;
 using KspFlightPlanner.Data;
@@ -54,6 +55,8 @@ public sealed class LandingFlightsTests : IDisposable
         Assert.InRange(brake.DeltaV, 590, 625);
         Assert.True(deorbit.Ut >= Now + 120);
         Assert.True(best.LandingUt > deorbit.Ut);
+        // Traffic Control's margin for flying it: 5% + 30 m/s of the whole, 15% + 20 m/s of the braking.
+        Assert.Equal(0.05 * best.DeltaV + 30 + 0.15 * brake.DeltaV + 20, LandingFlights.FlyingMargin(best), 6);
 
         // The descent's plane passes over the spot when it lands there…
         var descent = Descent(mun, start, best);
@@ -68,6 +71,58 @@ public sealed class LandingFlightsTests : IDisposable
         Assert.InRange(low.Length - mun.EquatorialRadiusM, 2_990, 3_010);
         var gap = Vector3d.Angle(low, site) * (mun.EquatorialRadiusM + 2_000);
         Assert.InRange(gap, 30_000, 40_000);
+    }
+
+    /// <summary>A flat bake of the Mun at <paramref name="flatM"/>, with <paramref name="hill"/> raising some spots.</summary>
+    private SurfaceBake MunBake(double flatM, Func<double, double, double?> hill)
+    {
+        const double step = 0.5;
+        var rows = SurfaceBake.GridRows(step);
+        var columns = SurfaceBake.GridColumns(step);
+        var heights = new float[rows * columns];
+        for (var r = 0; r < rows; r++)
+        for (var c = 0; c < columns; c++)
+            heights[r * columns + c] = (float)(hill(SurfaceBake.RowLatitude(step, r), SurfaceBake.ColumnLongitude(step, c)) ?? flatM);
+        var mun = _bodies["Mun"];
+        return new SurfaceBake("Mun", step, Theta0, mun.RotationPeriodS, mun.EquatorialRadiusM, mun.Mu, DateTime.UtcNow, heights, [], [], []);
+    }
+
+    [Fact]
+    public void Low_point_is_raised_over_high_ground_on_the_way_in()
+    {
+        var mun = _bodies["Mun"];
+        var leg = new LandingLeg(KerbolArch, LanderTwr: 5 / mun.SurfaceGravity);
+        var start = Circular("Mun", 30_000, 15);
+        var flat = LandingFlights.Options(mun, leg, start, Now, 120, Theta0, MunBake(2_000, (_, _) => null))[0];
+        Assert.InRange(flat.Site.PeriapsisAltitudeM, 2_990, 3_010); // flat: 1 km over the spot's 2,000 m, as before
+
+        // A 5 km ridge across the way in, south-west of the spot (the descent comes in northbound from there).
+        var ridged = MunBake(2_000, (lat, lon) => lat is > 9 and < 11 && lon is > 20 and < 39 ? 5_000 : null);
+        var raised = LandingFlights.Options(mun, leg, start, Now, 120, Theta0, ridged)[0];
+        Assert.True(raised.Site.PeriapsisAltitudeM > flat.Site.PeriapsisAltitudeM + 500, $"low point {raised.Site.PeriapsisAltitudeM:0} m");
+        Assert.Contains(raised.Warnings, w => w.StartsWith("High ground on the way in", StringComparison.Ordinal));
+
+        // The way down now clears the ridge by the margin: the coast sampled against the bake.
+        var descent = Descent(mun, start, raised);
+        var deorbit = raised.Burns.Single(b => b.Title.StartsWith("Deorbit", StringComparison.Ordinal));
+        var lowUt = deorbit.Ut + Kepler.OrbitalPeriod(descent, mun.Mu) / 2;
+        for (var t = deorbit.Ut; t <= lowUt; t += 10)
+        {
+            var p = Kepler.StateAt(descent, mun.Mu, t).Position;
+            var (lat, lon) = LandingFlights.GroundUnder(mun, p, Theta0, t);
+            var ground = ridged.HeightAt(lat, lon)!.Value;
+            Assert.True(p.Length - mun.EquatorialRadiusM - ground > LandingFlights.TerrainMarginM - 150, $"{p.Length - mun.EquatorialRadiusM - ground:0} m over the ground at {lat:0.00}, {lon:0.00}");
+        }
+    }
+
+    [Fact]
+    public void Ground_under_is_the_inverse_of_site_direction()
+    {
+        var mun = _bodies["Mun"];
+        var dir = LandingFlights.SiteDirection(mun, KerbolArch, Theta0, Now + 1234);
+        var (lat, lon) = LandingFlights.GroundUnder(mun, dir * 210_000, Theta0, Now + 1234);
+        Assert.Equal(KerbolArch.LatitudeDeg, lat, 6);
+        Assert.Equal(KerbolArch.LongitudeDeg, lon, 6);
     }
 
     [Fact]

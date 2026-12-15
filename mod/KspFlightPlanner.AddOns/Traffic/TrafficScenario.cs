@@ -41,6 +41,13 @@ namespace KspFlightPlanner.Traffic
             Credit(route);
         }
 
+        /// <summary>A landing is down at its spot: done, and the trip goes on its crew's flight log.</summary>
+        internal static void Landed(Route route)
+        {
+            route.State = RouteState.Landed;
+            Credit(route);
+        }
+
         /// <summary>A trip to an orbit has made its last burn: done, and the trip goes on its crew's flight log.</summary>
         internal static void InOrbit(Route route)
         {
@@ -281,6 +288,13 @@ namespace KspFlightPlanner.Traffic
                 if (route.State == RouteState.Held)
                 {
                     WatchHeld(route, now);
+                    continue;
+                }
+                // A lift-off or landing (docs/SURFACE-TRAFFIC.md): flown only by the physics flyer for now, none of the orbit checks.
+                if (route.OnSurfaceLeg && !route.Finished && route.State != RouteState.Stopped)
+                {
+                    SurfaceWatch.Watch(route, now);
+                    if (HighLogic.LoadedSceneIsFlight && !route.Finished && route.State != RouteState.Stopped) PhysicsFlyer.Tick(route);
                     continue;
                 }
                 // Just undocked: KSP may have given the ship a new id; find it again by its port.

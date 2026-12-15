@@ -135,7 +135,7 @@ public sealed partial class FromHereViewModel : ObservableObject
         FlyCommand = new RelayCommand(Fly, () => !_busy && Burns.Count > 0);
         BackgroundCommand = new RelayCommand(() => _ = FlyInBackgroundAsync(),
             () => !_busy && (_sync.Link.InFlight || _sync.Link.IsConnected && _pickedShip is not null)
-                  && (_plannedRendezvous is not null || _plannedTo is not null && _trip?.Option is not null)
+                  && (_plannedRendezvous is not null || _plannedTo is not null && _trip?.Option is not null || LandingPicked)
                   && Burns.Any(b => b.State != BurnState.Passed && !b.Burn.ByReleasedCraft));
     }
 
@@ -470,7 +470,33 @@ public sealed partial class FromHereViewModel : ObservableObject
     public string TwrText
     {
         get => _twrText;
-        set { if (SetProperty(ref _twrText, value)) Clear(); }
+        set
+        {
+            if (!SetProperty(ref _twrText, value)) return;
+            _twrTyped = true;
+            Clear();
+        }
+    }
+
+    /// <summary>The TWR was typed in: it's kept, not filled from the craft.</summary>
+    private bool _twrTyped;
+
+    /// <summary>
+    /// Fills the lander's TWR from the craft being flown (until one is typed in), as the braking Traffic Control will fly:
+    /// it brakes with 75% of what's left of its push after holding itself up (docs/SURFACE-TRAFFIC.md "The descent"), so
+    /// the plan's low point comes where that braking starts, not far short of it (TWR 2 for a tanker that has 20 put the
+    /// low point kilometres early: it rose again before braking, the test of 2026-12-15).
+    /// </summary>
+    private void TwrFromCraft(CelestialBody body)
+    {
+        if (_twrTyped || ActiveReport() is not { FullThrustKn: > 0, WetMassT: > 0 } report) return;
+        var g = body.SurfaceGravity;
+        var a = report.FullThrustKn / report.WetMassT;
+        if (a <= g * 1.05) return;
+        var brake = 0.75 * Math.Sqrt(a * a - g * g);
+        var twr = Math.Round(Math.Sqrt(brake * brake + g * g) / g, 1);
+        _twrText = twr.ToString(CultureInfo.CurrentCulture);
+        OnPropertyChanged(nameof(TwrText));
     }
 
     /// <summary>
@@ -700,6 +726,7 @@ public sealed partial class FromHereViewModel : ObservableObject
                     _ = PlanAerobrakeAsync(body, orbit, now);
                     return;
                 case QuickAction.Land:
+                    TwrFromCraft(body);
                     if (LandingFromInputs() is not { } leg) return;
                     _ = PlanLandingAsync(body, orbit, now, leg);
                     return;
@@ -939,7 +966,7 @@ public sealed partial class FromHereViewModel : ObservableObject
             var options = await Task.Run(() => LandingFlights.Options(body, leg, orbit, now, LeadS, theta0, bake));
             (_plannedBody, _plannedFrom, _plannedUt, _plannedLanding) = (body, orbit, now, leg);
             foreach (var option in options)
-                TripOptions.Add(new TripOptionRow(option.Label, $"lands in {Duration(option.LandingUt - now)} · {Format.Speed0(option.DeltaV)}", Landing: option));
+                TripOptions.Add(new TripOptionRow(option.Label, $"lands in {Duration(option.LandingUt - now)} · {Format.Speed0(option.DeltaV)} + {Format.Speed0(LandingFlights.FlyingMargin(option))} to fly it", Landing: option));
             OnPropertyChanged(nameof(HasTripOptions));
             SelectedTrip = TripOptions[0];
         }
@@ -961,11 +988,16 @@ public sealed partial class FromHereViewModel : ObservableObject
         for (var i = 0; i < option.Burns.Count; i++) Burns.Add(new FlightBurnRow(i + 1, option.Burns[i]));
         _plannedSooner = option.Label != TripOptions[0].Label;
         var site = option.Site;
-        ResultText = $"{Format.Speed0(option.DeltaV)} in all · lands {_calendar.FormatDate(option.LandingUt)} at {site.Target.Name}, " +
+        var margin = LandingFlights.FlyingMargin(option);
+        ResultText = $"{Format.Speed0(option.DeltaV)} + {Format.Speed0(margin)} to fly the braking and touchdown = {Format.Speed0(option.DeltaV + margin)} for Traffic Control" +
+                     $" · lands {_calendar.FormatDate(option.LandingUt)} at {site.Target.Name}, " +
                      $"coming in {(option.Northbound ? "northbound" : "southbound")}" +
                      (site.GroundHeightM is { } g ? $" · ground {g:#,0} m{(site.GroundFromBake ? " (from the bake)" : "")}" : "");
         var notes = option.Warnings.ToList();
         if (FuelNote() is { } fuel) notes.Add(fuel);
+        else if (ActiveReport() is { FullThrustKn: > 0 } report && report.DeltaVVacuum < option.DeltaV + margin)
+            notes.Add($"{ShipName() ?? "The craft"} has {Format.Speed0(report.DeltaVVacuum)} left: enough for the burns, but Traffic Control won't fly the landing " +
+                      $"without {Format.Speed0(option.DeltaV + margin)} (the plan, plus {Format.Speed0(margin)} for steering onto the spot and setting down). Fly it by hand, or fill up first.");
         Status = notes.Count > 0 ? string.Join(" ", notes) : null;
         OnPropertyChanged(nameof(HasBurns));
         RefreshLive();
@@ -1241,6 +1273,7 @@ public sealed partial class FromHereViewModel : ObservableObject
         OnPropertyChanged(nameof(CraftText));
         RefreshDestinations();
         RefreshSpots();
+        RefreshLiftOff();
         if (_altitudeText.Length == 0 && NeedsAltitude && DefaultAltitude() is { Length: > 0 } fill)
         {
             _altitudeText = fill;
@@ -1377,8 +1410,9 @@ public sealed partial class FromHereViewModel : ObservableObject
     {
         // The craft picked under "Fly as" when it's docked in the stack being flown (the add-on undocks it first), else the vessel itself.
         if (ShipName() is not { } vessel) return;
+        var landing = LandingPicked ? SelectedTrip?.Landing : null;
         var trip = _plannedRendezvous is null && _plannedTo is not null ? _trip?.Option : null;
-        if (_plannedRendezvous is null && trip is null) return;
+        if (_plannedRendezvous is null && trip is null && landing is null) return;
         OrbitalElements? end = null;
         if (trip is not null && (end = trip.FinalOrbit) is null)
         {
@@ -1391,7 +1425,9 @@ public sealed partial class FromHereViewModel : ObservableObject
         CommandManager.InvalidateRequerySuggested();
         try
         {
-            if (_plannedRendezvous is { } swept && _plannedSweepId is { } debrisId)
+            if (landing is not null)
+                await LandInBackgroundAsync(vessel, landing);
+            else if (_plannedRendezvous is { } swept && _plannedSweepId is { } debrisId)
                 await FlySweepInBackgroundAsync(vessel, swept, debrisId);
             else if (trip is not null && end is not null)
             {

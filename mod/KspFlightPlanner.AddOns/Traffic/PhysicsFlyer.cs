@@ -142,7 +142,8 @@ namespace KspFlightPlanner.Traffic
                 ScreenMessages.PostScreenMessage(route.VesselName + (route.Sweep ? " is sweeping: no time warp till it's done" : " is docking: no time warp till it's docked"), 3f,
                     ScreenMessageStyle.UPPER_CENTER);
             }
-            var active = route.State == RouteState.Flying || route.State == RouteState.Approaching || docking;
+            var active = route.State == RouteState.Flying || route.State == RouteState.Approaching || docking ||
+                         route.State == RouteState.Grounded || route.State == RouteState.Climbing || route.State == RouteState.Descending;
             if (active && ship != null) Ships.RaisePhysicsRange(ship, PhysicsRangeM);
             if (route.State == RouteState.Flying && route.Autopilot && ship != null && ship.loaded) StopWarpForBurn(route, ship);
 
@@ -404,6 +405,8 @@ namespace KspFlightPlanner.Traffic
                     _myPort = _theirPort = null;
                     return;
                 }
+                // A lift-off or landing (PhysicsFlyer.Surface.cs): the climb, or the descent once a landing's burns are made.
+                if (Surface(now)) return;
                 if (SafetyStop()) return;
                 if (_route.State == RouteState.Arrived)
                 {
@@ -432,6 +435,12 @@ namespace KspFlightPlanner.Traffic
                 {
                     _aim = Vector3d.zero;
                     _throttle = 0;
+                    // Lifted off to meet a craft: round now, so the planner plans the meeting from here.
+                    if (_route.LiftMeetId != 0)
+                    {
+                        MeetAfterLiftOff();
+                        return;
+                    }
                     RailsFlyer.ArriveInOrbit(_route, Vessel);
                     return;
                 }
@@ -978,6 +987,10 @@ namespace KspFlightPlanner.Traffic
             /// <summary>The push at the top of the lane is done once it's within this of the velocity it wants (m/s).</summary>
             private const double LaneStillMs = 0.1;
 
+            /// <summary>The departure lane is flown on RCS only with at least this much in the monopropellant (m/s); its push gives up after this long without closing in (real s).</summary>
+            private const double LaneRcsMs = 8;
+            private const float LaneStallS = 20;
+
             /// <summary>Its velocity (relative to the station) as it reached the top of the lane, which it keeps going at.</summary>
             private Vector3d? _laneExitVel;
 
@@ -985,6 +998,13 @@ namespace KspFlightPlanner.Traffic
             private const double LaneMs = 1;
 
             private bool _laneTop;
+
+            // The lane's push on RCS that isn't getting there (no monopropellant, thrusters too weak or off): the closest it
+            // has come (m/s to go) and when (real time); once given up, the push goes on as from anywhere else (on the engine
+            // if the RCS can't, docs/TRAFFIC-CONTROLLER.md "leaving a station").
+            private double _laneBestGap = double.MaxValue;
+            private float _laneBestAt = -1;
+            private bool _laneGaveUp;
 
             private float _backOffSince = -1;
 
@@ -1015,7 +1035,7 @@ namespace KspFlightPlanner.Traffic
                 _throttle = 0;
                 var pass = double.NaN;
                 var lane = false;
-                if (away >= clear && !timedOut && !due && HasRcs(Vessel) && Controlled(stack))
+                if (away >= clear && !timedOut && !due && !_laneGaveUp && HasRcs(Vessel) && RcsDeltaV(Vessel) > LaneRcsMs && Controlled(stack))
                 {
                     // Traffic control: out the departure lane, to the top of the keep-out zone straight above the station
                     // (round it if the straight way is blocked), then on without stopping, pushed to drift clear (below).
@@ -1048,8 +1068,24 @@ namespace KspFlightPlanner.Traffic
                     if (_laneExitVel == null) _laneExitVel = rel;
                     if (_pushes == 0) _pushes = 1;
                     var laneWant = _laneExitVel.Value - stack.obt_velocity.normalized * (SeparateMs * _pushes);
-                    if ((laneWant - rel).magnitude > LaneStillMs)
+                    var gap = (laneWant - rel).magnitude;
+                    if (gap > LaneStillMs)
                     {
+                        // Not closing in: after 20 s without getting 0.05 m/s nearer, the RCS can't do it (the test of
+                        // 2026-12-15: "m/s to go" kept climbing). Off the lane, pushed clear the plain way.
+                        if (gap < _laneBestGap - 0.05 || _laneBestAt < 0)
+                        {
+                            _laneBestGap = gap;
+                            _laneBestAt = Time.time;
+                        }
+                        else if (Time.time - _laneBestAt > LaneStallS)
+                        {
+                            _laneGaveUp = true;
+                            _translating = false;
+                            TrafficScenario.Note(_route, "Its RCS isn't pushing it clear above " + stack.vesselName + " (" + gap.ToString("0.00") + " m/s to go, " +
+                                                         RcsDeltaV(Vessel).ToString("0") + " m/s of monopropellant): pushing clear on the engine instead.", false);
+                            return;
+                        }
                         _translating = true;
                         _wantVel = laneWant;
                         Status = "out of the departure lane above " + stack.vesselName + ", pushing clear: " + (laneWant - rel).magnitude.ToString("0.00") + " m/s to go";
@@ -1079,7 +1115,7 @@ namespace KspFlightPlanner.Traffic
                     var need = want - rel;
                     if (need.magnitude > LaneStillMs)
                     {
-                        if (HasRcs(Vessel) && RcsDeltaV(Vessel) > 4 * want.magnitude)
+                        if (!_laneGaveUp && HasRcs(Vessel) && RcsDeltaV(Vessel) > 4 * want.magnitude)
                         {
                             _translating = true;
                             _wantVel = want;

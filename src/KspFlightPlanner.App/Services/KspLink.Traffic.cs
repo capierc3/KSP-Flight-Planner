@@ -43,6 +43,28 @@ public sealed partial class KspLink
         });
 
     /// <summary>
+    /// Hands <paramref name="vessel"/>, in orbit round a body without air, a landing at <paramref name="latitudeDeg"/>,
+    /// <paramref name="longitudeDeg"/>: the burns down (not the braking), then the add-on brakes and sets it down near the
+    /// player (docs/SURFACE-TRAFFIC.md). Throws as <see cref="StartBackgroundTripAsync"/> does.
+    /// </summary>
+    public Task<string> StartLandingAsync(string vessel, IReadOnlyList<(double Ut, NodeBurn Burn, string Title)> burns, double brakeUt, double brakeDv,
+        double latitudeDeg, double longitudeDeg, string way = "") =>
+        CallAsync(c =>
+        {
+            var numbers = burns.OrderBy(b => b.Ut).SelectMany(b => new[] { b.Ut, b.Burn.Prograde, b.Burn.Normal, b.Burn.Radial }).ToList();
+            var titles = burns.OrderBy(b => b.Ut).Select(b => b.Title).ToList();
+            return Traffic<string>(c, "StartLanding", vessel, (IList<double>)numbers, (IList<string>)titles, brakeUt, brakeDv, latitudeDeg, longitudeDeg, way ?? "");
+        });
+
+    /// <summary>
+    /// Hands <paramref name="vessel"/>, landed on a body without air, a lift-off at <paramref name="liftUt"/> toward
+    /// <paramref name="headingDeg"/> into an orbit with its apoapsis at <paramref name="apoapsisM"/>; with
+    /// <paramref name="meet"/> set, the planner then plans the meeting with that craft (docs/SURFACE-TRAFFIC.md).
+    /// </summary>
+    public Task<string> StartLiftOffAsync(string vessel, double liftUt, double headingDeg, double apoapsisM, string? meet, string way = "") =>
+        CallAsync(c => Traffic<string>(c, "StartLiftOff", vessel, liftUt, headingDeg, apoapsisM, meet ?? "", way ?? ""));
+
+    /// <summary>
     /// Sends an off-course trip to an orbit its new burns (planned by <see cref="RouteWatch"/>), to the same planned orbit:
     /// the craft by its persistent id, as relays share names. Throws as <see cref="StartBackgroundTripAsync"/> does.
     /// </summary>

@@ -47,8 +47,11 @@ namespace KspFlightPlanner.Traffic
     /// Held = still docked at its station, waiting for a free Traffic Controller there to clear it to leave (no craft of its
     /// own yet: VesselId 0, FromId the station). It undocks by itself once one is free (TrafficScenario.WatchHeld);
     /// Swept = a debris sweep is done: the debris deorbited and let go, the craft climbed back (docs/DEBRIS-SWEEP.md).
+    /// Surface legs (docs/SURFACE-TRAFFIC.md): Grounded = on the ground, waiting to lift off; Climbing = lifting off and
+    /// climbing till the apoapsis is high enough (then Flying, the circularising burn); Descending = braking and setting
+    /// down after a landing's burns; Landed = down at the spot: done, like Docked.
     /// </summary>
-    internal enum RouteState { Flying, Arrived, Docked, Stopped, OffCourse, Approaching, Waiting, InOrbit, Held, Swept }
+    internal enum RouteState { Flying, Arrived, Docked, Stopped, OffCourse, Approaching, Waiting, InOrbit, Held, Swept, Grounded, Climbing, Descending, Landed }
 
     /// <summary>
     /// A ship flying a planned trip without anyone at the controls: at each burn's time its orbit is changed as that burn
@@ -73,6 +76,36 @@ namespace KspFlightPlanner.Traffic
 
         /// <summary>The trip ends in an orbit (no meeting, no port, no docking).</summary>
         public bool EndsInOrbit => GoalBody.Length > 0;
+
+        /// <summary>
+        /// A landing (docs/SURFACE-TRAFFIC.md): the burns bring it down to a low point short of the spot at
+        /// <see cref="LandLat"/>, <see cref="LandLon"/> (degrees); from there the physics flyer brakes and sets it down. The
+        /// planner's braking burn isn't flown as a burn: <see cref="BrakeUt"/> is its time, for stopping time warp ahead.
+        /// </summary>
+        public bool Lands;
+        public double LandLat, LandLon, BrakeUt;
+
+        /// <summary>When the descent is due to take over from the coast (game time; not saved): the planned time, or sooner for high ground under the path.</summary>
+        internal double DescentDueUt = double.NaN;
+
+        /// <summary>
+        /// A lift-off (docs/SURFACE-TRAFFIC.md): at <see cref="LiftUt"/> it lifts off and climbs toward compass heading
+        /// <see cref="LiftHeading"/> (degrees) till its apoapsis is <see cref="LiftApM"/> above the datum, then circularises
+        /// there as an ordinary burn. With <see cref="LiftMeetId"/> set, once round, the planner plans the meeting with that craft.
+        /// </summary>
+        public bool LiftsOff;
+        public double LiftUt, LiftHeading, LiftApM;
+        public uint LiftMeetId;
+        public string LiftMeetName = "";
+
+        /// <summary>
+        /// The controller rules are left out for this route (a surface leg, while those rules aren't built for lift-offs
+        /// and landings yet): its burns need no upload.
+        /// </summary>
+        public bool NoControllers;
+
+        /// <summary>On or near the ground: the parts of a surface leg that aren't orbits (no course checks, no rails flying).</summary>
+        public bool OnSurfaceLeg => Lands || State == RouteState.Grounded || State == RouteState.Climbing;
 
         /// <summary>
         /// A debris sweep (docs/DEBRIS-SWEEP.md): the target is debris, met without a port. At the meeting the craft grabs it with
@@ -259,7 +292,7 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>Finished: docked at its target, in its orbit, or done sweeping.</summary>
-        public bool Finished => State == RouteState.Docked || State == RouteState.InOrbit || State == RouteState.Swept;
+        public bool Finished => State == RouteState.Docked || State == RouteState.InOrbit || State == RouteState.Swept || State == RouteState.Landed;
 
         public string Summary()
         {
@@ -283,6 +316,10 @@ namespace KspFlightPlanner.Traffic
                     return head + "docked at " + FromName + ", holding for clearance to leave since " + KSPUtil.dateTimeFormatter.PrintDateCompact(WaitSince, true, true) +
                            (ReplanNote != null ? " (" + ReplanNote + ")" : "");
                 case RouteState.Docked: return head + "docked";
+                case RouteState.Grounded: return head + "on the ground, lifts off " + KSPUtil.dateTimeFormatter.PrintDateCompact(LiftUt, true, true);
+                case RouteState.Climbing: return head + "climbing";
+                case RouteState.Descending: return head + "coming down";
+                case RouteState.Landed: return head + "landed";
                 case RouteState.InOrbit: return head + "arrived in orbit";
                 case RouteState.OffCourse: return head + "off course, waiting to be planned again" + (ReplanNote != null ? " (" + ReplanNote + ")" : "");
                 case RouteState.Stopped: return head + "stopped (" + (Log.Count > 0 ? Log[Log.Count - 1] : "") + ")";
@@ -310,6 +347,24 @@ namespace KspFlightPlanner.Traffic
                 goal.AddValue("mEp", GoalMeanAnomaly.ToString("R", CultureInfo.InvariantCulture));
                 goal.AddValue("epoch", GoalEpoch.ToString("R", CultureInfo.InvariantCulture));
             }
+            if (Lands)
+            {
+                var land = node.AddNode("LAND");
+                land.AddValue("lat", LandLat.ToString("R", CultureInfo.InvariantCulture));
+                land.AddValue("lon", LandLon.ToString("R", CultureInfo.InvariantCulture));
+                land.AddValue("brakeUt", BrakeUt.ToString("R", CultureInfo.InvariantCulture));
+            }
+            if (LiftsOff || LiftMeetId != 0)
+            {
+                var lift = node.AddNode("LIFT");
+                lift.AddValue("on", LiftsOff);
+                lift.AddValue("ut", LiftUt.ToString("R", CultureInfo.InvariantCulture));
+                lift.AddValue("heading", LiftHeading.ToString("R", CultureInfo.InvariantCulture));
+                lift.AddValue("apM", LiftApM.ToString("R", CultureInfo.InvariantCulture));
+                lift.AddValue("meetId", LiftMeetId);
+                lift.AddValue("meetName", LiftMeetName);
+            }
+            if (NoControllers) node.AddValue("noControllers", true);
             if (Sweep)
             {
                 var sweep = node.AddNode("SWEEP");
@@ -413,6 +468,25 @@ namespace KspFlightPlanner.Traffic
                 route.GoalMeanAnomaly = D(goal, "mEp");
                 route.GoalEpoch = D(goal, "epoch");
             }
+            var land = node.GetNode("LAND");
+            if (land != null)
+            {
+                route.Lands = true;
+                route.LandLat = D(land, "lat");
+                route.LandLon = D(land, "lon");
+                route.BrakeUt = D(land, "brakeUt");
+            }
+            var lift = node.GetNode("LIFT");
+            if (lift != null)
+            {
+                route.LiftsOff = lift.GetValue("on") == "True";
+                route.LiftUt = D(lift, "ut");
+                route.LiftHeading = D(lift, "heading");
+                route.LiftApM = D(lift, "apM");
+                route.LiftMeetId = uint.TryParse(lift.GetValue("meetId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var meetId) ? meetId : 0;
+                route.LiftMeetName = lift.GetValue("meetName") ?? "";
+            }
+            route.NoControllers = node.GetValue("noControllers") == "True";
             var sw = node.GetNode("SWEEP");
             if (sw != null)
             {

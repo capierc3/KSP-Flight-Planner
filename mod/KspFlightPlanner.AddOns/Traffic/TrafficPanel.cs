@@ -219,6 +219,21 @@ namespace KspFlightPlanner.Traffic
         {
             var now = Planetarium.GetUniversalTime();
             var burn = route.Burns.FirstOrDefault(b => !b.Done);
+            // A landing with its burns made: the next thing is the descent taking over (one countdown, the autopilot's).
+            if (burn == null && route.Lands)
+            {
+                var landing = Ships.Find(route.VesselId);
+                if (route.State == RouteState.Descending || landing == null)
+                {
+                    GUILayout.Label("Next: touchdown at " + route.TargetName);
+                    return;
+                }
+                var due = double.IsNaN(route.DescentDueUt) ? PhysicsFlyer.DescentStartUt(route, landing) : route.DescentDueUt;
+                GUILayout.Label("Next: the descent to " + route.TargetName + " starts");
+                GUILayout.Label(Date(due) + "  (" + (due > now ? "in " + Span(due - now) : "due now") + ")");
+                if (due - 30 > now + 5 && TimeWarp.fetch != null && GUILayout.Button("Warp to 30 s before it")) TimeWarp.fetch.WarpTo(due - 30);
+                return;
+            }
             var ut = burn != null ? burn.Ut : route.MeetUt;
             var number = burn != null ? route.Burns.IndexOf(burn) + 1 : 0;
             GUILayout.Label(burn != null

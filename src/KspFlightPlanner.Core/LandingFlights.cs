@@ -85,7 +85,7 @@ public static class LandingFlights
         var candidates = new List<Pass>();
         for (var k = 0; k < passes; k++)
             if (PlanPass(body, leg, site, orbit, earliest, earliest + (k + 1) * period, initialRotationDeg) is { } pass)
-                candidates.Add(pass);
+                candidates.Add(bake is null ? pass : ClearTerrain(body, leg, orbit, earliest, earliest + (k + 1) * period, initialRotationDeg, bake, pass) ?? pass);
         if (candidates.Count == 0)
             throw new ArgumentException($"No pass over {leg.Target.Name} could be planned from this orbit: is it below the descent's low point?");
 
@@ -96,18 +96,17 @@ public static class LandingFlights
         LandingOption Option(string label, Pass p)
         {
             var notes = warnings.ToList();
-            if (bake is not null)
-            {
-                var peak = Landing.ApproachPeak(bake, leg.Target, p.HeadingDeg, p.BrakingDistanceM, radius);
-                if (peak > site.PeriapsisAltitudeM - 100)
-                    notes.Add($"Terrain up to {peak:#,0} m lies under the braking burn, above or near the descent's low point " +
-                              $"({site.PeriapsisAltitudeM:#,0} m). Brake a little early, or pick the other way to land.");
-            }
+            if (p.Site.PeriapsisAltitudeM > site.PeriapsisAltitudeM + 1)
+                notes.Add($"High ground on the way in: the descent's low point is raised to {p.Site.PeriapsisAltitudeM:#,0} m " +
+                          $"(from {site.PeriapsisAltitudeM:#,0} m) to pass {TerrainMarginM:0} m over it.");
+            if (bake is not null && Shortfall(body, leg, bake, p, initialRotationDeg) > 0)
+                notes.Add($"Terrain lies within {TerrainMarginM:0} m of the way down even with the low point at {p.Site.PeriapsisAltitudeM:#,0} m " +
+                          "(the orbit isn't high enough to raise it more). Pick the other way to land, or start from a higher orbit.");
             if (burns.Count > 0)
                 notes.Insert(0, $"Your orbit doesn't reach {leg.Target.Name}'s latitude, so the first burn tilts it to {orbit.InclinationDeg:0.#}°.");
             if (site.IsRoughEstimate)
                 notes.Add($"No braking burn on {body.Name}: the air and parachutes do most of the braking. Burn off what's left just before touchdown.");
-            return new LandingOption(label, [.. burns, .. p.Burns], p.LandingUt, p.MissM, p.Northbound, site, notes);
+            return new LandingOption(label, [.. burns, .. p.Burns], p.LandingUt, p.MissM, p.Northbound, p.Site, notes);
         }
 
         return sooner.DeltaV - cheapest.DeltaV < TieDv
@@ -143,8 +142,83 @@ public static class LandingFlights
         return new Vector3d(Math.Cos(lat) * Math.Cos(lon), Math.Cos(lat) * Math.Sin(lon), Math.Sin(lat));
     }
 
+    /// <summary>
+    /// The fuel Traffic Control keeps on top of <paramref name="option"/>'s burns to fly it (m/s): the braking is flown, not
+    /// made as a node, and steering onto the spot and the drop cost more than the plan's braking burn. 5% of the whole plus
+    /// 30 m/s (as for any trip), and 15% of the braking plus 20 m/s. The add-on won't start a landing with less
+    /// (TrafficService.StartLanding, the same numbers; docs/SURFACE-TRAFFIC.md "The descent").
+    /// </summary>
+    public static double FlyingMargin(LandingOption option)
+    {
+        var brake = option.Burns.Where(b => b.Title.StartsWith("Brake", StringComparison.Ordinal)).Sum(b => b.DeltaV);
+        return 0.05 * option.DeltaV + 30 + 0.15 * brake + 20;
+    }
+
+    /// <summary>The way down passes at least this far over the baked ground (m): the coast to the low point and the braking after it.</summary>
+    public const double TerrainMarginM = 300;
+
+    /// <summary>
+    /// The pass planned again with the descent's low point raised until the way down clears the baked ground by
+    /// <see cref="TerrainMarginM"/> (§2.9, "High ground on the way in"); null when it can't be (the orbit is too low).
+    /// The pass as it was when it already clears.
+    /// </summary>
+    private static Pass? ClearTerrain(CelestialBody body, LandingLeg leg, OrbitalElements orbit, double earliest, double guessUt, double initialRotationDeg,
+        SurfaceBake bake, Pass pass)
+    {
+        var orbitAltitude = orbit.SemiMajorAxisM - body.EquatorialRadiusM;
+        var ground = Math.Max(0, pass.Site.GroundHeightM ?? 0);
+        for (var i = 0; i < 4; i++)
+        {
+            var need = Shortfall(body, leg, bake, pass, initialRotationDeg);
+            if (need <= 0) return pass;
+            var clearance = pass.Site.PeriapsisAltitudeM - ground + need + RaiseStepM;
+            if (ground + clearance >= orbitAltitude - RaiseStepM) return pass;
+            var site = Landing.Plan(body, orbitAltitude, leg, orbit.InclinationDeg, clearance, bake);
+            if (PlanPass(body, leg, site, orbit, earliest, guessUt, initialRotationDeg) is not { } raised) return pass;
+            pass = raised;
+        }
+        return pass;
+    }
+
+    /// <summary>
+    /// How far the way down comes under <see cref="TerrainMarginM"/> over the baked ground at its worst (m; 0 or less when
+    /// it clears): the coast from the deorbit burn to the low point, sampled every 10 s with the ground under each point
+    /// where the body will have turned to by then; and the braking stretch, held at the low point's height.
+    /// </summary>
+    private static double Shortfall(CelestialBody body, LandingLeg leg, SurfaceBake bake, Pass pass, double initialRotationDeg)
+    {
+        var mu = body.Mu;
+        var radius = body.EquatorialRadiusM;
+        var worst = double.NegativeInfinity;
+        for (var t = pass.DeorbitUt; t <= pass.PeriapsisUt; t += 10)
+        {
+            var p = Kepler.StateAt(pass.Descent, mu, t).Position;
+            var height = p.Length - radius;
+            var (lat, lon) = GroundUnder(body, p, initialRotationDeg, t);
+            if (bake.HeightAt(lat, lon) is { } h) worst = Math.Max(worst, h + TerrainMarginM - height);
+        }
+        if (Landing.ApproachPeak(bake, leg.Target, pass.HeadingDeg, pass.BrakingDistanceM, radius) is { } peak)
+            worst = Math.Max(worst, peak + TerrainMarginM - pass.Site.PeriapsisAltitudeM);
+        return worst;
+    }
+
+    /// <summary>The latitude and longitude under a position in the frame orbits are measured in, at <paramref name="ut"/> (the inverse of <see cref="SiteDirection"/>).</summary>
+    public static (double LatitudeDeg, double LongitudeDeg) GroundUnder(CelestialBody body, Vector3d position, double initialRotationDeg, double ut)
+    {
+        var r = position.Length;
+        var lat = Math.Asin(Math.Clamp(position.Z / r, -1, 1)) * 180 / Math.PI;
+        var turned = body.RotationPeriodS == 0 ? 0 : 360 * ut / body.RotationPeriodS;
+        var lon = Math.Atan2(position.Y, position.X) * 180 / Math.PI - initialRotationDeg - turned;
+        lon = ((lon % 360) + 540) % 360 - 180;
+        return (lat, lon);
+    }
+
+    /// <summary>Each raise of the low point goes this much past what the last look asked for (m), so it settles in a step or two.</summary>
+    private const double RaiseStepM = 100;
+
     /// <summary>A pass's burns (deorbit, plane fix, braking) and what it costs.</summary>
-    private sealed record Pass(IReadOnlyList<FlightBurn> Burns, double LandingUt, double MissM, bool Northbound, double HeadingDeg, double BrakingDistanceM)
+    private sealed record Pass(IReadOnlyList<FlightBurn> Burns, double LandingUt, double MissM, bool Northbound, double HeadingDeg, double BrakingDistanceM,
+        LandingPlan Site, OrbitalElements Descent, double DeorbitUt, double PeriapsisUt)
     {
         public double DeltaV => Burns.Sum(b => b.DeltaV);
     }
@@ -252,7 +326,7 @@ public static class LandingFlights
         var east = Vector3d.Cross(new Vector3d(0, 0, 1), site0).Normalized;
         var north = Vector3d.Cross(site0, east);
         var heading = Math.Atan2(Vector3d.Dot(low.Velocity, east), Vector3d.Dot(low.Velocity, north)) * 180 / Math.PI;
-        return new Pass(burns, landing, miss, Vector3d.Dot(low.Velocity, north) >= 0, (heading + 360) % 360, brakeDistance);
+        return new Pass(burns, landing, miss, Vector3d.Dot(low.Velocity, north) >= 0, (heading + 360) % 360, brakeDistance, site, descent, burnUt, periapsisUt);
     }
 
     /// <summary>A burn at the next equator crossing that turns the orbit to <paramref name="inclinationDeg"/>, keeping its speed (§2.3).</summary>

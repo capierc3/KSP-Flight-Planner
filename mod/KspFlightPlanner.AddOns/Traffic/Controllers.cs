@@ -28,7 +28,7 @@ namespace KspFlightPlanner.Traffic
         // ---------------- Who needs a controller, and what kind of burn ----------------
 
         /// <summary>The controller rules apply to this route: they're on, and no pilot is aboard (a probe, or a craft with crew but no pilot).</summary>
-        internal static bool NeedsController(Route route) => NeedsController(route.Crew);
+        internal static bool NeedsController(Route route) => !route.NoControllers && NeedsController(route.Crew);
 
         /// <summary>The same for a craft's crew list (names).</summary>
         internal static bool NeedsController(IEnumerable<string> crew) =>

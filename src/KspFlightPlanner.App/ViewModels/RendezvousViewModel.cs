@@ -1314,6 +1314,7 @@ public sealed partial class RendezvousViewModel : LegToolViewModel<RendezvousLeg
         _request = request;
         _plan = plan;
         _approach = plan is null ? null : approach;
+        OnPropertyChanged(nameof(CanLiftOffHere));
         _suspend = true;
 
         LaunchRows.Clear();

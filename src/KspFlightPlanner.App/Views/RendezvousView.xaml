@@ -359,6 +359,12 @@
                                         </ListBox.ItemTemplate>
                                     </ListBox>
                                     <ContentControl Content="{Binding LaunchStep}" ContentTemplate="{StaticResource StepTemplate}" Margin="0,6,0,0" />
+                                    <StackPanel Visibility="{Binding CanLiftOffHere, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0">
+                                        <Button Content="Lift off with Traffic Control" Command="{Binding LiftOffCommand}" Padding="12,2" HorizontalAlignment="Left"
+                                                ToolTip="The game's add-on flies this lift-off at its time and heading, circularises, then the planner plans the meeting from the orbit it's really in and it flies on to dock. Stay near the craft (physics on)." />
+                                        <TextBlock Text="{Binding LiftOffStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   Visibility="{Binding HasLiftOffStatus, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
                                 </StackPanel>
 
                                 <!-- Legs -->

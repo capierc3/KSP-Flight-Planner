@@ -26,6 +26,32 @@
                 <ComboBox ItemsSource="{Binding FlyAsChoices}" SelectedItem="{Binding SelectedFlyAs}" MinWidth="180" HorizontalAlignment="Left" />
             </DockPanel>
 
+            <!-- On the ground of a body without air: lift off into orbit, flown by Traffic Control (docs/SURFACE-TRAFFIC.md) -->
+            <StackPanel Margin="0,12,0,0" Visibility="{Binding CanLiftOff, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="{Binding LiftTitle}" Style="{StaticResource SectionHeader}" Margin="0,0,0,4" />
+                <DockPanel Margin="0,4,0,0" ToolTip="The compass heading to climb toward: 90 is east (the cheapest), 0 north, 270 west.">
+                    <TextBlock Text="Heading" VerticalAlignment="Center" Width="100" />
+                    <TextBlock DockPanel.Dock="Right" Text="°" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <TextBox Text="{Binding LiftHeadingText, UpdateSourceTrigger=PropertyChanged}" Width="90" HorizontalAlignment="Left" />
+                </DockPanel>
+                <DockPanel Margin="0,4,0,0" ToolTip="The height of the circular orbit it climbs into, above the datum.">
+                    <TextBlock Text="Orbit at" VerticalAlignment="Center" Width="100" />
+                    <TextBlock DockPanel.Dock="Right" Text="km" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <TextBox Text="{Binding LiftApoapsisText, UpdateSourceTrigger=PropertyChanged}" Width="90" HorizontalAlignment="Left" />
+                </DockPanel>
+                <DockPanel Margin="0,4,0,0">
+                    <TextBlock Text="Lift off in" VerticalAlignment="Center" Width="100" />
+                    <TextBlock DockPanel.Dock="Right" Text="s" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <TextBox Text="{Binding LiftDelayText, UpdateSourceTrigger=PropertyChanged}" Width="90" HorizontalAlignment="Left" />
+                </DockPanel>
+                <Button Content="Lift off" Command="{Binding LiftOffCommand}" Padding="12,2" Margin="100,8,0,0" HorizontalAlignment="Left"
+                        ToolTip="Traffic Control flies it: straight up, then over toward the heading till the orbit's high point is reached, then circularises there. Stay near the craft (physics on)." />
+                <TextBlock Text="{Binding LiftStatus}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Visibility="{Binding HasLiftStatus, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Text="To lift off and meet a station, use the Rendezvous pane: launch from this craft, then Lift off with Traffic Control on the launch picked." />
+            </StackPanel>
+
             <TextBlock Text="I want to" Style="{StaticResource SectionHeader}" Margin="0,12,0,4" />
             <ComboBox ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedAction}" />
             <DockPanel Margin="0,8,0,0" Visibility="{Binding NeedsTargetCraft, Converter={StaticResource BoolToVisibility}}"
@@ -75,7 +101,7 @@
                 <DockPanel Margin="0,6,0,0">
                     <TextBlock Text="Lander TWR" VerticalAlignment="Center" Width="100" />
                     <TextBox Text="{Binding TwrText, UpdateSourceTrigger=PropertyChanged}" Width="60" HorizontalAlignment="Left"
-                             ToolTip="Thrust-to-weight ratio at this body's surface; sets the braking burn's length and gravity loss" />
+                             ToolTip="Thrust-to-weight ratio at this body's surface; sets the braking burn's length and gravity loss. Filled from the craft you're flying, as Traffic Control brakes (75% of its push), until you type one" />
                 </DockPanel>
             </StackPanel>
             <!-- Aerobrake: how to pick the periapsis, then the passes live -->

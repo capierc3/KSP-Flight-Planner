@@ -797,6 +797,35 @@ namespace KspFlightPlanner.Traffic
             return fuel <= 0 ? 0 : engine.IspVacuum * G0 * Math.Log(mass / (mass - fuel));
         }
 
+        /// <summary>A craft that flies to dock needs at least this much RCS Δv from its monopropellant (m/s): the lane out,
+        /// the push clear, and the moves round the station and in to the port take a few m/s; the rest is margin.</summary>
+        public const double DockingRcsMs = 10;
+
+        /// <summary>RCS Δv from the monopropellant in <paramref name="parts"/> (m/s): the thrusters' best vacuum Isp, the rocket equation over these parts' mass.</summary>
+        public static double MonoDeltaV(IEnumerable<Part> parts)
+        {
+            double isp = 0, mono = 0, mass = 0;
+            foreach (var p in parts)
+            {
+                mass += p.mass + p.GetResourceMass();
+                foreach (var rcs in p.FindModulesImplementing<ModuleRCS>())
+                    if (rcs.propellants.Any(x => x.name == "MonoPropellant")) isp = Math.Max(isp, rcs.atmosphereCurve.Evaluate(0f));
+                foreach (var r in p.Resources)
+                    if (r.resourceName == "MonoPropellant" && r.flowState) mono += r.amount * r.info.density;
+            }
+            return isp <= 0 || mono <= 0 || mono >= mass ? 0 : isp * G0 * Math.Log(mass / (mass - mono));
+        }
+
+        /// <summary>Why <paramref name="parts"/> can't be sent to dock: too little monopropellant for its RCS (or none); null when it can.</summary>
+        public static string DockingRcsShort(IEnumerable<Part> parts, string name)
+        {
+            var list = parts.ToList();
+            if (!list.Any(p => p.FindModulesImplementing<ModuleRCS>().Count > 0)) return name + " has no RCS thrusters to dock with.";
+            var dv = MonoDeltaV(list);
+            return dv >= DockingRcsMs ? null
+                : name + " has " + dv.ToString("0.0") + " m/s of RCS in its monopropellant; docking needs at least " + DockingRcsMs.ToString("0") + " m/s. Fill its monopropellant first.";
+        }
+
         /// <summary>
         /// A docked craft's own parts, from its docking port: KSP hangs a docked craft's parts off its port, under the
         /// station's port (or the other way round, when the craft kept the root), so it's that branch, or everything but
