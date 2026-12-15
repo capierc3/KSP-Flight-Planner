@@ -322,6 +322,7 @@ public sealed partial class FromHereViewModel : ObservableObject
             Status = null;
             RefreshTargetCrafts();
             RefreshDestinations();
+            RefreshLiftOff();
         }
     }
 
@@ -336,6 +337,12 @@ public sealed partial class FromHereViewModel : ObservableObject
             .Select(v => new ShipOption(v.Id, v.DockedInId is { } stack && names.TryGetValue(stack, out var at)
                 ? $"{v.Name} (docked at {at}, round {v.Orbit!.BodyName})" : $"{v.Name} (round {v.Orbit!.BodyName})", v))
             .ToList();
+        // Craft on the ground of a body without air: Traffic Control can lift them off (docs/SURFACE-TRAFFIC.md).
+        var bodies = _sync.StockBodies();
+        list.AddRange(craft.Where(v => v.DockedInId is null && v.Situation is "LANDED" or "PRELAUNCH" && v.Type is not ("Debris" or "Flag" or "SpaceObject" or "EVA" or "DeployedSciencePart")
+                                       && v.Orbit?.BodyName is { } b && bodies.GetValueOrDefault(b) is { HasAtmosphere: false })
+            .OrderBy(v => v.Orbit!.BodyName, StringComparer.Ordinal).ThenBy(v => v.Name, StringComparer.CurrentCulture)
+            .Select(v => new ShipOption(v.Id, $"{v.Name} (landed on {v.Orbit!.BodyName})", v)));
         if (_sync.Link.InFlight) list.Insert(0, new ShipOption(FlyingId, "The craft you're flying", null));
         if (list.Select(o => o.Id).SequenceEqual(ShipChoices.Select(o => o.Id))) return;
         ShipChoices = list;

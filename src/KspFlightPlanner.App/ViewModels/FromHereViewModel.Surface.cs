@@ -3,6 +3,7 @@ using System.Windows.Input;
 using KspFlightPlanner.Core;
 using KspFlightPlanner.App.Services;
 using KspFlightPlanner.Core.Models;
+using KspFlightPlanner.Core.Ksp;
 
 namespace KspFlightPlanner.App.ViewModels;
 
@@ -31,12 +32,25 @@ public sealed partial class FromHereViewModel
 
     public RelayCommand LiftOffCommand => _liftOffCommand ??= new RelayCommand(() => _ = LiftOffAsync(), () => !_busy && CanLiftOff);
 
-    /// <summary>The body the craft being flown is landed on, when it has no air; null otherwise.</summary>
+    /// <summary>The body the craft planned for (flown, or picked under Ship) is landed on, when it has no air; null otherwise.</summary>
     private CelestialBody? LiftBody()
     {
-        if (Picking || _sync.Link.Game?.Active is not { Situation: "LANDED" or "PRELAUNCH" } active) return null;
-        return active.BodyName is { } name && _sync.StockBodies().GetValueOrDefault(name) is { HasAtmosphere: false } body ? body : null;
+        string? name;
+        if (Picking)
+        {
+            if (PickedShip is not { Situation: "LANDED" or "PRELAUNCH" } picked) return null;
+            name = picked.Orbit?.BodyName;
+        }
+        else
+        {
+            if (_sync.Link.Game?.Active is not { Situation: "LANDED" or "PRELAUNCH" } active) return null;
+            name = active.BodyName;
+        }
+        return name is not null && _sync.StockBodies().GetValueOrDefault(name) is { HasAtmosphere: false } body ? body : null;
     }
+
+    /// <summary>Where the craft lifting off sits, as the save has it: the picked one, else the stack being flown.</summary>
+    private SavedVessel? LiftCraft() => Picking ? PickedShip : _sync.ActiveStack;
 
     /// <summary>Kept current with the game: the section shows for a landed craft, with the body's parking height filled in.</summary>
     private void RefreshLiftOff()
@@ -106,7 +120,7 @@ public sealed partial class FromHereViewModel
     private async Task PlanLiftOffMeetAsync(CelestialBody body, double now)
     {
         if (TargetOrbit(body, craftOnly: true) is not (var targetName, var targetOrbit, _)) return;
-        if (_sync.ActiveStack is not { } here || !double.IsFinite(here.LatitudeDeg) || !double.IsFinite(here.LongitudeDeg))
+        if (LiftCraft() is not { } here || !double.IsFinite(here.LatitudeDeg) || !double.IsFinite(here.LongitudeDeg))
         {
             Status = "Where the craft sits isn't in the save yet: quicksave in KSP, then plan again.";
             return;
