@@ -454,8 +454,18 @@ namespace KspFlightPlanner.Traffic
                     push = up * aUp + side;
                 }
                 var size = push.magnitude;
+                if (_terminal)
+                {
+                    // In the drop its engines always point down, leaning at most DropLeanDeg toward its sideways push, so it's
+                    // ready to brake and adjusts with small leans. Pointing along the push alone turned it on its side while it
+                    // fell with the engine off (only the sideways part left), and it couldn't turn back and stop in time (the
+                    // test of 2026-12-15, from 780 m).
+                    var flat = Vector3d.Exclude(up, push);
+                    var lean = Math.Min(DropLeanDeg * Math.PI / 180, Math.Atan2(flat.magnitude, Math.Max(Vector3d.Dot(push, up), 0.2 * accel)));
+                    _aim = flat.magnitude > 1e-6 ? up * Math.Cos(lean) + flat.normalized * Math.Sin(lean) : up;
+                }
                 // A small push keeps the way it's pointing: no turning round for nothing.
-                if (size > 0.05 * accel) _aim = push / size;
+                else if (size > 0.05 * accel) _aim = push / size;
                 else if (_aim == Vector3d.zero) _aim = up;
                 var throttle = size / accel;
                 if (_attitude.ErrorDeg > 30) throttle = 0;
@@ -572,7 +582,7 @@ namespace KspFlightPlanner.Traffic
         // The braking to the gate and the way down from it (docs/SURFACE-TRAFFIC.md "The descent").
         private const double GateM = 60, TerminalM = 25, TerminalMs = 3, TerminalShare = 0.6, TerminalS = 1,
             FinalM = 4, SettleS = 4, LandRcsMs = 2, RcsOnlyMs = 1.5, FuelReserveMs = 10, StopShare = 0.5, MaxBrakeDownMs = 30, RisingMs = 1, HighDropM = 150, SlowM = 12, SlowDownMs = 3,
-            EaseOffS = 2, SquareMaxDeg = 25, StillMs = 0.15, StillRadS = 0.02, SettleGiveUpS = 20, NearM = 300, DropFlatMs = 8, FallOffMs = 2, DropSideShare = 0.3;
+            EaseOffS = 2, SquareMaxDeg = 25, StillMs = 0.15, StillRadS = 0.02, SettleGiveUpS = 20, NearM = 300, DropFlatMs = 8, FallOffMs = 2, DropSideShare = 0.3, DropLeanDeg = 30;
 
         // The ground under the coast and the descent (docs/SURFACE-TRAFFIC.md "The descent").
         private const double GroundMarginM = 300, GroundLookS = 900, GroundLeadS = 60, RidgeClearS = 0.5, RidgeExtraM = 60, RidgeBeyondM = 2000, RidgeStepM = 250,
