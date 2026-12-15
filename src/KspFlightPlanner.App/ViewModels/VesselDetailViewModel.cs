@@ -157,6 +157,11 @@ public sealed class VesselDetailViewModel : ObservableObject
         var profile = profiles?.Of(vessel);
         _role = profile?.Role;
         _notes = profile?.Notes;
+        _bodyRadiusM = bodyRadiusM;
+        IsLanded = !double.IsNaN(vessel.LatitudeDeg) && vessel.Situation is "LANDED" or "SPLASHED" or "PRELAUNCH";
+        LocationText = IsLanded ? $"{Units.LatLon(vessel.LatitudeDeg, vessel.LongitudeDeg)} on {body}" : "";
+        _landLatText = profile?.LandLat?.ToString("0.####", System.Globalization.CultureInfo.CurrentCulture) ?? "";
+        _landLonText = profile?.LandLon?.ToString("0.####", System.Globalization.CultureInfo.CurrentCulture) ?? "";
         RoleChoices = profiles is null ? [] : VesselProfiles.SuggestedRoles.Prepend(KspType).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (profiles?.ImageOf(vessel) is { } image)
         {
@@ -253,6 +258,84 @@ public sealed class VesselDetailViewModel : ObservableObject
     }
 
     public bool HasNotesText => _notes is not null;
+
+    /// <summary>Landed (a base): its location is shown, and it can have a landing spot.</summary>
+    public bool IsLanded { get; }
+
+    /// <summary>Where it sits: "49.587° N, 147.096° W on Minmus".</summary>
+    public string LocationText { get; }
+
+    private string _landLatText, _landLonText;
+    private readonly double? _bodyRadiusM;
+    private string? _landingNote;
+
+    /// <summary>
+    /// The landing spot's latitude: where craft landing at this base set down, offered first in From here's Land at a spot
+    /// (docs/SURFACE-TRAFFIC.md "Landing spots"). Stored when both read; both blank clears it.
+    /// </summary>
+    public string LandingLatText
+    {
+        get => _landLatText;
+        set { if (SetProperty(ref _landLatText, value ?? "")) StoreLandingSpot(); }
+    }
+
+    public string LandingLonText
+    {
+        get => _landLonText;
+        set { if (SetProperty(ref _landLonText, value ?? "")) StoreLandingSpot(); }
+    }
+
+    /// <summary>What happened to the landing spot typed, or how far it is from the base.</summary>
+    public string? LandingNote
+    {
+        get => _landingNote ?? SpotDistanceNote();
+        private set { _landingNote = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasLandingSpot)); OnPropertyChanged(nameof(LandingSpotText)); }
+    }
+
+    public bool HasLandingSpot => _profiles?.Of(Vessel) is { LandLat: not null };
+
+    /// <summary>The spot as text, for the report image.</summary>
+    public string LandingSpotText => _profiles?.Of(Vessel) is { LandLat: { } lat, LandLon: { } lon } ? "Landing spot: " + Units.LatLon(lat, lon) : "";
+
+    /// <summary>Use where it sits now as the spot (then nudge it off the base).</summary>
+    public RelayCommand UseHereCommand => _useHere ??= new RelayCommand(() =>
+    {
+        _landLatText = Vessel.LatitudeDeg.ToString("0.####", System.Globalization.CultureInfo.CurrentCulture);
+        _landLonText = Vessel.LongitudeDeg.ToString("0.####", System.Globalization.CultureInfo.CurrentCulture);
+        OnPropertyChanged(nameof(LandingLatText));
+        OnPropertyChanged(nameof(LandingLonText));
+        StoreLandingSpot();
+    });
+
+    private RelayCommand? _useHere;
+
+    private void StoreLandingSpot()
+    {
+        if (_profiles is null) return;
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        if (string.IsNullOrWhiteSpace(_landLatText) && string.IsNullOrWhiteSpace(_landLonText))
+        {
+            _profiles.SetLandingSpot(Vessel, null, null);
+            LandingNote = null;
+            return;
+        }
+        if (!double.TryParse(_landLatText.Trim().TrimEnd('°'), System.Globalization.NumberStyles.Float, culture, out var lat) || Math.Abs(lat) > 90
+            || !double.TryParse(_landLonText.Trim().TrimEnd('°'), System.Globalization.NumberStyles.Float, culture, out var lon) || Math.Abs(lon) > 180)
+        {
+            _landingNote = "Not saved: a latitude (−90 to 90, north +) and longitude (−180 to 180, east +), in degrees.";
+            OnPropertyChanged(nameof(LandingNote));
+            return;
+        }
+        _profiles.SetLandingSpot(Vessel, lat, lon);
+        LandingNote = null;
+    }
+
+    /// <summary>Saved: where it's offered, and how far it is from where the base sits.</summary>
+    private string? SpotDistanceNote() =>
+        _profiles?.Of(Vessel) is { LandLat: { } lat, LandLon: { } lon }
+            ? $"Saved. Offered first in From here › Land at a spot as \"{VesselProfiles.LandingSpotName(Vessel.Name)}\"" +
+              (_bodyRadiusM is { } r ? $"; {Landing.SurfaceDistance(r, lat, lon, Vessel.LatitudeDeg, Vessel.LongitudeDeg):#,0} m from where it sits." : ".")
+            : IsLanded ? "Where craft landing here set down. Leave blank for none." : null;
 
     /// <summary>The player's picture of it, or null.</summary>
     public BitmapSource? Picture

@@ -132,6 +132,7 @@ public sealed partial class FromHereViewModel : ObservableObject
         };
 
         PlanCommand = new RelayCommand(Plan, () => !_busy && (Here() is not null || CanLiftOff));
+        SaveSpotCommand = new RelayCommand(SaveSpot, () => Profiles is not null && _sync.Save is not null);
         SendCommand = new RelayCommand(() => _ = SendAsync(), () => !_busy && _sync.Link.InFlight && !Picking && Burns.Any(b => b.State != BurnState.Passed && !b.Burn.ByReleasedCraft));
         FlyCommand = new RelayCommand(Fly, () => !_busy && Burns.Count > 0);
         BackgroundCommand = new RelayCommand(() => _ = FlyInBackgroundAsync(),
@@ -164,6 +165,61 @@ public sealed partial class FromHereViewModel : ObservableObject
     public ObservableCollection<FlightBurnRow> Burns { get; } = [];
 
     public RelayCommand PlanCommand { get; }
+
+    /// <summary>Saves the latitude and longitude typed as the landing spot of the nearest craft landed on the body (a base).</summary>
+    public RelayCommand SaveSpotCommand { get; }
+
+    /// <summary>Where landing spots are kept (vessel profiles); unset, none are offered or saved.</summary>
+    public VesselProfiles? Profiles { get; set; }
+
+    /// <summary>What saving the spot did, under the inputs.</summary>
+    public string? SpotNote
+    {
+        get => _spotNote;
+        private set { if (SetProperty(ref _spotNote, value)) OnPropertyChanged(nameof(HasSpotNote)); }
+    }
+
+    public bool HasSpotNote => _spotNote is not null;
+
+    private string? _spotNote;
+
+    /// <summary>A landed craft this close to the spot (m) takes it as its landing spot.</summary>
+    private const double SpotOwnerM = 5_000;
+
+    /// <summary>
+    /// The typed spot becomes the landing spot of the nearest craft landed on that body within 5 km (the base it lands at):
+    /// kept in its profile, offered first in Spot as "&lt;base&gt; landing spot", and shown on its report page.
+    /// docs/SURFACE-TRAFFIC.md "Landing spots".
+    /// </summary>
+    private void SaveSpot()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        if (Profiles is null || _sync.Save is not { } save || Here()?.Body is not { } body) return;
+        if (!double.TryParse(_latitudeText.Trim().TrimEnd('°'), NumberStyles.Float, culture, out var lat) || Math.Abs(lat) > 90
+            || !double.TryParse(_longitudeText.Trim().TrimEnd('°'), NumberStyles.Float, culture, out var lon) || Math.Abs(lon) > 180)
+        {
+            SpotNote = "Enter a latitude and longitude to save.";
+            return;
+        }
+        var owner = save.Vessels
+            .Where(v => v.Situation is "LANDED" or "SPLASHED" && v.Orbit?.BodyName == body.Name && v.Type is not ("Flag" or "Debris" or "DeployedSciencePart")
+                        && double.IsFinite(v.LatitudeDeg) && double.IsFinite(v.LongitudeDeg))
+            .Select(v => (v, d: Landing.SurfaceDistance(body.EquatorialRadiusM, lat, lon, v.LatitudeDeg, v.LongitudeDeg)))
+            .Where(x => x.d <= SpotOwnerM)
+            .OrderBy(x => x.d)
+            .Select(x => x.v)
+            .FirstOrDefault();
+        if (owner is null)
+        {
+            SpotNote = $"No craft landed on {body.Name} within {SpotOwnerM / 1000:0} km of that spot to keep it.";
+            return;
+        }
+        Profiles.SetLandingSpot(owner, lat, lon);
+        SpotNote = $"Saved as {VesselProfiles.LandingSpotName(owner.Name)}.";
+        _spotsFor = ("\0", null, null);
+        RefreshSpots();
+        if (Spots.FirstOrDefault(s => s.Name == VesselProfiles.LandingSpotName(owner.Name)) is { } saved && Burns.Count == 0) SelectedSpot = saved;
+    }
     public RelayCommand SendCommand { get; }
     public RelayCommand FlyCommand { get; }
 
@@ -1026,11 +1082,13 @@ public sealed partial class FromHereViewModel : ObservableObject
         if (key == _spotsFor) return;
         var bodyChanged = key.Item1 != _spotsFor.Body;
         _spotsFor = key;
-        Spots = body is null ? [] : Landing.Targets(body, _sync.Save, SurveySpots?.Invoke(body.Name), VisibleLandmarks?.Invoke(body));
+        // A base's saved landing spot first: where its craft come down (docs/SURFACE-TRAFFIC.md "Landing spots").
+        Spots = body is null ? [] : [.. Profiles?.LandingSpots(body.Name) ?? [], .. Landing.Targets(body, _sync.Save, SurveySpots?.Invoke(body.Name), VisibleLandmarks?.Invoke(body))];
         OnPropertyChanged(nameof(Spots));
         var keep = !bodyChanged && _spot is { } current ? Spots.FirstOrDefault(s => s.Name == current.Name && s.Source == current.Source) : null;
-        var pick = Spots.FirstOrDefault(s => s.Name == target && s.Source is "Flag" or "Landed craft")
-                   ?? keep ?? Spots.FirstOrDefault(s => s.Source == "Flag") ?? Spots.FirstOrDefault();
+        var pick = (target is null ? null : Spots.FirstOrDefault(s => s.Name == VesselProfiles.LandingSpotName(target) && s.Source == "Landing spot"))
+                   ?? Spots.FirstOrDefault(s => s.Name == target && s.Source is "Flag" or "Landed craft")
+                   ?? keep ?? Spots.FirstOrDefault(s => s.Source == "Landing spot") ?? Spots.FirstOrDefault(s => s.Source == "Flag") ?? Spots.FirstOrDefault();
         if (pick is null || pick == _spot) return;
         if (Burns.Count > 0)
         {

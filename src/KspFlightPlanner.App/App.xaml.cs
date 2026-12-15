@@ -132,6 +132,7 @@ public partial class App : Application
             // An analysed biome's best spots are spots to land at ("Ore survey").
             mission.SurveySpots = survey.Spots;
             viewModel.FromHere.SurveySpots = survey.Spots;
+            viewModel.FromHere.Profiles = profiles;
             // Landmarks are found by the survey: hidden until a narrow-band covers them, anomalies unknown until visited.
             Func<Core.Models.CelestialBody, IReadOnlyList<Core.Models.Landmark>> visible = b => survey.Landmarks(b).Where(l => l.Shown).Select(l => l.ToLandmark()).ToList();
             mission.VisibleLandmarks = visible;

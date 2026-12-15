@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using KspFlightPlanner.Core;
 using KspFlightPlanner.Core.Ksp;
 using KspFlightPlanner.Data;
 
@@ -113,6 +114,28 @@ public sealed class VesselProfiles
         Reload();
         Changed?.Invoke(vessel.Id);
     }
+
+    /// <summary>Sets where craft landing at a vessel (a base) set down; null clears it. docs/SURFACE-TRAFFIC.md "Landing spots".</summary>
+    public void SetLandingSpot(SavedVessel vessel, double? latitude, double? longitude)
+    {
+        _repository.SaveLandingSpot(vessel.Id, vessel.Name, latitude, longitude);
+        Reload();
+        Changed?.Invoke(vessel.Id);
+    }
+
+    /// <summary>The landing spots of the craft landed on a body, for Land at a spot: "Min Base landing spot".</summary>
+    public IReadOnlyList<LandingTarget> LandingSpots(string bodyName)
+    {
+        if (_sync.Save is not { } save) return [];
+        return save.Vessels
+            .Where(v => v.Situation is "LANDED" or "SPLASHED" && v.Orbit?.BodyName == bodyName)
+            .Select(v => (v, p: Of(v)))
+            .Where(x => x.p is { LandLat: not null, LandLon: not null })
+            .Select(x => new LandingTarget(LandingSpotName(x.v.Name), "Landing spot", x.p!.LandLat!.Value, x.p.LandLon!.Value))
+            .ToList();
+    }
+
+    public static string LandingSpotName(string vesselName) => vesselName + " landing spot";
 
     public byte[]? ImageOf(SavedVessel vessel) => Of(vessel) is { HasImage: true } ? _repository.GetImage(vessel.Id) : null;
 

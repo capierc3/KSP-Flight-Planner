@@ -96,8 +96,14 @@
                 <DockPanel Margin="0,6,0,0">
                     <TextBlock Text="Latitude, longitude" VerticalAlignment="Center" Width="100" TextWrapping="Wrap" />
                     <TextBox Text="{Binding LatitudeText, UpdateSourceTrigger=PropertyChanged}" Width="80" ToolTip="Degrees, north +" />
-                    <TextBox Text="{Binding LongitudeText, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="6,0,0,0" HorizontalAlignment="Left" ToolTip="Degrees, east +" />
+                    <TextBox Text="{Binding LongitudeText, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="6,0,0,0" ToolTip="Degrees, east +" />
+                    <Button Content="Save spot" Command="{Binding SaveSpotCommand}" Margin="6,0,0,0" HorizontalAlignment="Left" Padding="8,2"
+                            AutomationProperties.Name="Save landing spot"
+                            ToolTip="Keep this latitude and longitude as the landing spot of the nearest craft landed within 5 km (your base). It's offered first in Spot, and shown on the base's report page." />
                 </DockPanel>
+                <TextBlock Text="{Binding SpotNote}" Margin="100,4,0,0" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Visibility="{Binding HasSpotNote, Converter={StaticResource BoolToVisibility}}" />
                 <DockPanel Margin="0,6,0,0">
                     <TextBlock Text="Lander TWR" VerticalAlignment="Center" Width="100" />
                     <TextBox Text="{Binding TwrText, UpdateSourceTrigger=PropertyChanged}" Width="60" HorizontalAlignment="Left"

@@ -73,6 +73,13 @@ The deorbit and track-fix burns are §2.9's and are flown like any burn. From th
 
 Throughout, a ground guard: if the time to hit the ground at the present sink rate gets shorter than the time to stop, full upward thrust. The craft's own TWR decides whether the landing is possible at all; the planner already checks TWR at every landing ([MATH.md §7.2](MATH.md#72-twr-at-every-landing-and-lift-off)) and the add-on refuses a lander under 1.3 local TWR.
 
+## Landing spots
+
+Until there are pads, a base keeps one landing spot, a latitude and longitude, in its profile in the planner (with its role and notes, per save):
+
+- **On its report page** (Vessels): its location ("49.587° N, 147.096° W on Minmus") under the heading and, while editing, **Landing spot** with latitude and longitude boxes and **Use where it sits** to start from the base's own position and nudge off it. The note under them says how far the spot is from the base. Both blank clears it.
+- **In From here › Land at a spot:** **Save spot** keeps the latitude and longitude typed as the landing spot of the nearest craft landed on that body within 5 km. Saved spots come first in Spot as "Min Base landing spot", and one is picked by itself: the base targeted in KSP's spot first, else the first saved spot.
+
 ## On rails (nobody watching)
 
 Built 2026-12-15 (`SurfaceRails.cs`), modelled on the rails flyer for trips: a leg is flown with physics when the craft is loaded near the player, and made on rails when it isn't (the tracking station, the space centre, or flying something else out of range). With the player near it but the physics never coming on, it's called off as before.

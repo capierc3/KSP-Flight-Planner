@@ -403,6 +403,8 @@
                                 </Border>
                                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Note}" FontSize="13" VerticalAlignment="Center" Margin="10,0,0,0" />
                             </StackPanel>
+                            <TextBlock Text="{Binding LocationText}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="0,6,0,0"
+                                       Visibility="{Binding IsLanded, Converter={StaticResource BoolToVisibility}}" ToolTip="Where it sits, as the save last recorded it" />
 
                             <!-- Editing: role and notes -->
                             <Grid Margin="0,14,0,0" Style="{StaticResource EditOnly}" IsEnabled="{Binding CanEditProfile}">
@@ -424,10 +426,36 @@
                                          AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="160" VerticalScrollBarVisibility="Auto"
                                          AutomationProperties.Name="Notes" ToolTip="Your own notes: what it does, where it goes, what to remember" />
                             </Grid>
+                            <!-- Editing: a base's landing spot (docs/SURFACE-TRAFFIC.md "Landing spots") -->
+                            <Grid Margin="0,10,0,0" Style="{StaticResource EditOnly}" IsEnabled="{Binding CanEditProfile}"
+                                  Visibility="{Binding IsLanded, Converter={StaticResource BoolToVisibility}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="56" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Landing spot" Style="{StaticResource Label}" Margin="0" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <TextBox Text="{Binding LandingLatText, UpdateSourceTrigger=LostFocus}" Width="90" AutomationProperties.Name="Landing spot latitude"
+                                             ToolTip="Latitude, degrees, north +" />
+                                    <TextBox Text="{Binding LandingLonText, UpdateSourceTrigger=LostFocus}" Width="90" Margin="6,0,0,0" AutomationProperties.Name="Landing spot longitude"
+                                             ToolTip="Longitude, degrees, east +" />
+                                    <Button Content="Use where it sits" Command="{Binding UseHereCommand}" Margin="6,0,0,0" Padding="8,2"
+                                            ToolTip="Fill in the base's own position, to nudge off it (on Minmus 0.03° is about 30 m)" />
+                                </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LandingNote}" Style="{StaticResource Note}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </Grid>
                             <!-- In the report image: the notes as text -->
                             <Border Margin="0,14,0,0" Padding="10,0,0,0" BorderThickness="2,0,0,0" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
                                     Style="{StaticResource SnapshotOnly}">
-                                <TextBlock Text="{Binding NotesText}" TextWrapping="Wrap" FontSize="13" />
+                                <StackPanel>
+                                    <TextBlock Text="{Binding NotesText}" TextWrapping="Wrap" FontSize="13" />
+                                    <TextBlock Text="{Binding LandingSpotText}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="0,4,0,0"
+                                               Visibility="{Binding HasLandingSpot, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
                             </Border>
                         </StackPanel>
                     </Grid>
