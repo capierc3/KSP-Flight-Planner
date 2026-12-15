@@ -12,6 +12,10 @@ public sealed record LiveVessel(string Name, string Type, string Situation, Save
     /// <summary>kRPC's id for the vessel: the same while connected, gone when the vessel is (e.g. docked into another).</summary>
     public ulong KrpcId { get; init; }
 
+    /// <summary>The body it's on or round: its orbit's, or for a craft on the ground (no orbit read) the body it's landed on.</summary>
+    public string? BodyName { get => _bodyName ?? Orbit?.BodyName; init => _bodyName = value; }
+    private readonly string? _bodyName;
+
     public bool IsOrbiting => Situation == "ORBITING";
 }
 

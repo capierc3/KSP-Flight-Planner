@@ -25,6 +25,8 @@ Plus a helper for flying it by hand: a **heading marker on the navball** and a c
 
 Out of scope for now: bodies with air (no drag model yet), pilots at a base acting as controllers, Kerbin launches.
 
+- **Lift off to meet the station, from From here:** fly the landed craft, target the station in KSP, pick **Rendezvous with the target** and **Plan it**. It lists the lift-offs (into the station's plane going north or south, or due east for the shortest wait) with time and heading; pick one and **Fly it in the background**. Traffic Control lifts off then, climbs to an orbit 3 km under the station's low point, and the planner plans the meeting from there; it docks as any trip does.
+
 ## What already exists
 
 | Piece | Where | Use here |
@@ -138,6 +140,7 @@ v_up_want  = min( √(2 · g_eff · (h_target − h)),  max(15, 0.08 · v_circ) 
 a_up       = clamp(g_eff + (v_up_want − v_up) / 1.5 s, 0, a_max)
 sideways   = √(a_max² − a_up²) along the plane (n × û), less up to a third to take out speed across it (v·n / 1.5 s)
 cut-off    : throttle eases over the last 1 km of apoapsis, off at the target; then a circularising burn at the apoapsis
+legs     : up (the Gear action group off, wheel brakes off) once it's 100 m over the ground
 ```
 
 Example, the Mun (μ = 6.5138 × 10¹⁰, R = 200 km) to 10 km: v_circ = 557 m/s, so after the rise it wants min(√(2 · 1.63 · 9,940), 44.6) = **44.6 m/s** up, and the rest of the push goes sideways. As the sideways speed grows g_eff falls (at 400 m/s across, g − 400²/210,000 = 1.48 − 0.76 = 0.72 m/s²) and less push goes up.

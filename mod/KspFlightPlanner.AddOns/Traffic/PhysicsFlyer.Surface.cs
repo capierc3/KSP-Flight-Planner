@@ -61,7 +61,7 @@ namespace KspFlightPlanner.Traffic
             private double _spotGround = double.NaN;
             private double _bottom;
             private double _bottomAt = -1;
-            private bool _landBraking, _gearDown, _terminal, _straightDown;
+            private bool _landBraking, _gearDown, _terminal, _straightDown, _gearUp;
             private float _descentLogAt = -10;
             private double _downSince = -1, _stillSince = -1;
             private float _touchThrottle;
@@ -183,6 +183,14 @@ namespace KspFlightPlanner.Traffic
                     return;
                 }
                 var overGround = Vessel.altitude - Math.Max(Vessel.terrainAltitude, ClimbTerrainAhead(body, up, vFlat));
+                // Legs and wheel brakes up once it's well clear of the ground (left down, the test of 2026-12-15 flew and
+                // docked with them out).
+                if (!_gearUp && Vessel.altitude - Vessel.terrainAltitude > GearUpM)
+                {
+                    _gearUp = true;
+                    Vessel.ActionGroups.SetGroup(KSPActionGroup.Gear, false);
+                    Vessel.ActionGroups.SetGroup(KSPActionGroup.Brakes, false);
+                }
 
                 // Straight up off the ground first; then the vertical speed that coasts it up to the apoapsis wanted, kept
                 // low (the rest of the push goes sideways, into orbital speed), and more when the ground is close below.
@@ -558,7 +566,7 @@ namespace KspFlightPlanner.Traffic
 
         // The descent (docs/SURFACE-TRAFFIC.md "The descent").
         private const double BrakeShare = 0.75, BrakeMarginM = 300, CoastFloorM = 200, ArriveS = 6, SlopeShare = 0.1, HoverM = 40, HoldMaxM = 1000,
-            MaxUpMs = 10, MaxDownMs = 12, OverSpotM = 8, OverSpotMs = 1.5, FinalS = 6, TouchdownMs = 1.0, UprightM = 30, UprightTiltDeg = 15, GearDownM = 400,
+            MaxUpMs = 10, MaxDownMs = 12, OverSpotM = 8, OverSpotMs = 1.5, FinalS = 6, TouchdownMs = 1.0, UprightM = 30, UprightTiltDeg = 15, GearDownM = 400, GearUpM = 100,
             TouchdownS = 2;
 
         // The braking to the gate and the way down from it (docs/SURFACE-TRAFFIC.md "The descent").

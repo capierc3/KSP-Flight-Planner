@@ -96,6 +96,15 @@ namespace KspFlightPlanner.Traffic
                         GUILayout.Label(route.VesselName + " → " + route.TargetName + ": " + route.Burns.Count(b => b.Done) + " of " + route.Burns.Count + " burns done");
                         DrawNext(route);
                     }
+                    else if (route.State == RouteState.Grounded)
+                    {
+                        // Waiting on the ground to lift off: a countdown and a warp to just before it (warp stops by itself 30 s
+                        // ahead anyway), so nobody has to sit and wait beside it.
+                        var now = Planetarium.GetUniversalTime();
+                        GUILayout.Label(route.VesselName + " → " + route.TargetName + ": on the ground, heading " + route.LiftHeading.ToString("0") + "°");
+                        GUILayout.Label("Next: lift-off  " + Date(route.LiftUt) + "  (" + (route.LiftUt > now ? "in " + Span(route.LiftUt - now) : "due now") + ")");
+                        if (route.LiftUt - 60 > now + 5 && TimeWarp.fetch != null && GUILayout.Button("Warp to 1 min before lift-off")) TimeWarp.fetch.WarpTo(route.LiftUt - 60);
+                    }
                     else if (route.State == RouteState.OffCourse)
                     {
                         GUILayout.Label(route.VesselName + " → " + route.TargetName + ": off course, paused");

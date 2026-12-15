@@ -47,7 +47,8 @@ public sealed record ShipOption(string Id, string Text, SavedVessel? Vessel)
 /// One way of making a trip (<see cref="Option"/>) or a landing (<see cref="Landing"/>), as a row to pick: what it's best
 /// at, and when, how long and its Δv.
 /// </summary>
-public sealed record TripOptionRow(string Label, string Text, TripOption? Option = null, LandingOption? Landing = null, TripToTarget? Meet = null, SweepPick? Sweep = null);
+public sealed record TripOptionRow(string Label, string Text, TripOption? Option = null, LandingOption? Landing = null, TripToTarget? Meet = null, SweepPick? Sweep = null,
+    LaunchOption? Launch = null);
 
 /// <summary>
 /// Fly mode's From here pane: "I'm here, now I want to do X". Plans a one-off burn (or a rendezvous) from the live orbit
@@ -130,13 +131,13 @@ public sealed partial class FromHereViewModel : ObservableObject
             if (e.PropertyName is nameof(SaveSync.Save)) RefreshFlyAs();
         };
 
-        PlanCommand = new RelayCommand(Plan, () => !_busy && Here() is not null);
+        PlanCommand = new RelayCommand(Plan, () => !_busy && (Here() is not null || CanLiftOff));
         SendCommand = new RelayCommand(() => _ = SendAsync(), () => !_busy && _sync.Link.InFlight && !Picking && Burns.Any(b => b.State != BurnState.Passed && !b.Burn.ByReleasedCraft));
         FlyCommand = new RelayCommand(Fly, () => !_busy && Burns.Count > 0);
         BackgroundCommand = new RelayCommand(() => _ = FlyInBackgroundAsync(),
             () => !_busy && (_sync.Link.InFlight || _sync.Link.IsConnected && _pickedShip is not null)
-                  && (_plannedRendezvous is not null || _plannedTo is not null && _trip?.Option is not null || LandingPicked)
-                  && Burns.Any(b => b.State != BurnState.Passed && !b.Burn.ByReleasedCraft));
+                  && (LiftPicked || (_plannedRendezvous is not null || _plannedTo is not null && _trip?.Option is not null || LandingPicked)
+                      && Burns.Any(b => b.State != BurnState.Passed && !b.Burn.ByReleasedCraft)));
     }
 
     public IReadOnlyList<QuickActionOption> Actions { get; } =
@@ -534,6 +535,7 @@ public sealed partial class FromHereViewModel : ObservableObject
             if (value is null || !SetProperty(ref _trip, value)) return;
             if (value.Option is { } trip) ShowTrip(trip);
             else if (value.Landing is { } landing) ShowLanding(landing);
+            else if (value.Launch is { } launch) ShowLaunch(launch);
             else if (value.Meet is { } meet) ShowMeet(meet);
             else if (value.Sweep is { } sweep) ShowSweep(sweep);
         }
@@ -632,6 +634,8 @@ public sealed partial class FromHereViewModel : ObservableObject
             if (link.Game?.Active is not { } active) return "Waiting for the game…";
             var name = _sync.ActiveCraft?.Name ?? active.Name;
             if (name != active.Name) name += $", docked at {active.Name}";
+            if (LiftBody() is { } ground)
+                return $"{name} · landed on {ground.Name}" + (link.Game.Target?.Name is { } aim ? $" · target {aim}" : " · no target");
             if (Here() is not (var body, var orbit)) return $"{name} isn't in a closed orbit, so there's nothing to plan from yet.";
             var target = link.Game.Target?.Name ?? link.Game.TargetBody;
             return $"{name} · {FlightViewModel.OrbitText(orbit, body)} around {body.Name}" + (target is null ? " · no target" : $" · target {target}");
@@ -648,7 +652,7 @@ public sealed partial class FromHereViewModel : ObservableObject
     /// <summary>Total Δv and the orbit the burns leave you in.</summary>
     public string ResultText { get => _resultText; private set => SetProperty(ref _resultText, value); }
 
-    public bool HasBurns => Burns.Count > 0;
+    public bool HasBurns => Burns.Count > 0 || LiftPicked; // a lift-off has no burns of its own, but shows what it does and its button
 
     // ---------------- Planning ----------------
 
@@ -663,6 +667,12 @@ public sealed partial class FromHereViewModel : ObservableObject
     private void Plan()
     {
         Clear();
+        // On the ground on a body without air: meeting the target starts with the lift-off (docs/SURFACE-TRAFFIC.md).
+        if (_action.Action == QuickAction.Rendezvous && LiftBody() is { } liftBody && _sync.Now is { } liftNow)
+        {
+            _ = PlanLiftOffMeetAsync(liftBody, liftNow);
+            return;
+        }
         if (Here() is not (var body, var orbit) || _sync.Now is not { } now) return;
         var after = now + LeadS;
         if (orbit.Eccentricity >= 1 && _action.Action is not (QuickAction.CircularizeAtApoapsis or QuickAction.CircularizeAtPeriapsis or QuickAction.SetApoapsis
@@ -1255,6 +1265,7 @@ public sealed partial class FromHereViewModel : ObservableObject
         _plannedRendezvousBody = null;
         _meetFar = null;
         _plannedLanding = null;
+        _plannedLift = null;
         _plannedDeploy = null;
         _aerobrakeNote = null;
         TripOptions.Clear();
@@ -1410,6 +1421,11 @@ public sealed partial class FromHereViewModel : ObservableObject
     {
         // The craft picked under "Fly as" when it's docked in the stack being flown (the add-on undocks it first), else the vessel itself.
         if (ShipName() is not { } vessel) return;
+        if (LiftPicked && SelectedTrip?.Launch is { } lift)
+        {
+            await LiftOffToMeetAsync(vessel, lift);
+            return;
+        }
         var landing = LandingPicked ? SelectedTrip?.Landing : null;
         var trip = _plannedRendezvous is null && _plannedTo is not null ? _trip?.Option : null;
         if (_plannedRendezvous is null && trip is null && landing is null) return;

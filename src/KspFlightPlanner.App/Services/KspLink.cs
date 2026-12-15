@@ -515,7 +515,13 @@ public sealed partial class KspLink : ObservableObject, IDisposable
             {
                 var situation = SituationName(v.Situation);
                 SavedOrbit? orbit = null;
-                if (situation is not ("LANDED" or "SPLASHED" or "PRELAUNCH"))
+                string? landedOn = null;
+                if (situation is "LANDED" or "SPLASHED" or "PRELAUNCH")
+                {
+                    var on = v.Orbit.Body;
+                    if (!bodies.TryGetValue(on.id, out landedOn)) bodies[on.id] = landedOn = on.Name;
+                }
+                else
                 {
                     var o = v.Orbit;
                     var body = o.Body;
@@ -523,7 +529,7 @@ public sealed partial class KspLink : ObservableObject, IDisposable
                     orbit = new SavedOrbit(o.SemiMajorAxis, o.Eccentricity, o.Inclination * RadToDeg, o.LongitudeOfAscendingNode * RadToDeg,
                         o.ArgumentOfPeriapsis * RadToDeg, o.MeanAnomalyAtEpoch, o.Epoch, -1, bodyName);
                 }
-                list.Add(new LiveVessel(v.Name, v.Type.ToString(), situation, orbit) { IsActive = v.id == activeId, IsTarget = v.id == targetId, KrpcId = v.id });
+                list.Add(new LiveVessel(v.Name, v.Type.ToString(), situation, orbit) { IsActive = v.id == activeId, IsTarget = v.id == targetId, KrpcId = v.id, BodyName = landedOn });
             }
             // Debris can be destroyed between listing the vessels and reading one: kRPC then says "No such vessel".
             catch (Exception ex) when (ex is RPCException or System.ArgumentException) { }
