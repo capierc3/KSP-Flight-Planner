@@ -121,6 +121,9 @@ namespace KspFlightPlanner.Traffic
             }
         }
 
+        /// <summary>A burn made on rails for a surface leg (SurfaceRails): as any trip's.</summary>
+        internal static void MakeBurn(Route route, Vessel ship, RouteBurn burn) => DoBurn(route, ship, burn);
+
         private static void DoBurn(Route route, Vessel ship, RouteBurn burn)
         {
             // A probe makes a burn only if a controller uploaded it (docs/TRAFFIC-CONTROLLER.md "Controllers").

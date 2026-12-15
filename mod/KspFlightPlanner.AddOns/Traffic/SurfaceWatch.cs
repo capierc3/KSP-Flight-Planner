@@ -5,7 +5,7 @@ namespace KspFlightPlanner.Traffic
 {
     /// <summary>
     /// Lift-offs and landings outside the physics flyer (docs/SURFACE-TRAFFIC.md): time warp stopped ahead of them, and a
-    /// leg nobody can fly called off. They're flown only near the player for now: on rails nothing is made.
+    /// leg nobody is near flown on rails (SurfaceRails).
     /// </summary>
     internal static class SurfaceWatch
     {
@@ -32,22 +32,27 @@ namespace KspFlightPlanner.Traffic
             {
                 case RouteState.Grounded:
                     if (ship.loaded) StopWarpBy(route.LiftUt - LiftLeadS, now, route.VesselName + " lifts off soon");
-                    if (now > route.LiftUt + MissedLiftS && !flown)
-                        TrafficScenario.Stop(route, "Missed its lift-off: for now a lift-off is flown only with you near it (loaded, not on rails). Send it again.");
+                    // Nobody near: lifted off on rails at its time. Near but not flown (physics never came on): called off.
+                    if (!ship.loaded && now >= route.LiftUt) SurfaceRails.LiftOff(route, ship, now);
+                    else if (now > route.LiftUt + MissedLiftS && !flown)
+                        TrafficScenario.Stop(route, "Missed its lift-off: it was loaded but its physics never came on. Send it again.");
                     break;
                 case RouteState.Climbing:
                 case RouteState.Descending:
                     if (ship.loaded) StopWarpBy(now, now, route.VesselName + (route.State == RouteState.Climbing ? " is climbing" : " is landing"));
-                    if (!flown && (!ship.loaded || ship.packed))
-                        TrafficScenario.Stop(route, "Physics went off " + (route.State == RouteState.Climbing ? "mid-climb" : "mid-descent") + ": it's left as it is. Take it over by hand.");
+                    // The player went off mid-flight: finished on rails from where it is.
+                    if (!flown && !ship.loaded)
+                    {
+                        if (route.State == RouteState.Climbing) SurfaceRails.FinishClimb(route, ship, now);
+                        else SurfaceRails.FinishDescent(route, ship, now);
+                    }
                     break;
                 case RouteState.Flying when route.Lands:
                     if (ship.loaded && route.Burns.All(b => b.Done))
                         StopWarpBy((double.IsNaN(route.DescentDueUt) ? PhysicsFlyer.DescentStartUt(route, ship) : Math.Min(route.DescentDueUt, PhysicsFlyer.DescentStartUt(route, ship))) - LiftLeadS, now, route.VesselName + " is coming down to land");
-                    // Its burns are flown by the physics flyer (which stops warp for them); one due with nobody flying it isn't made.
-                    if (route.NextUt <= now && !flown)
-                        TrafficScenario.Stop(route, "For now a landing is flown only with you near it (loaded, not on rails): " +
-                                                    (route.Burns.Any(b => !b.Done) ? "its next burn wasn't made." : "it wasn't brought down."));
+                    // Near the player its burns and descent are flown by the physics flyer (which stops warp for them); with
+                    // nobody near, on rails: the burns as any trip's, then set down at the braking time.
+                    if (!flown && !ship.loaded) SurfaceRails.Land(route, ship, now);
                     break;
             }
         }

@@ -72,7 +72,7 @@ public sealed partial class FromHereViewModel
         try
         {
             var summary = await _sync.Link.StartLiftOffAsync(vessel, now + delay, heading, apKm * 1000, null, "Lift off");
-            LiftStatus = $"Traffic Control has it: {summary}. Stay near it: lift-offs are flown only with physics on for now.";
+            LiftStatus = $"Traffic Control has it: {summary}. Near it, you see it flown; anywhere else it's made on rails at its time.";
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KRPC.Client.RPCException)
         {
@@ -207,7 +207,7 @@ public sealed partial class FromHereViewModel
         {
             var summary = await _sync.Link.StartLiftOffAsync(vessel, option.LiftoffUt, option.HeadingDeg, apM, target, "Lift off to meet");
             BackgroundStatus = $"Traffic Control has it: {summary}. Once round, the planner plans the meeting with {target} and it flies on to dock " +
-                               "(keep the planner running). Stay near it: lift-offs are flown only with physics on for now.";
+                               "(keep the planner running). Near it, you see it flown; anywhere else it's made on rails at its time.";
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KRPC.Client.RPCException)
         {
@@ -240,7 +240,7 @@ public sealed partial class FromHereViewModel
         var down = option.Burns.Take(option.Burns.Count - 1).Where(b => b.Ut > (_sync.Now ?? 0)).Select(b => (b.Ut, b.Burn, b.Title)).ToList();
         var spot = option.Site.Target;
         var summary = await _sync.Link.StartLandingAsync(vessel, down, brake.Ut, brake.DeltaV, spot.LatitudeDeg, spot.LongitudeDeg, SelectedTrip?.Label ?? "");
-        BackgroundStatus = $"Traffic Control has it: {summary}. Stay near it: landings are flown only with physics on for now. " +
+        BackgroundStatus = $"Traffic Control has it: {summary}. Near it, you see it flown; anywhere else it's made on rails. " +
                            $"It comes down at {spot.Name} about {_calendar.FormatDate(option.LandingUt)}.";
         _tripWatch.Watch(vessel);
     }

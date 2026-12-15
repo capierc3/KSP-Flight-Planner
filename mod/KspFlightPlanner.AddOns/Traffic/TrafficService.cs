@@ -82,7 +82,7 @@ namespace KspFlightPlanner.Traffic
             }
             catch (ArgumentException) when (RailsDocking.FindDockedIn(vessel) is Vessel away)
             {
-                throw new ArgumentException(vessel + " is docked at " + away.vesselName + " with nobody near it: for now a landing is flown only near you. Switch to " +
+                throw new ArgumentException(vessel + " is docked at " + away.vesselName + " with nobody near it: a landing undocks only with the station loaded. Switch to " +
                                             away.vesselName + " and send it again.");
             }
             if (!Ships.InSpace(ship)) throw new ArgumentException(vessel + " isn't in space (" + ship.situation + ").");
@@ -122,17 +122,10 @@ namespace KspFlightPlanner.Traffic
             {
                 stationPort = dockedPort.otherNode;
                 station = stationPort != null ? stationPort.part.vessel : stack;
-                var wasFlying = stack == FlightGlobals.ActiveVessel;
                 dockedPort.Undock();
                 ship = dockedPort.part.vessel;
                 undocked = " Undocked from " + station.vesselName + "." + Ships.ReadyToFly(ship);
-                // A landing is flown only near the player, and backing off drifts it kilometres from the station before a
-                // burn hours away: the player is switched to it, so it stays loaded.
-                if (wasFlying && ship != FlightGlobals.ActiveVessel)
-                {
-                    FlightGlobals.ForceSetActiveVessel(ship);
-                    undocked += " Switched you to it: landings are flown only near you.";
-                }
+                // (The player stays where they are: once it drifts out of range its burns and landing are made on rails.)
             }
             // Taken over as it is: whatever docking switched off (engines, RCS, reaction wheels) goes back on, undocked by
             // the add-on or by hand (a craft docked before the add-on kept track of what it shut down isn't woken on undocking).
@@ -143,6 +136,7 @@ namespace KspFlightPlanner.Traffic
             route.LandLon = longitude;
             route.BrakeUt = brakeUt;
             route.MeetUt = brakeUt;
+            route.LandHeightM = SurfaceRails.RootHeight(ship);
             route.Burns.AddRange(burnList);
             if (dockedPort != null)
             {

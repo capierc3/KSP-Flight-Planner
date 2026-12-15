@@ -34,7 +34,7 @@ public sealed partial class RendezvousViewModel
         {
             var summary = await _sync.Link.StartLiftOffAsync(spot.Name, launch.LiftoffUt, launch.HeadingDeg, ascent.ParkingAltitudeM, target, "Lift off to meet");
             LiftOffStatus = $"Traffic Control has it: {summary}. Once round, the planner plans the meeting with {target} and it flies on to dock. " +
-                            "Stay near it: lift-offs are flown only with physics on for now.";
+                            "Near it, you see it flown; anywhere else it's made on rails at its time.";
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KRPC.Client.RPCException)
         {

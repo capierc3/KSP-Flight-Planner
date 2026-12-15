@@ -85,6 +85,9 @@ namespace KspFlightPlanner.Traffic
         public bool Lands;
         public double LandLat, LandLon, BrakeUt;
 
+        /// <summary>How far the craft's root sits over its lowest point (m), measured when the landing started: for setting it down on rails.</summary>
+        public double LandHeightM;
+
         /// <summary>When the descent is due to take over from the coast (game time; not saved): the planned time, or sooner for high ground under the path.</summary>
         internal double DescentDueUt = double.NaN;
 
@@ -353,6 +356,7 @@ namespace KspFlightPlanner.Traffic
                 land.AddValue("lat", LandLat.ToString("R", CultureInfo.InvariantCulture));
                 land.AddValue("lon", LandLon.ToString("R", CultureInfo.InvariantCulture));
                 land.AddValue("brakeUt", BrakeUt.ToString("R", CultureInfo.InvariantCulture));
+                land.AddValue("heightM", LandHeightM.ToString("R", CultureInfo.InvariantCulture));
             }
             if (LiftsOff || LiftMeetId != 0)
             {
@@ -475,6 +479,7 @@ namespace KspFlightPlanner.Traffic
                 route.LandLat = D(land, "lat");
                 route.LandLon = D(land, "lon");
                 route.BrakeUt = D(land, "brakeUt");
+                route.LandHeightM = land.HasValue("heightM") ? D(land, "heightM") : 0;
             }
             var lift = node.GetNode("LIFT");
             if (lift != null)

@@ -75,12 +75,21 @@ Throughout, a ground guard: if the time to hit the ground at the present sink ra
 
 ## On rails (nobody watching)
 
-As with burns, a lift-off or landing away from the player is made at its time without flying it, using the fuel it would use:
+Built 2026-12-15 (`SurfaceRails.cs`), modelled on the rails flyer for trips: a leg is flown with physics when the craft is loaded near the player, and made on rails when it isn't (the tracking station, the space centre, or flying something else out of range). With the player near it but the physics never coming on, it's called off as before.
 
-- **Landing:** at the braking time, the fuel for the braking and touchdown is taken and the craft is set down landed at the zone (latitude, longitude, ground height from the body's terrain).
-- **Lift-off:** at the lift-off time, the climb's fuel is taken and the craft is placed on the orbit the climb would end on.
+- **Landing:** its burns down are made at their times as any trip's (the rocket equation on its tanks, the orbit set as the burn leaves it). At the braking time it pays for braking and touchdown, then is set down **landed, upright** at the spot: its long axis along the local up, its root over the ground by the height measured when the landing started (root to lowest collider along that axis, plus 0.5 m; KSP settles it onto its legs when it loads), legs down and wheel brakes on, in the save's copy too.
+- **Lift-off:** at its time it pays for the climb and is put on a **round orbit** at the planned height, in the plane of its heading from the spot, a little downrange; legs up. Then as the physics flyer: the meeting with the station planned from there (the planner running), or done when it only went to orbit.
+- **Mid-flight:** the player leaving during a physics climb or descent finishes it on rails from where it is (the rest of the orbit's speed paid; or set down, paying for its speed and height).
 
-To check in game: setting a saved vessel landed (and taking it off the ground) on rails, with the ground height right so it doesn't drop or sink when loaded.
+```
+landing   Δv = (|v| at the braking time + √(2 g h)) · 1.15 + 20 m/s      h: its height over the ground at the spot
+lift-off  Δv = v_orbit · 1.1 − v_ground · sin(heading)                    v_orbit = √(μ / (R + h_orbit)), v_ground = 2πR cos φ / T
+downrange angle = ½ v_orbit · t_climb / r,  t_climb = clamp(v_orbit / (0.7 a), 30 s, 600 s)
+```
+
+Example (Minmus, R = 60 km, μ = 1.766 × 10⁹ m³/s²): to a 10 km orbit, v_orbit = √(1.766e9 / 70,000) = **158.8 m/s**, the ground turns at 2π × 60,000 × cos 49.6° / 40,400 s = 6.0 m/s, so a lift-off heading east costs 158.8 × 1.1 − 6.0 = **168.7 m/s**. A landing at 160 m/s from 1 km up (g = 0.36 at 70 km) costs (160 + √(2 × 0.36 × 1,000)) × 1.15 + 20 = **234.8 m/s**.
+
+The cheats: the way down and up isn't flown (no ground check; the planner raised the low point over high ground, and the start checks counted the fuel), and the climb's spot doesn't turn under it in the minute or two it takes. A landing undocks only with its station loaded; once it drifts out of range, it goes on on rails.
 
 ## Traffic Control rules
 
