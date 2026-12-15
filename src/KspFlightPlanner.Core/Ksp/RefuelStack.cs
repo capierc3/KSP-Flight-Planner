@@ -17,6 +17,9 @@ public sealed record RefuelPiece(string Name, string Type, bool IsStation, bool?
 /// <summary>A fill or unload under way.</summary>
 public sealed record RefuelJob(string Craft, bool Unload, double KeepDv, double KgLeft, double PumpKgS)
 {
+    /// <summary>Unloading: monopropellant left in the craft for its RCS (units).</summary>
+    public double KeepMono { get; init; }
+
     /// <summary>Game seconds left at the pump's rate; null if it isn't pumping.</summary>
     public double? SecondsLeft => PumpKgS > 0 ? KgLeft / PumpKgS : null;
 }
@@ -43,7 +46,7 @@ public sealed record RefuelStack(string Name, IReadOnlyList<RefuelPiece> Pieces,
                     name = f[1];
                     break;
                 case "JOB" when f.Length >= 6:
-                    job = new RefuelJob(f[1], f[2] == "1", N(f[3]), N(f[4]), N(f[5]));
+                    job = new RefuelJob(f[1], f[2] == "1", N(f[3]), N(f[4]), N(f[5])) { KeepMono = f.Length >= 7 ? N(f[6]) : 0 };
                     break;
                 case "NOTE" when f.Length >= 2:
                     note = f[1];

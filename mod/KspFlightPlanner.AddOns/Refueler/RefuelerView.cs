@@ -18,6 +18,7 @@ namespace KspFlightPlanner.Refueler
         private string _craft;
         private bool _unload;
         private string _keepText = "300";
+        private string _keepMonoText = "50";
 
         // The stack read a few times a second, on layout events only, so a frame's layout and repaint draw the same rows.
         private uint _stackId;
@@ -122,7 +123,8 @@ namespace KspFlightPlanner.Refueler
             GUILayout.Label("<b>" + name + " Δv:</b> " + piece.DeltaV().ToString("N0") + " m/s", Heading());
             // The pump: its flow through the craft's port, and how long what's left takes at that rate (game time).
             var kgs = FuelTransfer.PumpKgS(piece, out var through);
-            FuelTransfer.Movable(craft, station, unload, out var movable);
+            double.TryParse(moving ? job.KeepMono.ToString() : _keepMonoText, out var keepMonoNow);
+            FuelTransfer.Movable(craft, station, unload, out var movable, unload ? Math.Max(0, keepMonoNow) : 0);
             GUILayout.Label("<b>Pump:</b> " + kgs.ToString("0.#") + " kg/s through " + through +
                             (movable > 1e-6 && kgs > 0 ? "; " + (movable * 1000).ToString("N0") + " kg to " + (unload ? "unload" : "fill") + ", " +
                                                          KSPUtil.PrintTimeCompact(movable * 1000 / kgs, false) + (moving ? " left" : " at this rate") : ""), RichWrap());
@@ -139,18 +141,25 @@ namespace KspFlightPlanner.Refueler
                     _keepText = GUILayout.TextField(_keepText, GUILayout.Width(60));
                     GUILayout.Label("m/s in " + name, GUILayout.ExpandWidth(false));
                     GUILayout.EndHorizontal();
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label("Keep at least", GUILayout.ExpandWidth(false));
+                    _keepMonoText = GUILayout.TextField(_keepMonoText, GUILayout.Width(60));
+                    GUILayout.Label("monopropellant (units), for its RCS", GUILayout.ExpandWidth(false));
+                    GUILayout.EndHorizontal();
                 }
                 if (station.Count == 0) GUILayout.Label("Tick at least one station tank above.");
                 else if (scenario == null) GUILayout.Label("The Refueler isn't running in this scene.");
                 else if (GUILayout.Button("Start"))
                 {
                     double.TryParse(_keepText, out var keep);
-                    scenario.Start(stackId, _stackName, name, _unload, _unload ? Math.Max(0, keep) : 0);
+                    double.TryParse(_keepMonoText, out var keepMono);
+                    scenario.Start(stackId, _stackName, name, _unload, _unload ? Math.Max(0, keep) : 0, _unload ? Math.Max(0, keepMono) : 0);
                 }
             }
             else
             {
-                GUILayout.Label(unload ? "Unloading " + name + " to the station, keeping " + job.KeepDv.ToString("0") + " m/s. It carries on with this window closed, on rails too." : "Filling " + name + ". It carries on with this window closed, on rails too.", Wrap());
+                GUILayout.Label(unload ? "Unloading " + name + " to the station, keeping " + job.KeepDv.ToString("0") + " m/s" +
+                                         (job.KeepMono > 0 ? " and " + job.KeepMono.ToString("0") + " monopropellant" : "") + ". It carries on with this window closed, on rails too." : "Filling " + name + ". It carries on with this window closed, on rails too.", Wrap());
                 if (GUILayout.Button("Stop")) scenario?.Stop(stackId, "Stopped.");
             }
             var note = moving ? null : scenario?.NoteAt(stackId);

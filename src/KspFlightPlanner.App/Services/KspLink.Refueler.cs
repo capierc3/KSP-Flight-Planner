@@ -12,9 +12,12 @@ public sealed partial class KspLink
     public async Task<RefuelStack?> RefuelStackAsync(string stackId) =>
         RefuelStack.Parse(await CallAsync(c => Refueler<IList<string>>(c, "Stack", stackId)));
 
-    /// <summary>Starts filling (or unloading, down to <paramref name="keepDv"/>) a craft docked at the stack. Returns "" when started, else why not.</summary>
-    public Task<string> StartRefuelAsync(string stackId, string craft, bool unload, double keepDv) =>
-        CallAsync(c => Refueler<string>(c, "Start", stackId, craft, unload, keepDv));
+    /// <summary>
+    /// Starts filling (or unloading, down to <paramref name="keepDv"/> and leaving <paramref name="keepMono"/> units of
+    /// monopropellant for its RCS) a craft docked at the stack. Returns "" when started, else why not.
+    /// </summary>
+    public Task<string> StartRefuelAsync(string stackId, string craft, bool unload, double keepDv, double keepMono) =>
+        CallAsync(c => Refueler<string>(c, "StartKeeping", stackId, craft, unload, keepDv, keepMono));
 
     public Task<bool> StopRefuelAsync(string stackId) => CallAsync(c => Refueler<bool>(c, "Stop", stackId));
 

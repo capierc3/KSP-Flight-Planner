@@ -46,8 +46,8 @@ namespace KspFlightPlanner.Refueler
             {
                 var piece = pieces.FirstOrDefault(p => p.Name == job.Craft && !p.IsStation);
                 double tons = 0;
-                if (piece != null) FuelTransfer.Movable(piece.Tanks(), station, job.Unload, out tons);
-                lines.Add(string.Join(Tab, new[] { "JOB", job.Craft, job.Unload ? "1" : "0", R(job.KeepDv), R(tons * 1000), R(FuelTransfer.PumpKgS(piece, out _)) }));
+                if (piece != null) FuelTransfer.Movable(piece.Tanks(), station, job.Unload, out tons, job.KeepMono);
+                lines.Add(string.Join(Tab, new[] { "JOB", job.Craft, job.Unload ? "1" : "0", R(job.KeepDv), R(tons * 1000), R(FuelTransfer.PumpKgS(piece, out _)), R(job.KeepMono) }));
             }
             else if (scenario?.NoteAt(stackId) is string note) lines.Add("NOTE" + Tab + note);
             foreach (var p in pieces)
@@ -71,7 +71,11 @@ namespace KspFlightPlanner.Refueler
         /// <paramref name="keepDv"/> m/s. Replaces a job already running there. Returns "" when started, else why not.
         /// </summary>
         [KRPCProcedure]
-        public static string Start(string vesselId, string craft, bool unload, double keepDv)
+        public static string Start(string vesselId, string craft, bool unload, double keepDv) => StartKeeping(vesselId, craft, unload, keepDv, 0);
+
+        /// <summary>As <see cref="Start"/>, unloading leaving <paramref name="keepMono"/> units of monopropellant in the craft for its RCS.</summary>
+        [KRPCProcedure]
+        public static string StartKeeping(string vesselId, string craft, bool unload, double keepDv, double keepMono)
         {
             var scenario = RefuelerScenario.Instance;
             if (scenario == null) return "The Refueler isn't running in this scene.";
@@ -83,7 +87,7 @@ namespace KspFlightPlanner.Refueler
             if (piece == null) return craft + " isn't docked there.";
             if (piece.IsStation) return craft + " is one of the station's tanks; count it as a craft of its own first.";
             if (FuelTransfer.StationTanks(pieces).Count == 0) return "The station has no tanks of its own: count a module as the station's.";
-            scenario.Start(stackId, name, craft, unload, unload ? Math.Max(0, keepDv) : 0);
+            scenario.Start(stackId, name, craft, unload, unload ? Math.Max(0, keepDv) : 0, unload ? Math.Max(0, keepMono) : 0);
             return "";
         }
 

@@ -14,6 +14,9 @@ namespace KspFlightPlanner.Refueler
         internal string Craft = "";
         internal bool Unload;
         internal double KeepDv;
+
+        /// <summary>Unloading: monopropellant left in the craft for its RCS (units).</summary>
+        internal double KeepMono;
         internal double LastUt;
 
         /// <summary>The pump switched the stack's SAS off (to be put back on when it ends).</summary>
@@ -63,11 +66,11 @@ namespace KspFlightPlanner.Refueler
         internal string NoteAt(uint stackId) => _notes.TryGetValue(stackId, out var note) ? note : null;
 
         /// <summary>Starts filling or unloading a craft docked at a stack (one job per stack: a running one is replaced).</summary>
-        internal void Start(uint stackId, string stackName, string craft, bool unload, double keepDv)
+        internal void Start(uint stackId, string stackName, string craft, bool unload, double keepDv, double keepMono = 0)
         {
             Jobs.RemoveAll(j => j.StackId == stackId);
             _notes.Remove(stackId);
-            Jobs.Add(new PumpJob { StackId = stackId, StackName = stackName ?? "", Craft = craft, Unload = unload, KeepDv = keepDv, LastUt = Planetarium.GetUniversalTime() });
+            Jobs.Add(new PumpJob { StackId = stackId, StackName = stackName ?? "", Craft = craft, Unload = unload, KeepDv = keepDv, KeepMono = Math.Max(0, keepMono), LastUt = Planetarium.GetUniversalTime() });
             _nextStep = 0;
         }
 
@@ -168,15 +171,15 @@ namespace KspFlightPlanner.Refueler
                         return;
                     }
                     var slice = Math.Min(UnloadSliceS, now - job.LastUt);
-                    FuelTransfer.Pump(craft, station, true, kgs / 1000 * slice);
+                    FuelTransfer.Pump(craft, station, true, kgs / 1000 * slice, job.KeepMono);
                     job.LastUt += slice;
-                    FuelTransfer.Movable(craft, station, true, out var still);
+                    FuelTransfer.Movable(craft, station, true, out var still, job.KeepMono);
                     if (still <= 1e-6) break;
                 }
             }
-            FuelTransfer.Movable(craft, station, job.Unload, out var left);
+            FuelTransfer.Movable(craft, station, job.Unload, out var left, job.KeepMono);
             if (left <= 1e-6)
-                End(job, job.Unload ? "Done: " + job.Craft + " is empty or the station's tanks are full." : "Done: " + job.Craft + " is full or the station's tanks are empty.", true);
+                End(job, job.Unload ? "Done: " + job.Craft + " is empty" + (job.KeepMono > 0 ? " (keeping " + job.KeepMono.ToString("0") + " monopropellant)" : "") + " or the station's tanks are full." : "Done: " + job.Craft + " is full or the station's tanks are empty.", true);
         }
 
         private static Vessel Loaded(uint id) => FlightGlobals.Vessels?.FirstOrDefault(v => v != null && v.persistentId == id && v.loaded);
@@ -213,6 +216,7 @@ namespace KspFlightPlanner.Refueler
                 n.AddValue("craft", job.Craft);
                 n.AddValue("unload", job.Unload);
                 n.AddValue("keep", job.KeepDv.ToString("R", CultureInfo.InvariantCulture));
+                n.AddValue("keepMono", job.KeepMono.ToString("R", CultureInfo.InvariantCulture));
                 n.AddValue("lastUt", job.LastUt.ToString("R", CultureInfo.InvariantCulture));
                 n.AddValue("sasOff", job.SasOff);
             }
@@ -231,8 +235,9 @@ namespace KspFlightPlanner.Refueler
                 bool.TryParse(n.GetValue("unload"), out var unload);
                 bool.TryParse(n.GetValue("sasOff"), out var sasOff);
                 double.TryParse(n.GetValue("keep"), NumberStyles.Float, CultureInfo.InvariantCulture, out var keep);
+                double.TryParse(n.GetValue("keepMono"), NumberStyles.Float, CultureInfo.InvariantCulture, out var keepMono);
                 if (!double.TryParse(n.GetValue("lastUt"), NumberStyles.Float, CultureInfo.InvariantCulture, out var lastUt)) lastUt = Planetarium.GetUniversalTime();
-                Jobs.Add(new PumpJob { StackId = id, StackName = n.GetValue("stackName") ?? "", Craft = n.GetValue("craft"), Unload = unload, KeepDv = keep, LastUt = lastUt, SasOff = sasOff });
+                Jobs.Add(new PumpJob { StackId = id, StackName = n.GetValue("stackName") ?? "", Craft = n.GetValue("craft"), Unload = unload, KeepDv = keep, KeepMono = keepMono, LastUt = lastUt, SasOff = sasOff });
             }
             _sasToRestore.Clear();
             foreach (var n in node.GetNodes("SASRESTORE"))

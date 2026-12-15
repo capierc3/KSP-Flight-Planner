@@ -298,9 +298,10 @@ namespace KspFlightPlanner.Refueler
 
         /// <summary>
         /// How much of each fuel could still move (units), filling the craft (<paramref name="unload"/> false) or unloading
-        /// it: the smaller of what one side holds and what the other has room for. Also the mass of it all (t).
+        /// it: the smaller of what one side holds and what the other has room for. Also the mass of it all (t). Unloading,
+        /// <paramref name="keepMono"/> units of monopropellant stay in the craft (for its RCS: docking needs some).
         /// </summary>
-        internal static double[] Movable(IList<FuelTank> craft, IList<FuelTank> station, bool unload, out double tons)
+        internal static double[] Movable(IList<FuelTank> craft, IList<FuelTank> station, bool unload, out double tons, double keepMono = 0)
         {
             var units = new double[Resources.Length];
             tons = 0;
@@ -308,7 +309,8 @@ namespace KspFlightPlanner.Refueler
             {
                 Totals(craft, Resources[i], out var a, out var am);
                 Totals(station, Resources[i], out var b, out var bm);
-                units[i] = Math.Max(0, unload ? Math.Min(a, bm - b) : Math.Min(b, am - a));
+                var spare = unload && Resources[i] == "MonoPropellant" ? a - keepMono : a;
+                units[i] = Math.Max(0, unload ? Math.Min(spare, bm - b) : Math.Min(b, am - a));
                 tons += units[i] * Density(Resources[i]);
             }
             return units;
@@ -321,9 +323,9 @@ namespace KspFlightPlanner.Refueler
         /// Pumps <paramref name="tons"/> of fuel between the craft and the station, shared among the fuels by how much of each
         /// could still move, so they all finish together. Returns the mass moved (t).
         /// </summary>
-        internal static double Pump(IList<FuelTank> craft, IList<FuelTank> station, bool unload, double tons)
+        internal static double Pump(IList<FuelTank> craft, IList<FuelTank> station, bool unload, double tons, double keepMono = 0)
         {
-            var units = Movable(craft, station, unload, out var total);
+            var units = Movable(craft, station, unload, out var total, keepMono);
             if (total <= 1e-9 || tons <= 0) return 0;
             var share = Math.Min(1, tons / total);
             double moved = 0;

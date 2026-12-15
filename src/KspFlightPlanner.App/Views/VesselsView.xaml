@@ -745,6 +745,11 @@
                                             <TextBox Text="{Binding KeepText, UpdateSourceTrigger=PropertyChanged}" Width="70" AutomationProperties.Name="Δv to keep" />
                                             <TextBlock Text="m/s in it" VerticalAlignment="Center" Margin="8,0,0,0" />
                                         </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="60,6,0,0" Visibility="{Binding Unload, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="Keep at least" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBox Text="{Binding KeepMonoText, UpdateSourceTrigger=PropertyChanged}" Width="70" AutomationProperties.Name="Monopropellant to keep" />
+                                            <TextBlock Text="monopropellant (units), for its RCS" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                        </StackPanel>
                                         <ItemsControl ItemsSource="{Binding CraftFuel}" Margin="60,8,0,0">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>

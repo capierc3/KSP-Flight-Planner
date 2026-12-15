@@ -188,6 +188,7 @@ public sealed class StationViewModel : ObservableObject
     private string? _craft;
     private bool _unload;
     private string _keepText = "300";
+    private string _keepMonoText = "50";
     private bool _busy;
     private readonly Dictionary<string, string> _roles = [];
 
@@ -323,6 +324,9 @@ public sealed class StationViewModel : ObservableObject
     /// <summary>Unloading stops when the craft is down to this Δv (m/s).</summary>
     public string KeepText { get => _keepText; set => SetProperty(ref _keepText, value); }
 
+    /// <summary>Unloading: the monopropellant left in the craft for its RCS (units); a docking trip needs some.</summary>
+    public string KeepMonoText { get => _keepMonoText; set => SetProperty(ref _keepMonoText, value); }
+
     public bool IsPumping => _live?.Job is not null;
     public bool CanStart => IsLive && !IsPumping && HasCrafts && _craft is not null && !_busy;
 
@@ -330,7 +334,7 @@ public sealed class StationViewModel : ObservableObject
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
 
     public string JobText => _live?.Job is not { } job ? "" :
-        $"{(job.Unload ? $"Unloading {job.Craft} into the station, keeping {job.KeepDv:N0} m/s" : $"Filling {job.Craft} from the station")}: " +
+        $"{(job.Unload ? $"Unloading {job.Craft} into the station, keeping {job.KeepDv:N0} m/s" + (job.KeepMono > 0 ? $" and {job.KeepMono:N0} monopropellant" : "") : $"Filling {job.Craft} from the station")}: " +
         $"{job.KgLeft:N0} kg to go" + (job.SecondsLeft is { } s ? $", about {Units.Duration(s)} at {job.PumpKgS:0.#} kg/s (game time)" : "") +
         ". It carries on with the app closed, on rails and through time warp.";
 
@@ -551,9 +555,15 @@ public sealed class StationViewModel : ObservableObject
             Status = "Type the Δv to keep in m/s.";
             return;
         }
+        double keepMono = 0;
+        if (_unload && !double.TryParse(_keepMonoText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out keepMono))
+        {
+            Status = "Type the monopropellant to keep, in units.";
+            return;
+        }
         await Busy(async () =>
         {
-            var why = await _link.StartRefuelAsync(_stack.Id, _craft, _unload, Math.Max(0, keep));
+            var why = await _link.StartRefuelAsync(_stack.Id, _craft, _unload, Math.Max(0, keep), Math.Max(0, keepMono));
             Status = why;
         });
     }
