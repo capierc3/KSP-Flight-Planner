@@ -79,12 +79,14 @@ namespace KspFlightPlanner.Traffic
         private const double WatchLeadS = 420;
 
         /// <summary>
-        /// The player is flying a craft near the landing spot (in the flight scene): the ship is let load and come off rails
+        /// The player is flying a craft landed near the landing spot (at the base, in the flight scene): the ship is let load and come off rails
         /// from <see cref="LoadNearSpotM"/>, so it comes into view and the physics flyer lands it. True when so.
         /// </summary>
         internal static bool WatchedFromSpot(Route route, Vessel ship)
         {
-            if (!HighLogic.LoadedSceneIsFlight || FlightGlobals.ActiveVessel is not Vessel me || me == ship || me.mainBody != ship.mainBody) return false;
+            // Only from the ground: a station in a low orbit passes within 20 km of the spot too, and was taken for watching
+            // (the test of 2026-12-15: the player at Min Station, the landing held back for physics, and it coasted past).
+            if (!HighLogic.LoadedSceneIsFlight || FlightGlobals.ActiveVessel is not Vessel me || me == ship || me.mainBody != ship.mainBody || !me.LandedOrSplashed) return false;
             var spot = me.mainBody.GetWorldSurfacePosition(route.LandLat, route.LandLon, me.mainBody.TerrainAltitude(route.LandLat, route.LandLon));
             if ((me.GetWorldPos3D() - spot).magnitude > WatchedSpotM) return false;
             Ships.RaiseLoadRange(ship, LoadNearSpotM);
