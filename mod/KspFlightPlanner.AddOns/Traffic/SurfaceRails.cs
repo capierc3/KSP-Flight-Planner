@@ -34,8 +34,31 @@ namespace KspFlightPlanner.Traffic
         internal static void Land(Route route, Vessel ship, double now)
         {
             // The player near the spot (at the base): it's loaded from far out and the physics flyer brings it down, so it
-            // isn't set down here, unless it never loads (then on rails two minutes after the braking time).
-            if (WatchedFromSpot(route, ship) && now < route.BrakeUt + WatchedGraceS && route.Burns.All(b => b.Done)) return;
+            // isn't set down here, unless it hasn't loaded by the braking time (then on rails).
+            // Not past the braking time, though: waiting longer let it coast on past the spot (the test of 2026-12-15 never
+            // loaded, coasted 8 km past, and was braked from there when the player switched to it).
+            if (WatchedFromSpot(route, ship) && route.Burns.All(b => b.Done))
+            {
+                // KSP loads nothing under time warp on rails (the test of 2026-12-15 warped through and it never came into
+                // view): warp stops in time for it to come within range and load.
+                if (TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0 && TimeWarp.WarpMode == TimeWarp.Modes.HIGH
+                    && now + TimeWarp.CurrentRate * 0.1 + 1 >= route.BrakeUt - WatchLeadS)
+                {
+                    CourseCheck.StopWarp();
+                    ScreenMessages.PostScreenMessage(route.VesselName + " is coming in to land: no time warp", 4f, ScreenMessageStyle.UPPER_CENTER);
+                }
+                if (Time.time - _watchLogAt > 15)
+                {
+                    _watchLogAt = Time.time;
+                    var me = FlightGlobals.ActiveVessel;
+                    var r = ship.vesselRanges.GetSituationRanges(ship.situation);
+                    Debug.Log("[KspFlightPlanner] " + route.VesselName + " watched from the spot: " + ((ship.GetWorldPos3D() - me.GetWorldPos3D()).magnitude / 1000).ToString("0.0") +
+                              " km from " + me.vesselName + ", " + ship.situation + ", load " + (r.load / 1000).ToString("0") + " km, unpack " + (r.unpack / 1000).ToString("0") +
+                              " km; braking in " + (route.BrakeUt - now).ToString("0") + " s.");
+                }
+                if (now < route.BrakeUt) return;
+                TrafficScenario.Note(route, "It didn't come into view in time to be flown down: set down on rails.", true);
+            }
             for (var i = 0; i < 4 && route.Burns.FirstOrDefault(b => !b.Done) is RouteBurn burn && burn.Ut <= now && route.State == RouteState.Flying; i++)
                 RailsFlyer.MakeBurn(route, ship, burn);
             if (route.State != RouteState.Flying || route.Burns.Any(b => !b.Done)) return;
@@ -50,8 +73,10 @@ namespace KspFlightPlanner.Traffic
         /// <summary>The spot counts as watched when the player's craft is within this of it (m).</summary>
         private const double WatchedSpotM = 20_000;
 
-        /// <summary>Watched, it waits this long past the braking time for physics before it's set down on rails anyway (s).</summary>
-        private const double WatchedGraceS = 120;
+        private static float _watchLogAt = -100;
+
+        /// <summary>Watched from the spot, time warp stops this long before the braking time (s): time to come within range and load.</summary>
+        private const double WatchLeadS = 420;
 
         /// <summary>
         /// The player is flying a craft near the landing spot (in the flight scene): the ship is let load and come off rails

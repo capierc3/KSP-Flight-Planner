@@ -101,7 +101,7 @@ Example (Minmus, R = 60 km, μ = 1.766 × 10⁹ m³/s², a 10 km orbit, from the
 | Player | What they see |
 |---|---|
 | At the station | The craft undocks and backs off in physics, then its burns and the landing are made on rails as it drifts out of range. |
-| At the base (spot within 20 km) | It undocks on rails at the station. Its burns are made on rails, then KSP is let load it from 60 km out, so it comes into view and the physics flyer brakes and lands it. If it never loads, it's set down on rails two minutes after the braking time. |
+| At the base (spot within 20 km) | It undocks on rails at the station. Its burns are made on rails, then KSP is let load it from 60 km out, so it comes into view and the physics flyer brakes and lands it. Time warp stops 7 minutes before the braking time, since KSP loads nothing under warp. If it hasn't loaded by the braking time, it's set down on rails then (waiting longer let it coast on past the spot). |
 | Tracking station, or far off | Everything on rails, seen in the map. |
 | Station, then switched to the base | Physics at the station, rails between, physics again at the base. |
 | Lift-off watched from the base | Climbs in physics, kept loaded to 60 km. If it packs or you leave, it's put into its orbit on rails from where it is; the meeting and docking go on as any trip. |
