@@ -96,6 +96,8 @@ downrange angle = ½ v_orbit · t_climb / r,  t_climb = clamp(v_orbit / (0.7 a),
 
 Example (Minmus, R = 60 km, μ = 1.766 × 10⁹ m³/s², a 10 km orbit, from the ground at 0.4 km): r_a = 70 km, r_p = 30 km, a = 50 km; the engines cut 0.4 + 0.3 × 9.6 = 3.3 km up, r_cut = 63.3 km, so v_cut = √(1.766e9 × (2/63,300 − 1/50,000)) = **143.1 m/s**; the ground turns at 2π × 60,000 × cos 49.6° / 40,400 s = 6.0 m/s, so heading east the climb costs 143.1 × 1.1 − 6.0 = **151.4 m/s**, and circularising at 70 km about 36 m/s more. A landing at 160 m/s from 1 km up (g = 0.36 at 70 km) costs (160 + √(2 × 0.36 × 1,000)) × 1.15 + 20 = **234.8 m/s**.
 
+**Course check.** As a trip's: a landing that has been in physics (pushed clear of the station, or flown near the player) is checked once it's back on rails. When the landing starts, the add-on notes where the plan has the craft when braking starts, on the ground's own frame (latitude, longitude, height). A push of a few m/s leaves it a little ahead or behind on the same path: half an orbit on, the Min Bus was 90 s ahead and crossed the spot before its braking time (2026-12-15). The check works out its path from where it really is, with the burns still to come, and finds the time shift (within ±10 minutes) that brings it to that braking point; its remaining burns and the braking move by that much. Ahead of the plan means earlier. Within 100 m it's left alone; if no shift brings it within 3 km it says so (plan it again).
+
 **Switching between physics and rails.** As with trips between stations, any mix of watching works:
 
 | Player | What they see |

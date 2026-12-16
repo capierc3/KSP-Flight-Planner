@@ -54,6 +54,13 @@ namespace KspFlightPlanner.Traffic
                         StopWarpBy((double.IsNaN(route.DescentDueUt) ? PhysicsFlyer.DescentStartUt(route, ship) : Math.Min(route.DescentDueUt, PhysicsFlyer.DescentStartUt(route, ship))) - LiftLeadS, now, route.VesselName + " is coming down to land");
                     // Near the player its burns and descent are flown by the physics flyer (which stops warp for them); with
                     // nobody near, on rails: the burns as any trip's, then set down at the braking time.
+                    // Been in physics (pushed clear of the station, flown near the player): its path checked once it's back on
+                    // rails, and its burns and braking moved to bring it back onto the plan's (as a trip's course check).
+                    if (route.Disturbed && !flown && (!ship.loaded || ship.packed))
+                    {
+                        route.Disturbed = false;
+                        SurfaceRails.CheckCourse(route, ship, now);
+                    }
                     if (!flown && (!ship.loaded || ship.packed)) SurfaceRails.Land(route, ship, now);
                     break;
             }

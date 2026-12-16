@@ -143,6 +143,7 @@ namespace KspFlightPlanner.Traffic
             route.MeetUt = brakeUt;
             route.LandHeightM = SurfaceRails.RootHeight(ship);
             route.Burns.AddRange(burnList);
+            SurfaceRails.RecordBrakePoint(route, ship, now);
             if (railsFrom != null)
             {
                 route.FromId = railsFrom.persistentId;

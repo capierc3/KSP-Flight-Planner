@@ -67,6 +67,112 @@ namespace KspFlightPlanner.Traffic
             SetDown(route, ship, at);
         }
 
+        // ---- Course check ------------------------------------------------------------------------------------------
+
+        /// <summary>Moved only when it's further off than this (s), and only when the match is at least this close (m).</summary>
+        private const double RetimeMinS = 1, RetimeMatchM = 3000, RetimeSearchS = 600;
+
+        /// <summary>
+        /// Notes where the plan has the craft when braking starts, on the ground's own frame (latitude, longitude, height),
+        /// from its orbit now and the burns down: what <see cref="CheckCourse"/> brings it back to.
+        /// </summary>
+        internal static void RecordBrakePoint(Route route, Vessel ship, double now)
+        {
+            var o = AfterBurns(ship.orbitDriver.orbit, route, 0, now);
+            if (o == null) return;
+            var p = GroundFrame(ship.mainBody, o, route.BrakeUt, now);
+            route.BrakeLat = p.Lat;
+            route.BrakeLon = p.Lon;
+            route.BrakeAlt = p.Alt;
+        }
+
+        /// <summary>
+        /// The course check for a landing (docs/SURFACE-TRAFFIC.md "Course check"). A push clear of the station, or time in
+        /// physics, leaves it a little ahead of or behind the plan: half an orbit on, a few m/s put the Min Bus 90 s ahead and
+        /// it crossed the spot before its braking time (the test of 2026-12-15). The burns down are the same, so the path is
+        /// the same shape, only earlier or later: its burns still to come and its braking are moved by the time that puts it
+        /// back at the plan's braking point.
+        /// </summary>
+        internal static void CheckCourse(Route route, Vessel ship, double now)
+        {
+            if (double.IsNaN(route.BrakeLat)) return;
+            var body = ship.mainBody;
+            var orbit = ship.orbitDriver.orbit;
+            var want = GroundVector(body, route.BrakeLat, route.BrakeLon, route.BrakeAlt);
+            double Miss(double shift)
+            {
+                var o = AfterBurns(orbit, route, shift, now);
+                if (o == null) return double.PositiveInfinity;
+                var p = GroundFrame(body, o, route.BrakeUt + shift, now);
+                return (GroundVector(body, p.Lat, p.Lon, p.Alt) - want).magnitude;
+            }
+            var before = Miss(0);
+            double best = 0, bestMiss = before;
+            for (var s = -RetimeSearchS; s <= RetimeSearchS; s += 2)
+            {
+                var m = Miss(s);
+                if (m < bestMiss) { bestMiss = m; best = s; }
+            }
+            for (var s = best - 2; s <= best + 2; s += 0.1)
+            {
+                var m = Miss(s);
+                if (m < bestMiss) { bestMiss = m; best = s; }
+            }
+            if (Math.Abs(best) < RetimeMinS || before - bestMiss < 100)
+            {
+                TrafficScenario.Note(route, "Course check: on its landing path (braking point within " + Distance(before) + ").", false);
+                return;
+            }
+            if (bestMiss > RetimeMatchM)
+            {
+                TrafficScenario.Note(route, "Course check: off its landing path, " + Distance(bestMiss) + " from the planned braking point at best; it may come down off the spot. Plan it again to fix it.", true);
+                return;
+            }
+            foreach (var b in route.Burns.Where(b => !b.Done)) b.Ut += best;
+            route.BrakeUt += best;
+            route.MeetUt = route.BrakeUt;
+            TrafficScenario.Note(route, "Course check: it was " + Math.Abs(best).ToString("0") + " s " + (best < 0 ? "ahead of" : "behind") + " its landing path; " +
+                                        (route.Burns.Any(b => !b.Done) ? "its burns and braking" : "its braking") + " moved " + (best < 0 ? "earlier" : "later") +
+                                        " to match (braking point now within " + Distance(bestMiss) + ", was " + Distance(before) + ").", true);
+        }
+
+        /// <summary>Its orbit after the burns still to come, each <paramref name="shift"/> s later; null when one would come before now.</summary>
+        private static Orbit AfterBurns(Orbit start, Route route, double shift, double now)
+        {
+            var body = start.referenceBody;
+            var o = new Orbit(start.inclination, start.eccentricity, start.semiMajorAxis, start.LAN, start.argumentOfPeriapsis, start.meanAnomalyAtEpoch, start.epoch, body);
+            foreach (var b in route.Burns.Where(b => !b.Done).OrderBy(b => b.Ut))
+            {
+                var t = b.Ut + shift;
+                if (t < now + 5) return null;
+                var pos = o.getRelativePositionAtUT(t);
+                var vel = o.getOrbitalVelocityAtUT(t);
+                Ships.Axes(pos, vel, out var prograde, out var normal, out var radial);
+                var next = new Orbit();
+                next.UpdateFromStateVectors(pos, vel + prograde * b.Prograde + normal * b.Normal + radial * b.Radial, body, t);
+                o = next;
+            }
+            return o;
+        }
+
+        /// <summary>Where an orbit has the craft at <paramref name="ut"/>, on the ground's own frame (the body turns meanwhile).</summary>
+        private static (double Lat, double Lon, double Alt) GroundFrame(CelestialBody body, Orbit o, double ut, double now)
+        {
+            var turn = body.rotates && body.rotationPeriod > 0 ? 360.0 / body.rotationPeriod : 0;
+            var at = o.getPositionAtUT(ut);
+            return (body.GetLatitude(at), body.GetLongitude(at) - turn * (ut - now), (at - body.position).magnitude - body.Radius);
+        }
+
+        private static Vector3d GroundVector(CelestialBody body, double lat, double lon, double alt)
+        {
+            var la = lat * Math.PI / 180;
+            var lo = lon * Math.PI / 180;
+            var r = body.Radius + alt;
+            return new Vector3d(r * Math.Cos(la) * Math.Cos(lo), r * Math.Cos(la) * Math.Sin(lo), r * Math.Sin(la));
+        }
+
+        private static string Distance(double m) => m < 10_000 ? m.ToString("0") + " m" : (m / 1000).ToString("0.0") + " km";
+
         /// <summary>A landing whose spot is near the craft the player is flying: loaded from this far away.</summary>
         internal const float LoadNearSpotM = 60_000;
 

@@ -88,6 +88,12 @@ namespace KspFlightPlanner.Traffic
         /// <summary>How far the craft's root sits over its lowest point (m), measured when the landing started: for setting it down on rails.</summary>
         public double LandHeightM;
 
+        /// <summary>
+        /// Where the plan has it when braking starts, on the ground's own frame (degrees, m above the datum): what the course
+        /// check steers it back to after it's been pushed off its path (docs/SURFACE-TRAFFIC.md "Course check"). NaN: not known.
+        /// </summary>
+        public double BrakeLat = double.NaN, BrakeLon = double.NaN, BrakeAlt = double.NaN;
+
         /// <summary>When the descent is due to take over from the coast (game time; not saved): the planned time, or sooner for high ground under the path.</summary>
         internal double DescentDueUt = double.NaN;
 
@@ -357,6 +363,12 @@ namespace KspFlightPlanner.Traffic
                 land.AddValue("lon", LandLon.ToString("R", CultureInfo.InvariantCulture));
                 land.AddValue("brakeUt", BrakeUt.ToString("R", CultureInfo.InvariantCulture));
                 land.AddValue("heightM", LandHeightM.ToString("R", CultureInfo.InvariantCulture));
+                if (!double.IsNaN(BrakeLat))
+                {
+                    land.AddValue("brakeLat", BrakeLat.ToString("R", CultureInfo.InvariantCulture));
+                    land.AddValue("brakeLon", BrakeLon.ToString("R", CultureInfo.InvariantCulture));
+                    land.AddValue("brakeAlt", BrakeAlt.ToString("R", CultureInfo.InvariantCulture));
+                }
             }
             if (LiftsOff || LiftMeetId != 0)
             {
@@ -480,6 +492,12 @@ namespace KspFlightPlanner.Traffic
                 route.LandLon = D(land, "lon");
                 route.BrakeUt = D(land, "brakeUt");
                 route.LandHeightM = land.HasValue("heightM") ? D(land, "heightM") : 0;
+                if (land.HasValue("brakeLat"))
+                {
+                    route.BrakeLat = D(land, "brakeLat");
+                    route.BrakeLon = D(land, "brakeLon");
+                    route.BrakeAlt = D(land, "brakeAlt");
+                }
             }
             var lift = node.GetNode("LIFT");
             if (lift != null)
