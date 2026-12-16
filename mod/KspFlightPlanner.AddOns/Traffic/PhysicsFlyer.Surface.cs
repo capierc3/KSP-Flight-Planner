@@ -237,51 +237,11 @@ namespace KspFlightPlanner.Traffic
             {
                 _aim = Vector3d.zero;
                 _throttle = 0;
-                var orbit = Vessel.orbit;
-                var body = orbit.referenceBody;
-                var ut = now + orbit.timeToAp;
-                var pos = orbit.getRelativePositionAtUT(ut);
-                var vel = orbit.getOrbitalVelocityAtUT(ut);
-                var flat = Vector3d.Exclude(pos, vel).normalized;
-                var want = flat * Math.Sqrt(body.gravParameter / pos.magnitude);
-                var dv = want - vel;
-                Ships.Axes(pos, vel, out var prograde, out var normal, out var radial);
-                var burn = new RouteBurn
-                {
-                    Ut = ut,
-                    Prograde = Vector3d.Dot(dv, prograde),
-                    Normal = Vector3d.Dot(dv, normal),
-                    Radial = Vector3d.Dot(dv, radial),
-                    Title = "Circularise at " + (orbit.ApA / 1000).ToString("0.0") + " km",
-                };
-                var goal = new Orbit();
-                goal.UpdateFromStateVectors(pos, want, body, ut);
-                _route.GoalBody = body.bodyName;
-                _route.GoalSma = goal.semiMajorAxis;
-                _route.GoalEcc = goal.eccentricity;
-                _route.GoalInc = goal.inclination;
-                _route.GoalLan = goal.LAN;
-                _route.GoalArgPe = goal.argumentOfPeriapsis;
-                _route.GoalMeanAnomaly = goal.meanAnomalyAtEpoch;
-                _route.GoalEpoch = goal.epoch;
-                _route.Burns.Add(burn);
-                _route.MeetUt = ut;
-                _route.LiftsOff = false;
-                _route.State = RouteState.Flying;
-                TrafficScenario.Note(_route, "Climb done: apoapsis " + (orbit.ApA / 1000).ToString("0.0") + " km, periapsis " + (orbit.PeA / 1000).ToString("0.0") +
-                                             " km; circularising there in " + Clock(ut - now) + " (" + dv.magnitude.ToString("0") + " m/s).", true);
+                SurfaceRails.Circularise(_route, Vessel, now, "Climb done");
             }
 
             /// <summary>Round after lifting off to meet a craft: the planner plans the meeting from this orbit (as for a trip gone off course).</summary>
-            private void MeetAfterLiftOff()
-            {
-                _route.GoalBody = "";
-                _route.TargetId = _route.LiftMeetId;
-                _route.TargetName = _route.LiftMeetName;
-                _route.LiftMeetId = 0;
-                _route.NoControllers = false;
-                CourseCheck.PlanFromHere(_route, Vessel, "in orbit after lifting off: the meeting with " + _route.TargetName + " is planned from here");
-            }
+            private void MeetAfterLiftOff() => SurfaceRails.MeetAfterLiftOff(_route, Vessel);
 
             // ---- Landing --------------------------------------------------------------------------------------------
 

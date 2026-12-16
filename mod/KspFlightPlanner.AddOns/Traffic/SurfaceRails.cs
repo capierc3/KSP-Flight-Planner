@@ -98,24 +98,34 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>
-        /// A lift-off nobody is near, at its time: the climb paid for, and the craft put on a round orbit at the planned
-        /// height, in the plane its heading gives, a little way downrange. Then on as the physics flyer goes on: the meeting
-        /// planned from there, or done when it was only going to orbit.
+        /// A lift-off nobody is near, at its time: as the physics flyer flies it. The climb is paid for and the craft put where
+        /// the engines cut, a little way downrange along its heading, coasting up to an apoapsis at the planned height; the
+        /// circularising burn there is then made as any trip's burn (on rails, or flown if the player comes near), and after
+        /// it the meeting is planned, or it's done when it only went to orbit.
         /// </summary>
         internal static void LiftOff(Route route, Vessel ship, double now)
         {
             var body = ship.mainBody;
             var engine = Ships.MainEngine(ship);
-            var r = body.Radius + route.LiftApM;
-            var orbitSpeed = Math.Sqrt(body.gravParameter / r);
-            // The ground's own turning helps going east (about 9 m/s on Minmus).
-            var spin = body.rotates && body.rotationPeriod > 0 ? 2 * Math.PI * body.Radius * Math.Cos(ship.latitude * Math.PI / 180) / body.rotationPeriod : 0;
-            var need = orbitSpeed * (1 + ClimbShare) - spin * Math.Sin(route.LiftHeading * Math.PI / 180);
             if (engine == null)
             {
                 TrafficScenario.Stop(route, ship.vesselName + " has no engine with fuel: it stays on the ground.");
                 return;
             }
+            var mu = body.gravParameter;
+            var ground = Math.Max(0, ship.altitude);
+            var ra = body.Radius + route.LiftApM;
+            // Where the engines cut: a share of the way up, on an orbit from deep inside the body up to the apoapsis.
+            var rb = body.Radius + ground + Math.Max(1000, CutShare * (route.LiftApM - ground));
+            var rp = 0.5 * body.Radius;
+            var sma = (ra + rp) / 2;
+            var ecc = (ra - rp) / (ra + rp);
+            var speed = Math.Sqrt(mu * (2 / rb - 1 / sma));
+            var across = Math.Sqrt(mu * sma * (1 - ecc * ecc)) / rb;
+            var climbing = Math.Sqrt(Math.Max(0, speed * speed - across * across));
+            // The ground's own turning helps going east (about 9 m/s on Minmus).
+            var spin = body.rotates && body.rotationPeriod > 0 ? 2 * Math.PI * body.Radius * Math.Cos(ship.latitude * Math.PI / 180) / body.rotationPeriod : 0;
+            var need = speed * (1 + ClimbShare) - spin * Math.Sin(route.LiftHeading * Math.PI / 180);
             var have = Ships.DeltaVLeft(ship, out _);
             if (have < need)
             {
@@ -124,54 +134,109 @@ namespace KspFlightPlanner.Traffic
             }
             var got = Ships.Burn(ship, engine, need, out var used);
 
-            // Where it is and which way the heading points, now (the spot hardly turns in the minutes a climb takes).
+            // Where it is and which way the heading points, now (the spot hardly turns in the minute or two a climb takes).
             var lat = ship.latitude;
             var lon = ship.longitude;
             var here = body.GetWorldSurfacePosition(lat, lon, 0) - body.position;
             var up = here.normalized;
-            var north = (body.GetWorldSurfacePosition(lat + 0.01, lon, 0) - body.position - here).normalized;
-            north = Vector3d.Exclude(up, north).normalized;
+            var north = Vector3d.Exclude(up, body.GetWorldSurfacePosition(lat + 0.01, lon, 0) - body.position - here).normalized;
             var east = Vector3d.Cross(up, north);
-            if (Vector3d.Dot(east, (body.GetWorldSurfacePosition(lat, lon + 0.01, 0) - body.position - here)) < 0) east = -east;
+            if (Vector3d.Dot(east, body.GetWorldSurfacePosition(lat, lon + 0.01, 0) - body.position - here) < 0) east = -east;
             var heading = route.LiftHeading * Math.PI / 180;
             var along = north * Math.Cos(heading) + east * Math.Sin(heading);
-            // Downrange by the ground covered on the climb: about half the orbit's speed for as long as reaching it takes.
+            // Downrange by the ground covered on the climb: about half its speed across for as long as reaching it takes.
             var accel = engine.ThrustKn / Math.Max(1e-3, Ships.Mass(ship));
-            var climbS = Math.Max(30, Math.Min(600, orbitSpeed / Math.Max(0.5, accel * 0.7)));
-            var angle = 0.5 * orbitSpeed * climbS / r;
+            var climbS = Math.Max(20, Math.Min(600, speed / Math.Max(0.5, accel * 0.7)));
+            var angle = 0.5 * across * climbS / rb;
             var dir = up * Math.Cos(angle) + along * Math.Sin(angle);
             var flight = -up * Math.Sin(angle) + along * Math.Cos(angle);
-            var pos = (dir * r).xzy;
-            var vel = (flight * orbitSpeed).xzy;
+            var pos = (dir * rb).xzy;
+            var vel = (flight * across + dir * climbing).xzy;
 
             Unland(ship);
             Ships.SetOrbit(ship, pos, vel, body, now);
-            ship.ActionGroups.SetGroup(KSPActionGroup.Gear, false);
+            SetLegs(ship, false);
+            TrafficScenario.Note(route, "Lifted off on rails: heading " + route.LiftHeading.ToString("0") + "°, engines cut " + ((rb - body.Radius) / 1000).ToString("0.0") +
+                                        " km up, coasting to " + (route.LiftApM / 1000).ToString("0.0") + " km; climb " + got.ToString("0") + " m/s, used " + used + "; " +
+                                        Ships.Mass(ship).ToString("0.00") + " t left.", true);
+            ScreenMessages.PostScreenMessage(route.VesselName + " has lifted off from " + body.bodyName, 6f, ScreenMessageStyle.UPPER_CENTER);
+            Circularise(route, ship, now, "Climb done");
+        }
+
+        /// <summary>The engines cut this share of the way up to the apoapsis, on a rails lift-off.</summary>
+        private const double CutShare = 0.3;
+
+        /// <summary>
+        /// The climb's engines are off and its apoapsis is high enough: the circularising burn there is added to the route and
+        /// it goes on as a trip to that orbit (flown, or made on rails). Shared by the physics flyer and the rails lift-off.
+        /// </summary>
+        internal static void Circularise(Route route, Vessel ship, double now, string what)
+        {
+            var orbit = ship.orbitDriver.orbit;
+            var body = orbit.referenceBody;
+            orbit.UpdateFromUT(now);
+            var ut = now + orbit.timeToAp;
+            var pos = orbit.getRelativePositionAtUT(ut);
+            var vel = orbit.getOrbitalVelocityAtUT(ut);
+            var flat = Vector3d.Exclude(pos, vel).normalized;
+            var want = flat * Math.Sqrt(body.gravParameter / pos.magnitude);
+            var dv = want - vel;
+            Ships.Axes(pos, vel, out var prograde, out var normal, out var radial);
+            route.Burns.Add(new RouteBurn
+            {
+                Ut = ut,
+                Prograde = Vector3d.Dot(dv, prograde),
+                Normal = Vector3d.Dot(dv, normal),
+                Radial = Vector3d.Dot(dv, radial),
+                Title = "Circularise at " + (orbit.ApA / 1000).ToString("0.0") + " km",
+            });
+            var goal = new Orbit();
+            goal.UpdateFromStateVectors(pos, want, body, ut);
+            route.GoalBody = body.bodyName;
+            route.GoalSma = goal.semiMajorAxis;
+            route.GoalEcc = goal.eccentricity;
+            route.GoalInc = goal.inclination;
+            route.GoalLan = goal.LAN;
+            route.GoalArgPe = goal.argumentOfPeriapsis;
+            route.GoalMeanAnomaly = goal.meanAnomalyAtEpoch;
+            route.GoalEpoch = goal.epoch;
+            route.MeetUt = ut;
             route.LiftsOff = false;
             route.State = RouteState.Flying;
-            TrafficScenario.Note(route, "Lifted off on rails: heading " + route.LiftHeading.ToString("0") + "°, into a " + (route.LiftApM / 1000).ToString("0.0") + " km orbit; climb " +
-                                        got.ToString("0") + " m/s, used " + used + "; " + Ships.Mass(ship).ToString("0.00") + " t left.", true);
-            ScreenMessages.PostScreenMessage(route.VesselName + " has lifted off into orbit round " + body.bodyName, 6f, ScreenMessageStyle.UPPER_CENTER);
-            if (route.LiftMeetId != 0)
+            TrafficScenario.Note(route, what + ": apoapsis " + (orbit.ApA / 1000).ToString("0.0") + " km, periapsis " + (orbit.PeA / 1000).ToString("0.0") +
+                                        " km; circularising there in " + KSPUtil.PrintTimeCompact(ut - now, false) + " (" + dv.magnitude.ToString("0") + " m/s).", true);
+        }
+
+        /// <summary>Round after lifting off to meet a craft: the planner plans the meeting from this orbit (as for a trip gone off course).</summary>
+        internal static void MeetAfterLiftOff(Route route, Vessel ship)
+        {
+            route.GoalBody = "";
+            route.TargetId = route.LiftMeetId;
+            route.TargetName = route.LiftMeetName;
+            route.LiftMeetId = 0;
+            route.NoControllers = false;
+            CourseCheck.PlanFromHere(route, ship, "in orbit after lifting off: the meeting with " + route.TargetName + " is planned from here");
+        }
+
+        /// <summary>
+        /// Legs (and wheels) down or up on a craft, loaded or not: KSP's Gear group does it for a loaded one; for one on
+        /// rails its parts' saved deploy state and the saved group are set, so it loads standing on them (the test of
+        /// 2026-12-15 loaded with its legs up and settled onto its engine).
+        /// </summary>
+        internal static void SetLegs(Vessel ship, bool down)
+        {
+            ship.ActionGroups.SetGroup(KSPActionGroup.Gear, down);
+            if (ship.loaded) return;
+            var pv = ship.protoVessel;
+            if (pv == null) return;
+            foreach (var part in pv.protoPartSnapshots)
+            foreach (var module in part.modules)
             {
-                route.GoalBody = "";
-                route.TargetId = route.LiftMeetId;
-                route.TargetName = route.LiftMeetName;
-                route.LiftMeetId = 0;
-                route.NoControllers = false;
-                CourseCheck.PlanFromHere(route, ship, "in orbit after lifting off: the meeting with " + route.TargetName + " is planned from here");
-                return;
+                if (module.moduleName != "ModuleWheelDeployment" || module.moduleValues == null) continue;
+                module.moduleValues.SetValue("stateString", down ? "Deployed" : "Retracted", true);
+                module.moduleValues.SetValue("position", down ? "1" : "0", true);
             }
-            var o = ship.orbitDriver.orbit;
-            route.GoalBody = body.bodyName;
-            route.GoalSma = o.semiMajorAxis;
-            route.GoalEcc = o.eccentricity;
-            route.GoalInc = o.inclination;
-            route.GoalLan = o.LAN;
-            route.GoalArgPe = o.argumentOfPeriapsis;
-            route.GoalMeanAnomaly = o.meanAnomalyAtEpoch;
-            route.GoalEpoch = o.epoch;
-            RailsFlyer.ArriveInOrbit(route, ship);
+            pv.actionGroups?.SetValue("Gear", (down ? "True" : "False") + ", 0", true);
         }
 
         /// <summary>Mid-climb, nobody near any more: put into its orbit from here, paying what's left of the orbit's speed.</summary>
@@ -187,7 +252,7 @@ namespace KspFlightPlanner.Traffic
             var r = body.Radius + route.LiftApM;
             var vel = Vector3d.Exclude(pos, o.getOrbitalVelocityAtUT(now)).normalized * Math.Sqrt(body.gravParameter / r);
             Ships.SetOrbit(ship, pos.normalized * r, vel, body, now);
-            ship.ActionGroups.SetGroup(KSPActionGroup.Gear, false);
+            SetLegs(ship, false);
             route.LiftsOff = false;
             route.State = RouteState.Flying;
             TrafficScenario.Note(route, "Physics went off mid-climb: put into its " + (route.LiftApM / 1000).ToString("0.0") + " km orbit on rails (" + left.ToString("0") + " m/s more).", true);
@@ -235,7 +300,7 @@ namespace KspFlightPlanner.Traffic
             ship.srfRelRotation = srf;
             ship.orbitDriver.updateMode = OrbitDriver.UpdateMode.IDLE;
             ship.SetPosition(body.GetWorldSurfacePosition(lat, lon, alt));
-            ship.ActionGroups.SetGroup(KSPActionGroup.Gear, true);
+            SetLegs(ship, true);
             ship.ActionGroups.SetGroup(KSPActionGroup.Brakes, true);
             var pv = ship.protoVessel;
             if (pv != null)

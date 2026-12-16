@@ -111,6 +111,7 @@ namespace KspFlightPlanner.Traffic
                     route.Disturbed = CourseCheck.OffRails(ship) || CourseCheck.OffRails(Ships.Find(route.TargetId));
                 }
                 if (burn != null) DoBurn(route, ship, burn);
+                else if (route.EndsInOrbit && route.LiftMeetId != 0) SurfaceRails.MeetAfterLiftOff(route, ship);
                 else if (route.EndsInOrbit) ArriveInOrbit(route, ship);
                 else Arrive(route, ship);
             }

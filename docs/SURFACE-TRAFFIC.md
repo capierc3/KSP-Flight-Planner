@@ -84,17 +84,17 @@ Until there are pads, a base keeps one landing spot, a latitude and longitude, i
 
 Built 2026-12-15 (`SurfaceRails.cs`), modelled on the rails flyer for trips: a leg is flown with physics when the craft is loaded near the player, and made on rails when it isn't (the tracking station, the space centre, or flying something else out of range). With the player near it but the physics never coming on, it's called off as before.
 
-- **Landing:** its burns down are made at their times as any trip's (the rocket equation on its tanks, the orbit set as the burn leaves it). At the braking time it pays for braking and touchdown, then is set down **landed, upright** at the spot: its long axis along the local up, its root over the ground by the height measured when the landing started (root to lowest collider along that axis, plus 2.5 m, since it was measured with the legs up and deployed legs reach lower; it drops onto its legs when it loads, at 1.6 m/s on Minmus, 2.9 m/s on the Mun), legs down and wheel brakes on, in the save's copy too.
-- **Lift-off:** at its time it pays for the climb and is put on a **round orbit** at the planned height, in the plane of its heading from the spot, a little downrange; legs up. Then as the physics flyer: the meeting with the station planned from there (the planner running), or done when it only went to orbit.
+- **Landing:** its burns down are made at their times as any trip's (the rocket equation on its tanks, the orbit set as the burn leaves it). At the braking time it pays for braking and touchdown, then is set down **landed, upright** at the spot: its long axis along the local up, its root over the ground by the height measured when the landing started (root to lowest collider along that axis, plus 2.5 m, since it was measured with the legs up and deployed legs reach lower; it drops onto its legs when it loads, at 1.6 m/s on Minmus, 2.9 m/s on the Mun), legs down (their saved deploy state too, so it loads standing on them) and wheel brakes on, in the save's copy too.
+- **Lift-off:** at its time it pays for the climb and is put where the engines would cut, 30% of the way up and a little downrange along its heading, **coasting up to an apoapsis at the planned height**; legs up. The circularising burn there is then made as any trip's burn (on rails, or flown if the player comes near), as after a physics climb. Then the meeting with the station is planned from there (the planner running), or it's done when it only went to orbit.
 - **Mid-flight:** the player leaving during a physics climb or descent finishes it on rails from where it is (the rest of the orbit's speed paid; or set down, paying for its speed and height).
 
 ```
 landing   Δv = (|v| at the braking time + √(2 g h)) · 1.15 + 20 m/s      h: its height over the ground at the spot
-lift-off  Δv = v_orbit · 1.1 − v_ground · sin(heading)                    v_orbit = √(μ / (R + h_orbit)), v_ground = 2πR cos φ / T
+lift-off  Δv = v_cut · 1.1 − v_ground · sin(heading)                      v_cut = √(μ (2/r_cut − 1/a)) on the orbit from r_p = R/2 up to r_a = R + h_orbit
 downrange angle = ½ v_orbit · t_climb / r,  t_climb = clamp(v_orbit / (0.7 a), 30 s, 600 s)
 ```
 
-Example (Minmus, R = 60 km, μ = 1.766 × 10⁹ m³/s²): to a 10 km orbit, v_orbit = √(1.766e9 / 70,000) = **158.8 m/s**, the ground turns at 2π × 60,000 × cos 49.6° / 40,400 s = 6.0 m/s, so a lift-off heading east costs 158.8 × 1.1 − 6.0 = **168.7 m/s**. A landing at 160 m/s from 1 km up (g = 0.36 at 70 km) costs (160 + √(2 × 0.36 × 1,000)) × 1.15 + 20 = **234.8 m/s**.
+Example (Minmus, R = 60 km, μ = 1.766 × 10⁹ m³/s², a 10 km orbit, from the ground at 0.4 km): r_a = 70 km, r_p = 30 km, a = 50 km; the engines cut 0.4 + 0.3 × 9.6 = 3.3 km up, r_cut = 63.3 km, so v_cut = √(1.766e9 × (2/63,300 − 1/50,000)) = **143.1 m/s**; the ground turns at 2π × 60,000 × cos 49.6° / 40,400 s = 6.0 m/s, so heading east the climb costs 143.1 × 1.1 − 6.0 = **151.4 m/s**, and circularising at 70 km about 36 m/s more. A landing at 160 m/s from 1 km up (g = 0.36 at 70 km) costs (160 + √(2 × 0.36 × 1,000)) × 1.15 + 20 = **234.8 m/s**.
 
 **Switching between physics and rails.** As with trips between stations, any mix of watching works:
 
