@@ -115,27 +115,50 @@ public sealed class VesselProfiles
         Changed?.Invoke(vessel.Id);
     }
 
-    /// <summary>Sets where craft landing at a vessel (a base) set down; null clears it. docs/SURFACE-TRAFFIC.md "Landing spots".</summary>
-    public void SetLandingSpot(SavedVessel vessel, double? latitude, double? longitude)
+    /// <summary>A base's landing pads ("Pad A", "Pad B"…), where craft landing at it set down. docs/SURFACE-TRAFFIC.md "Landing spots".</summary>
+    public IReadOnlyList<LandingSpot> LandingSpotsOf(SavedVessel vessel) => Of(vessel)?.LandingSpots ?? [];
+
+    public void SetLandingSpots(SavedVessel vessel, IReadOnlyList<LandingSpot> spots)
     {
-        _repository.SaveLandingSpot(vessel.Id, vessel.Name, latitude, longitude);
+        _repository.SaveLandingSpots(vessel.Id, vessel.Name, spots);
         Reload();
         Changed?.Invoke(vessel.Id);
     }
 
-    /// <summary>The landing spots of the craft landed on a body, for Land at a spot: "Min Base landing spot".</summary>
+    /// <summary>
+    /// Adds a pad to a base, named the next free letter ("Pad C"), unless one is already there (within 1 m). Returns its name.
+    /// </summary>
+    public string AddLandingSpot(SavedVessel vessel, double latitude, double longitude)
+    {
+        var spots = LandingSpotsOf(vessel).ToList();
+        if (spots.FirstOrDefault(s => Math.Abs(s.LatitudeDeg - latitude) < 1e-5 && Math.Abs(s.LongitudeDeg - longitude) < 1e-5) is { } same) return same.Name;
+        var name = NextPadName(spots);
+        spots.Add(new LandingSpot(name, latitude, longitude));
+        SetLandingSpots(vessel, spots);
+        return name;
+    }
+
+    /// <summary>"Pad A", then the first letter not taken.</summary>
+    public static string NextPadName(IEnumerable<LandingSpot> spots)
+    {
+        var taken = spots.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var c = 'A'; c <= 'Z'; c++)
+            if (!taken.Contains($"Pad {c}")) return $"Pad {c}";
+        for (var n = 27; ; n++)
+            if (!taken.Contains($"Pad {n}")) return $"Pad {n}";
+    }
+
+    /// <summary>The landing pads of the craft landed on a body, for Land at a spot: "Min Base · Pad A".</summary>
     public IReadOnlyList<LandingTarget> LandingSpots(string bodyName)
     {
         if (_sync.Save is not { } save) return [];
         return save.Vessels
             .Where(v => v.Situation is "LANDED" or "SPLASHED" && v.Orbit?.BodyName == bodyName)
-            .Select(v => (v, p: Of(v)))
-            .Where(x => x.p is { LandLat: not null, LandLon: not null })
-            .Select(x => new LandingTarget(LandingSpotName(x.v.Name), "Landing spot", x.p!.LandLat!.Value, x.p.LandLon!.Value))
+            .SelectMany(v => LandingSpotsOf(v).Select(p => new LandingTarget(LandingSpotName(v.Name, p.Name), "Landing pad", p.LatitudeDeg, p.LongitudeDeg)))
             .ToList();
     }
 
-    public static string LandingSpotName(string vesselName) => vesselName + " landing spot";
+    public static string LandingSpotName(string vesselName, string padName) => $"{vesselName} · {padName}";
 
     public byte[]? ImageOf(SavedVessel vessel) => Of(vessel) is { HasImage: true } ? _repository.GetImage(vessel.Id) : null;
 

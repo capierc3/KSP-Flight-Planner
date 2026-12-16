@@ -187,8 +187,8 @@ public sealed partial class FromHereViewModel : ObservableObject
     private const double SpotOwnerM = 5_000;
 
     /// <summary>
-    /// The typed spot becomes the landing spot of the nearest craft landed on that body within 5 km (the base it lands at):
-    /// kept in its profile, offered first in Spot as "&lt;base&gt; landing spot", and shown on its report page.
+    /// The typed spot becomes a new landing pad of the nearest craft landed on that body within 5 km (the base it lands at):
+    /// kept in its profile as the next letter ("Pad B"), offered first in Spot as "&lt;base&gt; · Pad B", and listed on its report page.
     /// docs/SURFACE-TRAFFIC.md "Landing spots".
     /// </summary>
     private void SaveSpot()
@@ -214,11 +214,12 @@ public sealed partial class FromHereViewModel : ObservableObject
             SpotNote = $"No craft landed on {body.Name} within {SpotOwnerM / 1000:0} km of that spot to keep it.";
             return;
         }
-        Profiles.SetLandingSpot(owner, lat, lon);
-        SpotNote = $"Saved as {VesselProfiles.LandingSpotName(owner.Name)}.";
+        var pad = Profiles.AddLandingSpot(owner, lat, lon);
+        var saved = VesselProfiles.LandingSpotName(owner.Name, pad);
+        SpotNote = $"Saved as {saved}. Rename or move it on {owner.Name}'s report page.";
         _spotsFor = ("\0", null, null);
         RefreshSpots();
-        if (Spots.FirstOrDefault(s => s.Name == VesselProfiles.LandingSpotName(owner.Name)) is { } saved && Burns.Count == 0) SelectedSpot = saved;
+        if (Spots.FirstOrDefault(s => s.Name == saved) is { } spot && Burns.Count == 0) SelectedSpot = spot;
     }
     public RelayCommand SendCommand { get; }
     public RelayCommand FlyCommand { get; }
@@ -1093,9 +1094,9 @@ public sealed partial class FromHereViewModel : ObservableObject
         Spots = body is null ? [] : [.. Profiles?.LandingSpots(body.Name) ?? [], .. Landing.Targets(body, _sync.Save, SurveySpots?.Invoke(body.Name), VisibleLandmarks?.Invoke(body))];
         OnPropertyChanged(nameof(Spots));
         var keep = !bodyChanged && _spot is { } current ? Spots.FirstOrDefault(s => s.Name == current.Name && s.Source == current.Source) : null;
-        var pick = (target is null ? null : Spots.FirstOrDefault(s => s.Name == VesselProfiles.LandingSpotName(target) && s.Source == "Landing spot"))
+        var pick = (target is null ? null : Spots.FirstOrDefault(s => s.Source == "Landing pad" && s.Name.StartsWith(target + " · ", StringComparison.Ordinal)))
                    ?? Spots.FirstOrDefault(s => s.Name == target && s.Source is "Flag" or "Landed craft")
-                   ?? keep ?? Spots.FirstOrDefault(s => s.Source == "Landing spot") ?? Spots.FirstOrDefault(s => s.Source == "Flag") ?? Spots.FirstOrDefault();
+                   ?? keep ?? Spots.FirstOrDefault(s => s.Source == "Landing pad") ?? Spots.FirstOrDefault(s => s.Source == "Flag") ?? Spots.FirstOrDefault();
         if (pick is null || pick == _spot) return;
         if (Burns.Count > 0)
         {

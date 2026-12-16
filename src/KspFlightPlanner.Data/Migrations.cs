@@ -491,8 +491,7 @@ internal static class Migrations
             image         BLOB,
             image_name    TEXT,
             design_path   TEXT,               -- the saved design it was built from, linked by hand (docs/DESIGNS.md)
-            land_lat      REAL,               -- where craft landing at it set down (a base's landing spot), degrees
-            land_lon      REAL,
+            landing_spots TEXT,               -- a base's landing pads, one per line: name, latitude, longitude (tabs; degrees)
             updated_utc   TEXT NOT NULL,
             PRIMARY KEY (ksp_save, vessel_id)
         );

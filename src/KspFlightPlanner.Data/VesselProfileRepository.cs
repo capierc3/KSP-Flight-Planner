@@ -7,11 +7,32 @@ namespace KspFlightPlanner.Data;
 /// What the player says about one vessel in a save: its role (null = KSP's own type), notes, and whether it has a picture
 /// (<see cref="VesselProfileRepository.GetImage"/>). <paramref name="VesselId"/> is the vessel's save id (pid);
 /// <paramref name="VesselName"/> its name when last stored. <paramref name="DesignPath"/>: the saved design (craft file) it
-/// was built from, linked by hand. <paramref name="LandLat"/>, <paramref name="LandLon"/>: where craft landing at it (a
-/// base) set down, degrees (docs/SURFACE-TRAFFIC.md "Landing spots").
+/// was built from, linked by hand. <paramref name="LandingSpots"/>: a base's landing pads, where craft landing at it set
+/// down (docs/SURFACE-TRAFFIC.md "Landing spots").
 /// </summary>
 public sealed record VesselProfile(string VesselId, string VesselName, string? Role, string? Notes, string? ImageName, bool HasImage, string? DesignPath = null,
-    double? LandLat = null, double? LandLon = null);
+    IReadOnlyList<LandingSpot>? LandingSpots = null);
+
+/// <summary>One of a base's landing pads: its name ("Pad A") and where it is, degrees (north +, east +).</summary>
+public sealed record LandingSpot(string Name, double LatitudeDeg, double LongitudeDeg)
+{
+    /// <summary>Stored one per line: name, latitude, longitude, tab-separated.</summary>
+    public static string Write(IEnumerable<LandingSpot> spots) =>
+        string.Join("\n", spots.Select(s => $"{s.Name.Replace('\t', ' ').Replace('\n', ' ')}\t{s.LatitudeDeg.ToString("R", CultureInfo.InvariantCulture)}\t{s.LongitudeDeg.ToString("R", CultureInfo.InvariantCulture)}"));
+
+    public static IReadOnlyList<LandingSpot> Read(string? text)
+    {
+        var list = new List<LandingSpot>();
+        foreach (var line in (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var f = line.Split('\t');
+            if (f.Length == 3 && double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
+                && double.TryParse(f[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var lon))
+                list.Add(new LandingSpot(f[0], lat, lon));
+        }
+        return list;
+    }
+}
 
 /// <summary>The player's vessel profiles for the active KSP save (docs/VESSELS.md). Nothing is stored without an active save.</summary>
 public sealed class VesselProfileRepository(PlannerDatabase database)
@@ -25,14 +46,13 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT vessel_id, vessel_name, role, notes, image_name, image IS NOT NULL, design_path, land_lat, land_lon
+            SELECT vessel_id, vessel_name, role, notes, image_name, image IS NOT NULL, design_path, landing_spots
             FROM vessel_profiles WHERE ksp_save = $save ORDER BY vessel_name;
             """;
         cmd.Parameters.AddWithValue("$save", save);
         using var r = cmd.ExecuteReader();
         var list = new List<VesselProfile>();
-        while (r.Read()) list.Add(new VesselProfile(r.GetString(0), r.GetString(1), Text(r, 2), Text(r, 3), Text(r, 4), r.GetBoolean(5), Text(r, 6),
-            r.IsDBNull(7) ? null : r.GetDouble(7), r.IsDBNull(8) ? null : r.GetDouble(8)));
+        while (r.Read()) list.Add(new VesselProfile(r.GetString(0), r.GetString(1), Text(r, 2), Text(r, 3), Text(r, 4), r.GetBoolean(5), Text(r, 6), LandingSpot.Read(Text(r, 7))));
         return list;
     }
 
@@ -79,16 +99,15 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
             cmd.Parameters.AddWithValue("$design", Db(designPath));
         });
 
-    /// <summary>Stores where craft landing at a vessel set down (null clears it), keeping the rest.</summary>
-    public void SaveLandingSpot(string vesselId, string vesselName, double? latitude, double? longitude) =>
-        Upsert(vesselId, vesselName, "land_lat = excluded.land_lat, land_lon = excluded.land_lon", cmd =>
+    /// <summary>Stores a base's landing pads (empty removes them), keeping the rest.</summary>
+    public void SaveLandingSpots(string vesselId, string vesselName, IReadOnlyList<LandingSpot> spots) =>
+        Upsert(vesselId, vesselName, "landing_spots = excluded.landing_spots", cmd =>
         {
             cmd.Parameters.AddWithValue("$role", DBNull.Value);
             cmd.Parameters.AddWithValue("$notes", DBNull.Value);
             cmd.Parameters.Add("$image", SqliteType.Blob).Value = DBNull.Value;
             cmd.Parameters.AddWithValue("$image_name", DBNull.Value);
-            cmd.Parameters.AddWithValue("$land_lat", (object?)latitude ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$land_lon", (object?)longitude ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$spots", spots.Count == 0 ? DBNull.Value : LandingSpot.Write(spots));
         });
 
     /// <summary>Gives a profile to another vessel id (its vessel came back under a new one). False if nothing moved.</summary>
@@ -113,11 +132,11 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
         using var cmd = connection.CreateCommand();
         // A profile with nothing left in it goes.
         cmd.CommandText = $"""
-            INSERT INTO vessel_profiles (ksp_save, vessel_id, vessel_name, role, notes, image, image_name, design_path, land_lat, land_lon, updated_utc)
-            VALUES ($save, $id, $name, $role, $notes, $image, $image_name, $design, $land_lat, $land_lon, $utc)
+            INSERT INTO vessel_profiles (ksp_save, vessel_id, vessel_name, role, notes, image, image_name, design_path, landing_spots, updated_utc)
+            VALUES ($save, $id, $name, $role, $notes, $image, $image_name, $design, $spots, $utc)
             ON CONFLICT (ksp_save, vessel_id) DO UPDATE SET vessel_name = excluded.vessel_name, updated_utc = excluded.updated_utc, {update};
             DELETE FROM vessel_profiles
-            WHERE ksp_save = $save AND vessel_id = $id AND role IS NULL AND notes IS NULL AND image IS NULL AND design_path IS NULL AND land_lat IS NULL;
+            WHERE ksp_save = $save AND vessel_id = $id AND role IS NULL AND notes IS NULL AND image IS NULL AND design_path IS NULL AND landing_spots IS NULL;
             """;
         cmd.Parameters.AddWithValue("$save", save);
         cmd.Parameters.AddWithValue("$id", vesselId);
@@ -125,8 +144,7 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
         cmd.Parameters.AddWithValue("$utc", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         bind(cmd);
         if (!cmd.Parameters.Contains("$design")) cmd.Parameters.AddWithValue("$design", DBNull.Value);
-        if (!cmd.Parameters.Contains("$land_lat")) cmd.Parameters.AddWithValue("$land_lat", DBNull.Value);
-        if (!cmd.Parameters.Contains("$land_lon")) cmd.Parameters.AddWithValue("$land_lon", DBNull.Value);
+        if (!cmd.Parameters.Contains("$spots")) cmd.Parameters.AddWithValue("$spots", DBNull.Value);
         cmd.ExecuteNonQuery();
     }
 
