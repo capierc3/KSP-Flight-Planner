@@ -123,9 +123,13 @@ namespace KspFlightPlanner.Traffic
         /// Undocks the craft called <paramref name="craftName"/> from an unloaded stack, on rails. The craft is put on the
         /// stack's orbit 60 m ahead of it. Returns the craft's new vessel; null, with <paramref name="problem"/>, when it can't.
         /// </summary>
-        internal static Vessel Undock(Vessel stack, string craftName, out string problem)
+        internal static Vessel Undock(Vessel stack, string craftName, out string problem) => Undock(stack, craftName, out problem, out _);
+
+        /// <param name="stationPortId">The station port it was docked to (part persistent id), for leaving by the departure lane if it's loaded near it.</param>
+        internal static Vessel Undock(Vessel stack, string craftName, out string problem, out uint stationPortId)
         {
             problem = null;
+            stationPortId = 0;
             try
             {
                 var record = Record(stack);
@@ -136,6 +140,7 @@ namespace KspFlightPlanner.Traffic
                 var o = parts.FindIndex(p => p.Uid == otherUid);
                 if (o < 0) { problem = "the port it's docked to isn't in " + stack.vesselName + "."; return null; }
                 if (parts[h].Parent != o) { problem = craftName + " holds " + stack.vesselName + "'s root part: undock it by hand once."; return null; }
+                stationPortId = parts[o].Pid;
 
                 // The craft: the branch hanging off its port, re-rooted at its own root part.
                 var branch = Branch(parts, h);

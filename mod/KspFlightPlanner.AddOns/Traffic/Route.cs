@@ -290,6 +290,13 @@ namespace KspFlightPlanner.Traffic
         internal uint BackOffPortId;
         internal bool BackingOff;
 
+        /// <summary>
+        /// Undocked on rails, 60 m ahead of the station, from <see cref="BackOffPortId"/>: if it's loaded near the station
+        /// before its first burn, it backs off and leaves by the departure lane as a craft undocked in physics does (saved).
+        /// docs/TRAFFIC-CONTROLLER.md, "Docking and undocking on rails".
+        /// </summary>
+        internal bool LaneWhenNear;
+
         /// <summary>The next thing due: a burn's time, or the meeting once the burns are done.</summary>
         public double NextUt
         {
@@ -404,6 +411,7 @@ namespace KspFlightPlanner.Traffic
             node.AddValue("way", Way);
             node.AddValue("state", State.ToString());
             node.AddValue("disturbed", Disturbed);
+            if (LaneWhenNear) node.AddValue("laneFrom", BackOffPortId);
             node.AddValue("autopilot", Autopilot);
             node.AddValue("knownTo", KnownTo);
             node.AddValue("handledBy", HandledBy);
@@ -550,6 +558,11 @@ namespace KspFlightPlanner.Traffic
             if (route.Sweep && route.State == RouteState.Arrived && route.SweepStage > 0) route.SweepStage = SweepFlyer.Resume(route.SweepStage);
             var log = node.GetNode("LOG");
             if (log != null) route.Log.AddRange(log.GetValues("line"));
+            if (uint.TryParse(node.GetValue("laneFrom"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var laneFrom) && laneFrom != 0)
+            {
+                route.LaneWhenNear = true;
+                route.BackOffPortId = laneFrom;
+            }
             return route;
         }
     }

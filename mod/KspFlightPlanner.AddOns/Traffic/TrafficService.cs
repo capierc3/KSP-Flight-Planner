@@ -72,6 +72,7 @@ namespace KspFlightPlanner.Traffic
             Vessel ship;
             Vessel stack = null;
             Vessel railsFrom = null;
+            uint railsPort = 0;
             ModuleDockingNode dockedPort = null;
             try
             {
@@ -86,7 +87,7 @@ namespace KspFlightPlanner.Traffic
                 // Docked at a station nobody is near (the player at the base, or in the tracking station): undocked on
                 // rails, 60 m ahead of it on its orbit, as a trip is; then checked as a craft of its own.
                 if (!Ships.InSpace(away)) throw new ArgumentException(away.vesselName + " isn't in space (" + away.situation + ").");
-                ship = RailsDocking.Undock(away, vessel, out var problem);
+                ship = RailsDocking.Undock(away, vessel, out var problem, out railsPort);
                 if (ship == null) throw new ArgumentException("Couldn't undock " + vessel + " on rails: " + problem);
                 railsFrom = away;
             }
@@ -148,6 +149,8 @@ namespace KspFlightPlanner.Traffic
             {
                 route.FromId = railsFrom.persistentId;
                 route.FromName = railsFrom.vesselName;
+                route.BackOffPortId = railsPort;
+                route.LaneWhenNear = railsPort != 0;
             }
             if (dockedPort != null)
             {
@@ -537,8 +540,10 @@ namespace KspFlightPlanner.Traffic
                 var stationName = railsStack.vesselName;
                 route.FromId = railsStack.persistentId; // the station keeps its id; the craft split off gets a new one
                 route.FromName = stationName;
-                ship = RailsDocking.Undock(railsStack, vessel, out var why);
+                ship = RailsDocking.Undock(railsStack, vessel, out var why, out var railsPortId);
                 if (ship == null) throw new ArgumentException("Couldn't undock " + vessel + " on rails: " + why);
+                route.BackOffPortId = railsPortId;
+                route.LaneWhenNear = railsPortId != 0;
                 if (meet != null) meet = Ships.Find(meet.persistentId) ?? meet;
                 engine = Ships.MainEngine(ship);
                 have = Ships.DeltaVLeft(ship, out _);

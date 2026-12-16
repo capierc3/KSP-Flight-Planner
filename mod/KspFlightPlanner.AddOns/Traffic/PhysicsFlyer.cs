@@ -97,6 +97,9 @@ namespace KspFlightPlanner.Traffic
         /// <summary>A route craft's physics comes on this far from the ship being flown (m), not KSP's 200 m: see Ships.RaisePhysicsRange.</summary>
         internal const float PhysicsRangeM = 2200;
 
+        /// <summary>A craft undocked on rails takes the departure lane when it's loaded this close to its station (m).</summary>
+        private const double LaneNearM = 1000;
+
         /// <summary>Takes up or lets go of the route's ship, every frame in flight.</summary>
         internal static void Tick(Route route)
         {
@@ -119,6 +122,21 @@ namespace KspFlightPlanner.Traffic
             {
                 TrafficScenario.Note(route, "Docked at " + route.TargetName + "." + ShutDown(route.DockingPortId), true);
                 TrafficScenario.Docked(route);
+            }
+            // Undocked on rails 60 m ahead of its station, and loaded there before its first burn (the player came to the
+            // station): it leaves by the departure lane as if undocked here. Its first burn made on rails first: nothing to do.
+            // The test of 2026-12-15 skipped this: its retrograde deorbit burn pointed straight back at the station.
+            if (route.LaneWhenNear && ship != null)
+            {
+                if (route.Burns.Any(b => b.Done) || route.State != RouteState.Flying) route.LaneWhenNear = false;
+                else if (ship.loaded && !ship.packed && Ships.VesselOfPart(route.BackOffPortId) is Vessel from && from.loaded
+                         && (ship.GetWorldPos3D() - from.GetWorldPos3D()).magnitude < LaneNearM)
+                {
+                    route.LaneWhenNear = false;
+                    route.BackingOff = true;
+                    route.Disturbed = true;
+                    TrafficScenario.Note(route, "Near " + from.vesselName + " where it undocked on rails: leaving by the departure lane before its first burn.", true);
+                }
             }
             // Backing off near the player: no time warp until it's clear (warp would pack it 30 m from the station, on a path
             // that can swing back through it).
@@ -482,6 +500,15 @@ namespace KspFlightPlanner.Traffic
                         TrafficScenario.MissBurn(_route, burn, Vessel, CrewRules.UploadProblem(burn, Vessel.orbit.referenceBody.bodyName));
                         return;
                     }
+                    // Never burn toward a craft close by: moved aside on RCS first, the burn made late (the course check
+                    // takes up the lateness). The test of 2026-12-15: undocked on rails 60 m ahead of the station, loaded
+                    // there, and its retrograde deorbit burn pointed straight back at it.
+                    if (InTheWay(burn) is { } blocker)
+                    {
+                        Dodge(blocker, burn, now);
+                        return;
+                    }
+                    if (_dodging != null) EndDodge();
                     StartBurn(burn, now);
                     return;
                 }
@@ -507,6 +534,86 @@ namespace KspFlightPlanner.Traffic
                          (onRcs ? "on RCS" : length.ToString("0") + " s") + ") in " + Clock(start - now) +
                          (_aim == Vector3d.zero ? "" : ": " + _attitude.ErrorDeg.ToString("0.0") + "° off") + (_attitude.Problem != null ? "; " + _attitude.Problem : "");
                 if (_attitude.Problem != null && now > burn.Ut) GiveUp(_attitude.Problem);
+            }
+
+            // ---- Clear of other craft before a burn ----------------------------------------------------------------------
+
+            /// <summary>Another craft this close (m) is checked against a burn's direction.</summary>
+            private const double GuardM = 400;
+
+            /// <summary>The burn's line must pass this far (m) beside another craft, beyond both their sizes.</summary>
+            private const double GuardClearM = 25;
+
+            /// <summary>Moving aside at this speed (m/s), for at most this long (s) before giving up on the burn.</summary>
+            private const double DodgeMs = 1.5, DodgeGiveUpS = 300;
+
+            private Vessel _dodging;
+            private float _dodgeSince = -1;
+
+            /// <summary>The burn's direction now, in world space.</summary>
+            private Vector3d BurnDirection(RouteBurn burn)
+            {
+                var orbit = Vessel.orbit;
+                Ships.Axes(orbit.getRelativePositionAtUT(burn.Ut), orbit.getOrbitalVelocityAtUT(burn.Ut), out var prograde, out var normal, out var radial);
+                var dv = prograde * burn.Prograde + normal * burn.Normal + radial * burn.Radial;
+                return dv.magnitude > 0.01 ? dv.normalized.xzy : Vector3d.zero;
+            }
+
+            /// <summary>A loaded craft within <see cref="GuardM"/> that the burn would carry it into (ahead along its line, too near the line); null when clear.</summary>
+            private Vessel InTheWay(RouteBurn burn)
+            {
+                var d = BurnDirection(burn);
+                if (d == Vector3d.zero) return null;
+                var me = Vessel.CoMD;
+                var mine = Ships.Size(Vessel);
+                foreach (var other in FlightGlobals.VesselsLoaded)
+                {
+                    if (other == null || other == Vessel || other.vesselType == VesselType.Debris || other.vesselType == VesselType.Flag) continue;
+                    var r = other.CoMD - me;
+                    if (r.magnitude > GuardM) continue;
+                    var along = Vector3d.Dot(r, d);
+                    if (along <= 0) continue;
+                    var beside = (r - d * along).magnitude;
+                    if (beside < mine + Ships.Size(other) + GuardClearM) return other;
+                }
+                return null;
+            }
+
+            /// <summary>Moves sideways off the burn's line, away from the craft in the way, facing the burn so it can go as soon as it's clear.</summary>
+            private void Dodge(Vessel other, RouteBurn burn, double now)
+            {
+                var d = BurnDirection(burn);
+                var r = other.CoMD - Vessel.CoMD;
+                var beside = r - d * Vector3d.Dot(r, d);
+                // Away from the line to it; if it's dead ahead, toward the orbit's normal.
+                var away = beside.magnitude > 0.5 ? -beside.normalized : Vector3d.Cross(d, Vessel.orbit.GetOrbitNormal().xzy).normalized;
+                if (_dodging != other)
+                {
+                    _dodging = other;
+                    _dodgeSince = Time.time;
+                    TrafficScenario.Note(_route, "Burn " + _number + " would carry it into " + other.vesselName + " (" + r.magnitude.ToString("0") + " m away): moving aside first.", true);
+                }
+                _aim = d;
+                _throttle = 0;
+                if (!HasRcs(Vessel) || RcsDeltaV(Vessel) < 1 || Time.time - _dodgeSince > DodgeGiveUpS)
+                {
+                    EndDodge();
+                    GiveUp("burn " + _number + " would carry it into " + other.vesselName + " and it couldn't move aside" + (HasRcs(Vessel) ? "" : " (no RCS)"));
+                    return;
+                }
+                _stopFor = other;
+                _translating = true;
+                _wantVel = away * DodgeMs;
+                Status = "holding burn " + _number + ": " + other.vesselName + " is in the way, moving aside (" + (now - burn.Ut).ToString("0") + " s late)";
+            }
+
+            private void EndDodge()
+            {
+                if (_dodging != null) TrafficScenario.Note(_route, "Clear of " + _dodging.vesselName + ": burn " + _number + " goes now.", false);
+                _dodging = null;
+                _translating = false;
+                _stopFor = null;
+                _wantVel = Vector3d.zero;
             }
 
             /// <summary>

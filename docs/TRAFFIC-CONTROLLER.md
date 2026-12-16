@@ -265,6 +265,8 @@ Example (the capture of 2026-11-06): 840.5 m/s on 28.32 t with a Skipper: t = 28
 - Code: `PhysicsFlyer.BurnSeconds`, `.StartLead`, `.RcsDeltaV`, `.StopWarpForBurn`, `PhysicsFlyer.Pilot.StartBurn`, `.FollowBurn`, `.HandBackBurn`, `.ThrustAxis`, `CourseCheck.CheckIfResting` (mod/KspFlightPlanner.AddOns)
 - Source: [MATH.md §1.8](MATH.md#18-maneuver-node-axes), [MATH.md §7.1](MATH.md#71-a-vessels-remaining-δv-rocket-equation), [MATH.md §10.1](MATH.md#101-flying-a-burn-without-flying-the-craft); steering on the remaining Δv to a goal orbit, as KSP's maneuver node (and MechJeb's node executor) do
 
+**Clear of other craft before a burn.** When a burn comes due, the physics flyer checks every loaded craft within 400 m (not debris or flags): if one lies ahead along the burn's direction and within both craft's sizes plus 25 m of that line, it doesn't burn. It faces the burn and moves aside on RCS at 1.5 m/s, away from the line to that craft (toward the orbit's normal if it's dead ahead), then burns as soon as the line is clear, late; the course check takes up the lateness. With no RCS, or still blocked after 5 minutes, it gives up on the burn rather than fly into it. The test of 2026-12-15: a landing undocked on rails sat 60 m ahead of Min Station, and its retrograde deorbit burn pointed straight back at the station.
+
 ### The physics flyer: coming in to the station
 
 
@@ -474,6 +476,8 @@ Example (Protogen's Kerb Shuttle mk2 at Mun Station): the shuttle's port is at (
 - Code: `RailsDocking.Undock`, `.UndockLeadS`, `.Dock`, `.FindDockedIn`, `.Reroot`, `.Build`, `.PortPose`, `.Replace` (mod/KspFlightPlanner.AddOns); `TrafficService.StartRoute`, `RailsFlyer.Arrive`, `.DockWhileAway`, `.WatchApproach`; From here's ship picker outside flight (App)
 - Source: KSP's save format (VESSEL › PART: parent, position, rotation, attN; ModuleDockingNode: state, dockUId, DOCKEDVESSEL)
 
+
+**Loaded near the station before its first burn.** A craft undocked on rails is placed 60 m ahead of its station with no back-off, since nothing is near. If the player then comes to the station before its first burn, both load in physics 60 m apart, and a first burn pointing backward (a landing's deorbit, a trip down to a lower orbit) would carry it into the station. So it remembers the station port it left (saved with the route), and when it's loaded within 1 km of that station before any burn is made, it leaves by the departure lane exactly as a craft undocked in physics does: climbing out above the station and pushed to drift clear, then checked again before its first burn. Its first burn made on rails before the player comes: nothing to do. The guard before every burn (above) is the backstop.
 ### Station traffic
 
 
