@@ -144,7 +144,9 @@ namespace KspFlightPlanner.Traffic
             route.MeetUt = brakeUt;
             route.LandHeightM = SurfaceRails.RootHeight(ship);
             route.Burns.AddRange(burnList);
-            SurfaceRails.RecordBrakePoint(route, ship, now);
+            // From the orbit the plan was made on: the stack's when it was docked (the craft just split off has no orbit yet
+            // this frame: the tanker's came out NaN, 2026-12-15).
+            SurfaceRails.RecordBrakePoint(route, (station ?? ship).orbitDriver.orbit, now);
             if (railsFrom != null)
             {
                 route.FromId = railsFrom.persistentId;

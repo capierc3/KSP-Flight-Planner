@@ -63,7 +63,14 @@ namespace KspFlightPlanner.Traffic
                 RailsFlyer.MakeBurn(route, ship, burn);
             if (route.State != RouteState.Flying || route.Burns.Any(b => !b.Done)) return;
             var at = route.State == RouteState.Descending ? now : route.BrakeUt;
-            if (now < at) return;
+            if (now < at)
+            {
+                // On rails KSP destroys a craft whose path goes through the ground: set down now if it would before the
+                // braking time (the test of 2026-12-15: the tanker "crashed through terrain" on rails).
+                if (!PathHitsGround(ship, now)) return;
+                TrafficScenario.Note(route, "Its path met the ground " + (at - now).ToString("0") + " s before the braking time: set down now.", true);
+                at = now;
+            }
             SetDown(route, ship, at);
         }
 
@@ -76,11 +83,12 @@ namespace KspFlightPlanner.Traffic
         /// Notes where the plan has the craft when braking starts, on the ground's own frame (latitude, longitude, height),
         /// from its orbit now and the burns down: what <see cref="CheckCourse"/> brings it back to.
         /// </summary>
-        internal static void RecordBrakePoint(Route route, Vessel ship, double now)
+        internal static void RecordBrakePoint(Route route, Orbit from, double now)
         {
-            var o = AfterBurns(ship.orbitDriver.orbit, route, 0, now);
+            var o = AfterBurns(from, route, 0, now);
             if (o == null) return;
-            var p = GroundFrame(ship.mainBody, o, route.BrakeUt, now);
+            var p = GroundFrame(from.referenceBody, o, route.BrakeUt, now);
+            if (double.IsNaN(p.Lat) || double.IsNaN(p.Lon) || double.IsNaN(p.Alt)) return;
             route.BrakeLat = p.Lat;
             route.BrakeLon = p.Lon;
             route.BrakeAlt = p.Alt;
@@ -95,7 +103,7 @@ namespace KspFlightPlanner.Traffic
         /// </summary>
         internal static void CheckCourse(Route route, Vessel ship, double now)
         {
-            if (double.IsNaN(route.BrakeLat)) return;
+            if (double.IsNaN(route.BrakeLat) || double.IsNaN(route.BrakeLon) || double.IsNaN(route.BrakeAlt)) return;
             var body = ship.mainBody;
             var orbit = ship.orbitDriver.orbit;
             var want = GroundVector(body, route.BrakeLat, route.BrakeLon, route.BrakeAlt);
@@ -107,6 +115,7 @@ namespace KspFlightPlanner.Traffic
                 return (GroundVector(body, p.Lat, p.Lon, p.Alt) - want).magnitude;
             }
             var before = Miss(0);
+            if (double.IsNaN(before)) return;
             double best = 0, bestMiss = before;
             for (var s = -RetimeSearchS; s <= RetimeSearchS; s += 2)
             {
@@ -197,6 +206,32 @@ namespace KspFlightPlanner.Traffic
             if ((me.GetWorldPos3D() - spot).magnitude > WatchedSpotM) return false;
             Ships.RaiseLoadRange(ship, LoadNearSpotM);
             return true;
+        }
+
+        /// <summary>How close over the ground (m) its path may come on rails before it's set down early.</summary>
+        private const double RailsGroundM = 100;
+
+        /// <summary>
+        /// Its path comes within <see cref="RailsGroundM"/> of the ground before the next look (a few seconds ahead, more
+        /// under time warp, as KSP moves it further each frame), the ground turning under it meanwhile.
+        /// </summary>
+        private static bool PathHitsGround(Vessel ship, double now)
+        {
+            var body = ship.mainBody;
+            var orbit = ship.orbitDriver.orbit;
+            if (orbit.PeA > 15_000 + (body.pqsController != null ? body.pqsController.radiusMax - body.Radius : 0)) return false;
+            var turn = body.rotates && body.rotationPeriod > 0 ? 360.0 / body.rotationPeriod : 0;
+            var rate = TimeWarp.fetch != null ? TimeWarp.CurrentRate : 1;
+            var ahead = Math.Max(10, rate * 3);
+            var step = Math.Max(0.5, ahead / 60);
+            for (var t = 0.0; t <= ahead; t += step)
+            {
+                var at = orbit.getPositionAtUT(now + t);
+                var height = (at - body.position).magnitude - body.Radius;
+                var ground = body.TerrainAltitude(body.GetLatitude(at), body.GetLongitude(at) - turn * t);
+                if (height - Math.Max(0, ground) < RailsGroundM) return true;
+            }
+            return false;
         }
 
         /// <summary>Come down mid-descent, nobody near any more: set down from where it is now.</summary>

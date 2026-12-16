@@ -110,6 +110,8 @@ Example (Minmus, R = 60 km, μ = 1.766 × 10⁹ m³/s², a 10 km orbit, from the
 
 Any landed craft that is loaded but still packed at its lift-off or landing time is done on rails too.
 
+**The ground on rails.** KSP destroys a craft on rails whose path goes through the ground. Once its burns down are made, a landing on rails looks along its path each frame (a few seconds ahead, more under time warp, the ground turning under it); if it would come within 100 m of the ground before the braking time, it's set down at the spot then, with a note. The test of 2026-12-15 lost Min Tanker 01 this way: its course check had no braking point (recorded from the orbit of the craft just split off, which had none yet, so NaN; it's now taken from the station's), so nothing moved its braking time, and its path met higher ground first.
+
 The cheats: the way down and up isn't flown (no ground check; the planner raised the low point over high ground, and the start checks counted the fuel), and the climb's spot doesn't turn under it in the minute or two it takes. A landing undocks only with its station loaded; once it drifts out of range, it goes on on rails.
 
 ## Traffic Control rules
