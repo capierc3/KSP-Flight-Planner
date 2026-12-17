@@ -352,7 +352,9 @@ Facing the port leaves the ship free to roll about the port's axis, so it's roll
 
 Example: from the entry point 30 m out, it closes at 0.8 m/s until along / 20 s drops below that, at 16 m (17.5 s); then the speed falls with along, 16 m to 3 m in 20 × ln(16 / 3) = 33.5 s; then 0.15 m/s for the last 3 m to the magnets' reach (about 0.25 m), 18 s: about **69 s** from the entry point to the magnets.
 
-- Code: `PhysicsFlyer.Pilot.Dock`, `.DockingAttitude`, `.Translate`, `.SegmentClear`, `.AroundStep`, `PhysicsFlyer.SignCheck`, `Ships.PortFor` (mod/KspFlightPlanner.AddOns)
+**Shut ports.** A port with a shield or cover (the shielded Clamp-O-Tron, the Mk2 and inline ports, the inflatable airlock) counts as one of the ship's ports even when shut, unless it sits in a closed bay or fairing, where it can't open. The flyer opens it (its *Open Shield* / *Open Airlock*) as docking starts. It only starts the final approach once KSP reads the port open and ready, so a slow airlock holds it at the entry point. A shut port on the station is never picked: the station's crew closed it, so it's not in use. Placed for docking on rails with both ships loaded, the ship's port is opened first and placed once it's ready; after 30 s shut it gives up, to dock by hand.
+
+- Code: `PhysicsFlyer.Pilot.Dock`, `.DockingAttitude`, `.Translate`, `.SegmentClear`, `.AroundStep`, `PhysicsFlyer.SignCheck`, `Ships.PortFor`, `Ships.Usable`, `.CanOpen`, `.OpenPort`, `RailsFlyer.Dock` (mod/KspFlightPlanner.AddOns)
 - Source: MechJeb's docking autopilot (the route round the target, the corridor, speed caps), read for its ideas; [The physics flyer: turning the ship](#the-physics-flyer-turning-the-ship)
 
 ### The physics flyer: leaving a station
@@ -437,6 +439,8 @@ Worked example: two identical cranes A and B whose thrust lines are 4 m apart, c
 
 
 With nobody near (the tracking station, or flying something else), a route craft docks and undocks on the saved records, as KSP would leave them, so the station shows it docked whenever you visit. The parts are written in tree order (each after its parent), as KSP loads them. Every link a part makes by part number is renumbered with it: parent, attach nodes (`attN`, `srfN`) and symmetry partners (`sym`). Before the game's vessels are replaced, each new record is checked (`RailsDocking.Check`): parents first, links in range, symmetry partners of the same part, docked ports' partners aboard; a record that fails is never swapped in, and the craft stays docked (or parks). A backup save ("persistent-before-rails-dock") before each one can be switched on for debugging (`RailsDocking.KeepBackups`); it is off, as each is a full save.
+
+The ship's port may be saved shut (a shield closed, an airlock deflated: KSP saves it "Disabled", its animation at 0); it docks all the same, saved open (`animTime = 1`), as in physics. The animation is the part's module at the port's `deployAnimationController` place, since a part's modules are saved in order. A shut port on the station isn't used (`RailsDocking.Usable`, `.SetOpen`).
 
 Each part's record holds its parent part and its position p and rotation q relative to the ship's root part. Two docked ships are one record: the docking port of the one that docked hangs off the other's port as its parent ("Docked (docker)" and "Docked (dockee)", each naming the other port's part), the rest of it hangs below its port, and each port remembers its own ship's name, type and root part.
 

@@ -56,17 +56,66 @@ namespace KspFlightPlanner.Traffic
             }).ToList();
 
         private static bool Docked(P p) => p.Dock != null && (p.Dock.GetValue("state") ?? "").StartsWith("Docked", StringComparison.Ordinal);
-        private static bool IsFree(P p) => p.Dock != null && (p.Dock.GetValue("state") ?? "") == "Ready";
+        private static bool IsFree(P p) => p.Dock != null && (p.Dock.GetValue("state") ?? "") == "Ready" && IsOpen(DeployAnim(p.Name, p.Node.GetNodes("MODULE")));
         private static string DockedName(P p) => p.Dock?.GetNode("DOCKEDVESSEL")?.GetValue("vesselName");
 
-        /// <summary>An unloaded vessel's free docking ports, from its saved parts: each part's persistent id and part name.</summary>
-        internal static List<KeyValuePair<uint, string>> FreePorts(Vessel v)
+        /// <summary>A ship's own saved port it can dock by: free, or shut (shield closed, airlock deflated) and opened as it docks.</summary>
+        private static bool Usable(P p) => IsFree(p) || p.Dock != null && CanOpen(p.Dock.GetValue("state"), DeployAnim(p.Name, p.Node.GetNodes("MODULE")));
+
+        /// <summary>
+        /// The saved MODULE of the animation that opens this part's docking port (the shielded port's shield, the inflatable
+        /// airlock), found by the port's deployAnimationController, the animation's place among the part's modules, which are
+        /// saved in order. Null for a port that's always open.
+        /// </summary>
+        private static ConfigNode DeployAnim(string partName, IList<ConfigNode> modules)
+        {
+            var i = DeployAnimIndex(partName);
+            return i >= 0 && i < modules.Count && modules[i].GetValue("name") == "ModuleAnimateGeneric" ? modules[i] : null;
+        }
+
+        private static int DeployAnimIndex(string partName)
+        {
+            var port = PartLoader.getPartInfoByName(partName)?.partPrefab?.FindModuleImplementing<ModuleDockingNode>();
+            return port == null ? -1 : port.deployAnimationController;
+        }
+
+        private static float AnimTime(ConfigNode anim) =>
+            float.TryParse(anim.GetValue("animTime"), NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? t : 0f;
+
+        /// <summary>Its shield or airlock saved open (or it has none).</summary>
+        private static bool IsOpen(ConfigNode anim) => anim == null || AnimTime(anim) >= 0.99f;
+
+        /// <summary>Saved shut but not docked: KSP keeps a shut port "Disabled" (sometimes "Ready").</summary>
+        private static bool CanOpen(string state, ConfigNode anim) => anim != null && !IsOpen(anim) && (state == "Ready" || state == "Disabled");
+
+        /// <summary>Opens a shut port in its saved record: the animation at its end, as if played to open.</summary>
+        private static void SetOpen(P p)
+        {
+            var anim = DeployAnim(p.Name, p.Node.GetNodes("MODULE"));
+            if (anim == null || IsOpen(anim)) return;
+            anim.SetValue("animTime", "1", true);
+            anim.SetValue("animSwitch", "False", true);
+            anim.SetValue("aniState", "LOCKED", true);
+        }
+
+        /// <summary>
+        /// An unloaded vessel's free docking ports, from its saved parts: each part's persistent id and part name. With
+        /// <paramref name="openable"/> (the ship's own), shut ports it opens to dock count too.
+        /// </summary>
+        internal static List<KeyValuePair<uint, string>> FreePorts(Vessel v, bool openable = false)
         {
             var list = new List<KeyValuePair<uint, string>>();
             if (v?.protoVessel == null) return list;
             foreach (var pp in v.protoVessel.protoPartSnapshots)
-                if (pp.modules.Any(m => m.moduleName == "ModuleDockingNode" && m.moduleValues != null && (m.moduleValues.GetValue("state") ?? "") == "Ready"))
+            {
+                var dock = pp.modules.FirstOrDefault(m => m.moduleName == "ModuleDockingNode" && m.moduleValues != null);
+                if (dock == null) continue;
+                var state = dock.moduleValues.GetValue("state") ?? "";
+                var i = DeployAnimIndex(pp.partName);
+                var anim = i >= 0 && i < pp.modules.Count && pp.modules[i].moduleName == "ModuleAnimateGeneric" ? pp.modules[i].moduleValues : null;
+                if (state == "Ready" && IsOpen(anim) || openable && CanOpen(state, anim))
                     list.Add(new KeyValuePair<uint, string>(pp.persistentId, pp.partName));
+            }
             return list;
         }
 
@@ -194,7 +243,7 @@ namespace KspFlightPlanner.Traffic
                 // The booked port first (docs/TRAFFIC-CONTROLLER.md, "Booking a port, and waiting for one"), then the rest in order.
                 foreach (var i in Enumerable.Range(0, sp.Count).Where(i => IsFree(sp[i]) && (claimed == null || !claimed.Contains(sp[i].Pid))).OrderBy(i => prefer != 0 && sp[i].Pid == prefer ? 0 : 1))
                 {
-                    h = Enumerable.Range(0, hp.Count).Where(j => IsFree(hp[j]) && Fits(sp[i].Name, hp[j].Name)).DefaultIfEmpty(-1).First();
+                    h = Enumerable.Range(0, hp.Count).Where(j => Usable(hp[j]) && Fits(sp[i].Name, hp[j].Name)).DefaultIfEmpty(-1).First();
                     if (h >= 0) { s = i; break; }
                 }
                 if (s < 0) { problem = station.vesselName + " has no free port that a free port on " + ship.vesselName + " fits."; return null; }
@@ -232,6 +281,7 @@ namespace KspFlightPlanner.Traffic
                     n.SetValue("parent", (i == h ? s : map[hParent[i]]).ToString(CultureInfo.InvariantCulture));
                     Renumber(n, j => map.TryGetValue(j, out var to) ? to : -1);
                 }
+                SetOpen(hp[h]); // a shut shield or airlock opened to dock, as in physics
                 DockTo(hp[h], sp[s], "Docked (docker)", ship.vesselName, hRec.GetValue("type"), hp[hRoot].Uid);
                 DockTo(sp[s], hp[h], "Docked (dockee)", station.vesselName, sRec.GetValue("type"),
                     sp[int.Parse(sRec.GetValue("root"), CultureInfo.InvariantCulture)].Uid);

@@ -1560,6 +1560,10 @@ namespace KspFlightPlanner.Traffic
                     return;
                 }
 
+                // A shielded port or inflatable airlock opened on the way in; straight in only once it's open.
+                var open = Ships.OpenPort(_myPort, out var opening);
+                if (opening) TrafficScenario.Note(_route, "Opening the " + _myPort.part.partInfo.title + " to dock.", false);
+
                 var axis = (Vector3d)_theirPort.nodeTransform.forward;
                 var portPos = (Vector3d)_theirPort.nodeTransform.position;
                 var mine = (Vector3d)_myPort.nodeTransform.position;
@@ -1571,7 +1575,7 @@ namespace KspFlightPlanner.Traffic
                 _translating = true;
 
                 // In front of the port, on its axis and facing it: straight in, the sideways error closed as it goes.
-                if (along > 0 && off < Math.Max(0.5, along / 10) && aligned)
+                if (open && along > 0 && off < Math.Max(0.5, along / 10) && aligned)
                 {
                     var speed = Math.Min(FinalMs, Math.Max(ContactMs, along / 20));
                     _wantVel = -axis * speed - lateral / 5;
@@ -1600,7 +1604,8 @@ namespace KspFlightPlanner.Traffic
                 var d = to.magnitude;
                 var want = Math.Min(MoveMs, Math.Min(Math.Sqrt(2 * 0.5 * RcsAccel(Vessel) * d), d / 10));
                 _wantVel = d > 0.05 ? to / d * want : Vector3d.zero;
-                Status = "docking: " + leg + ", " + d.ToString("0") + " m to go" + (aligned ? "" : " (turning: " + _attitude.ErrorDeg.ToString("0") + "° off)");
+                Status = "docking: " + leg + ", " + d.ToString("0") + " m to go" + (aligned ? "" : " (turning: " + _attitude.ErrorDeg.ToString("0") + "° off)") +
+                         (open ? "" : " (opening the port)");
             }
 
             private bool PortsStillGood() =>

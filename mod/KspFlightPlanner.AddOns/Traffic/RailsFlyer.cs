@@ -24,6 +24,12 @@ namespace KspFlightPlanner.Traffic
         /// <summary>How long the magnets get to pull the ship in (real seconds) before giving up.</summary>
         private const float DockWaitS = 10f;
 
+        /// <summary>How long a shut port (shield or inflatable airlock) gets to open before docking gives up.</summary>
+        private const float OpenWaitS = 30f;
+
+        /// <summary>Routes whose ship's port is opening, since when (Time.time): cleared, so not asked again each frame.</summary>
+        private static readonly Dictionary<Route, float> OpeningSince = new Dictionary<Route, float>();
+
         /// <summary>
         /// Docking needs both ships loaded with physics running, so it happens when the player is near (flying either ship
         /// or something beside them, not in time warp). Then the ship is placed with its port just in front of a free port
@@ -57,23 +63,44 @@ namespace KspFlightPlanner.Traffic
             if (!ship.loaded || ship.packed || !station.loaded || station.packed || TimeWarp.CurrentRate > 1f)
             {
                 route.BothLoadedSince = -1;
+                OpeningSince.Remove(route);
                 return;
             }
             if (route.BothLoadedSince < 0) route.BothLoadedSince = Time.time;
             if (Time.time - route.BothLoadedSince < SettleS) return;
 
             // Cleared to dock by the station's controller (a probe with nobody to fly it in stays parked, asked again next scene).
-            if (!CrewRules.MayDockOnRails(route, ship, station))
+            var opening = OpeningSince.TryGetValue(route, out var openingSince);
+            if (!opening && !CrewRules.MayDockOnRails(route, ship, station))
             {
                 route.DockTried = true;
                 return;
             }
-            route.DockTried = true;
             if (!Ships.PickPorts(ship, station, out var mine, out var theirs, TrafficScenario.PortsNotFor(route, station)))
             {
+                OpeningSince.Remove(route);
+                route.DockTried = true;
                 TrafficScenario.Note(route, "Couldn't dock: " + station.vesselName + " has no free port that fits " + ship.vesselName + "'s.", true);
                 return;
             }
+            // A shielded port or inflatable airlock shut: opened first, placed for docking once it's open (a few seconds).
+            if (!Ships.OpenPort(mine, out _))
+            {
+                if (!opening)
+                {
+                    OpeningSince[route] = Time.time;
+                    TrafficScenario.Note(route, "Opening the " + mine.part.partInfo.title + " to dock.", false);
+                }
+                else if (Time.time - openingSince > OpenWaitS)
+                {
+                    OpeningSince.Remove(route);
+                    route.DockTried = true;
+                    TrafficScenario.Note(route, "Couldn't dock: the " + mine.part.partInfo.title + " didn't open. Open it and dock by hand.", true);
+                }
+                return;
+            }
+            OpeningSince.Remove(route);
+            route.DockTried = true;
             try
             {
                 Ships.PlaceForDocking(ship, mine, station, theirs);

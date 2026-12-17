@@ -405,22 +405,73 @@ namespace KspFlightPlanner.Traffic
 
         /// <summary>A docking port free to dock: not docked, not shielded shut.</summary>
         internal static bool IsFree(ModuleDockingNode n) =>
-            n != null && n.nodeTransform != null && n.otherNode == null &&
-            (n.fsm != null ? n.fsm.currentStateName : n.state) == "Ready";
+            n != null && n.nodeTransform != null && n.otherNode == null && PortState(n) == "Ready" && IsOpen(n);
+
+        private static string PortState(ModuleDockingNode n) => n.fsm != null ? n.fsm.currentStateName : n.state;
+
+        /// <summary>
+        /// The animation that opens a port: the shielded port's shield, the inflatable airlock, the Mk2 and inline ports' covers.
+        /// Null for a port that is always open.
+        /// </summary>
+        internal static ModuleAnimateGeneric DeployAnim(ModuleDockingNode n) =>
+            n != null && n.part != null && n.deployAnimationController >= 0 && n.deployAnimationController < n.part.Modules.Count
+                ? n.part.Modules[n.deployAnimationController] as ModuleAnimateGeneric
+                : null;
+
+        /// <summary>The port's shield or airlock is fully open and still (or it has none).</summary>
+        private static bool IsOpen(ModuleDockingNode n)
+        {
+            var anim = DeployAnim(n);
+            return anim == null || anim.animTime >= 0.99f && !anim.IsMoving();
+        }
+
+        /// <summary>
+        /// A port shut but free to open for docking: not docked, its shield closed or airlock deflated (KSP has it "Disabled"
+        /// then), and not inside a closed bay or fairing, where it can't open.
+        /// </summary>
+        internal static bool CanOpen(ModuleDockingNode n)
+        {
+            var anim = DeployAnim(n);
+            if (anim == null || n.nodeTransform == null || n.otherNode != null || IsOpen(n)) return false;
+            if (n.part.ShieldedFromAirstream && !anim.allowAnimationWhileShielded) return false;
+            var state = PortState(n);
+            return state == "Ready" || state == "Disabled";
+        }
+
+        /// <summary>A ship's own port it can dock by: free now, or shut and opened on the way in.</summary>
+        internal static bool Usable(ModuleDockingNode n) => IsFree(n) || CanOpen(n);
+
+        /// <summary>
+        /// Opens the port's shield or inflates its airlock if it's shut. True once it's open and ready to dock;
+        /// <paramref name="started"/> is true on the call that started it opening.
+        /// </summary>
+        internal static bool OpenPort(ModuleDockingNode n, out bool started)
+        {
+            started = false;
+            if (IsFree(n)) return true;
+            var anim = DeployAnim(n);
+            if (anim != null && anim.animTime < 0.99f && !anim.IsMoving())
+            {
+                anim.Toggle();
+                started = true;
+            }
+            return false;
+        }
 
         private static bool Fits(ModuleDockingNode a, ModuleDockingNode b) =>
             a.nodeTypes != null && b.nodeTypes != null && a.nodeTypes.Count > 0 ? a.nodeTypes.Overlaps(b.nodeTypes) : a.nodeType == b.nodeType;
 
         /// <summary>
         /// The pair of free ports to dock with: on the station, the free port nearest the ship that one of the ship's free
-        /// ports fits, leaving out ports in <paramref name="claimed"/> (claimed by other route craft). Both ships must be loaded. False
+        /// ports fits (a shut shield or airlock on the ship counts: it's opened before docking), leaving out ports in <paramref name="claimed"/>
+        /// (claimed by other route craft). Both ships must be loaded. False
         /// when there's no such pair.
         /// </summary>
         public static bool PickPorts(Vessel ship, Vessel station, out ModuleDockingNode shipPort, out ModuleDockingNode stationPort, ICollection<uint> claimed = null)
         {
             shipPort = null;
             stationPort = null;
-            var mine = ship.FindPartModulesImplementing<ModuleDockingNode>().Where(IsFree).ToList();
+            var mine = ship.FindPartModulesImplementing<ModuleDockingNode>().Where(Usable).ToList();
             var best = double.MaxValue;
             foreach (var theirs in station.FindPartModulesImplementing<ModuleDockingNode>().Where(IsFree))
             {
@@ -433,12 +484,12 @@ namespace KspFlightPlanner.Traffic
             return shipPort != null;
         }
 
-        /// <summary>The part names of a ship's free docking ports, loaded or not (unloaded: from its saved parts).</summary>
+        /// <summary>The part names of a ship's free docking ports, shut ones it can open included, loaded or not (unloaded: from its saved parts).</summary>
         public static List<string> FreePortParts(Vessel ship)
         {
             if (ship.loaded)
-                return ship.FindPartModulesImplementing<ModuleDockingNode>().Where(IsFree).Select(n => n.part.partInfo.name).ToList();
-            return RailsDocking.FreePorts(ship).Select(p => p.Value).ToList();
+                return ship.FindPartModulesImplementing<ModuleDockingNode>().Where(Usable).Select(n => n.part.partInfo.name).ToList();
+            return RailsDocking.FreePorts(ship, openable: true).Select(p => p.Value).ToList();
         }
 
         /// <summary>
@@ -450,7 +501,7 @@ namespace KspFlightPlanner.Traffic
         public static ModuleDockingNode PickStationPort(Vessel ship, Vessel station, ICollection<uint> claimed = null)
         {
             var mine = ship.loaded
-                ? ship.FindPartModulesImplementing<ModuleDockingNode>().Where(IsFree).ToList()
+                ? ship.FindPartModulesImplementing<ModuleDockingNode>().Where(Usable).ToList()
                 : ship.protoVessel.protoPartSnapshots.Where(p => p.partInfo != null && p.partInfo.partPrefab != null)
                     .SelectMany(p => p.partInfo.partPrefab.FindModulesImplementing<ModuleDockingNode>()).ToList();
             var toShip = (Vector3)(ship.GetWorldPos3D() - station.GetWorldPos3D()).normalized;
@@ -492,9 +543,9 @@ namespace KspFlightPlanner.Traffic
             return null;
         }
 
-        /// <summary>The ship's free port that fits the station's port; null when none does. The ship must be loaded.</summary>
+        /// <summary>The ship's free (or shut, to be opened) port that fits the station's port; null when none does. The ship must be loaded.</summary>
         public static ModuleDockingNode PortFor(Vessel ship, ModuleDockingNode stationPort) =>
-            !IsFree(stationPort) ? null : ship.FindPartModulesImplementing<ModuleDockingNode>().Where(IsFree).FirstOrDefault(m => Fits(m, stationPort));
+            !IsFree(stationPort) ? null : ship.FindPartModulesImplementing<ModuleDockingNode>().Where(Usable).FirstOrDefault(m => Fits(m, stationPort));
 
         /// <summary>The docking port on this (loaded) ship whose part has this id; null if it's gone or taken.</summary>
         public static ModuleDockingNode FindPort(Vessel v, uint partPersistentId)
