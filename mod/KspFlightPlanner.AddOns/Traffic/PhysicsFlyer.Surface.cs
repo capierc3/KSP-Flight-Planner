@@ -188,7 +188,7 @@ namespace KspFlightPlanner.Traffic
                 if (!_gearUp && Vessel.altitude - Vessel.terrainAltitude > GearUpM)
                 {
                     _gearUp = true;
-                    Vessel.ActionGroups.SetGroup(KSPActionGroup.Gear, false);
+                    SurfaceRails.SetLegs(Vessel, false);
                     Vessel.ActionGroups.SetGroup(KSPActionGroup.Brakes, false);
                 }
 
@@ -317,7 +317,7 @@ namespace KspFlightPlanner.Traffic
                 if (!_gearDown && (_landBraking || overGround < GearDownM))
                 {
                     _gearDown = true;
-                    Vessel.ActionGroups.SetGroup(KSPActionGroup.Gear, true);
+                    SurfaceRails.SetLegs(Vessel, true);
                 }
 
                 // The gate: a height just over the spot, over the highest ground on the way with room for the speed. Braking

@@ -394,7 +394,17 @@ namespace KspFlightPlanner.Traffic
         internal static void SetLegs(Vessel ship, bool down)
         {
             ship.ActionGroups.SetGroup(KSPActionGroup.Gear, down);
-            if (ship.loaded) return;
+            if (ship.loaded)
+            {
+                // Each leg told directly too: the Gear group does nothing when KSP already has it in that state while the
+                // legs aren't (a craft set down on rails, or legs moved by hand), and the legs stayed down all the way up
+                // to the station (the test of 2026-12-16).
+                var param = new KSPActionParam(KSPActionGroup.Gear, down ? KSPActionType.Activate : KSPActionType.Deactivate);
+                foreach (var part in ship.parts)
+                foreach (var leg in part.FindModulesImplementing<ModuleWheels.ModuleWheelDeployment>())
+                    leg.ActionToggle(param);
+                return;
+            }
             var pv = ship.protoVessel;
             if (pv == null) return;
             foreach (var part in pv.protoPartSnapshots)
