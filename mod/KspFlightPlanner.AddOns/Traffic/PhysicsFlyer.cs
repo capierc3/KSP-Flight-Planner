@@ -120,6 +120,7 @@ namespace KspFlightPlanner.Traffic
             // Docked (the ship may have just merged into the station, its own vessel gone): done.
             if (route.State == RouteState.Arrived && route.DockingPortId != 0 && Ships.PortDocked(route.DockingPortId))
             {
+                Ships.NameDockedPort(route.DockingPortId, route.VesselName);
                 TrafficScenario.Note(route, "Docked at " + route.TargetName + "." + ShutDown(route.DockingPortId), true);
                 TrafficScenario.Docked(route);
             }

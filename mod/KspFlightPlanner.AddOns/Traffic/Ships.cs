@@ -617,6 +617,29 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>
+        /// Makes a docked port remember the craft by its name now. KSP can keep the name the craft was launched with in the
+        /// port's record (the test of 2026-12-17: Min Tanker 01 docked at Min Station was saved as "STOT-01", so the planner
+        /// didn't list it and an undock would have named it that).
+        /// </summary>
+        public static void NameDockedPort(uint partPersistentId, string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            foreach (var v in FlightGlobals.Vessels)
+            {
+                if (v == null || !v.loaded) continue;
+                foreach (var p in v.parts)
+                {
+                    if (p.persistentId != partPersistentId) continue;
+                    var node = p.FindModuleImplementing<ModuleDockingNode>();
+                    if (node?.vesselInfo == null || node.vesselInfo.name == name) return;
+                    Debug.Log("[KspFlightPlanner] " + name + ": its port remembered it as \"" + node.vesselInfo.name + "\"; renamed.");
+                    node.vesselInfo.name = name;
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
         /// Whether the docking port with this part id has docked. Looked for in every loaded ship: KSP keeps one of the
         /// two ships when they join (usually the station, by type, but not always), so either may be gone.
         /// </summary>
