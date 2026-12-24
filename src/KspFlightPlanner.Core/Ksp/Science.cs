@@ -38,7 +38,19 @@ public sealed record ScienceExperimentDef(
 
     /// <summary>Asteroid and comet samples are per object, not per place, so the gap table leaves them out.</summary>
     public bool IsPerObject => Id.StartsWith("asteroidSample", StringComparison.Ordinal) || Id.StartsWith("cometSample", StringComparison.Ordinal);
+
+    /// <summary>Run by equipment set out on the ground (Breaking Ground), not by a visiting craft's own parts.</summary>
+    public bool IsDeployed => Id.StartsWith("deployed", StringComparison.Ordinal);
+
+    /// <summary>A scan or sample of one kind of surface feature (Mun stones, baobab trees), found only on its own world.</summary>
+    public bool IsSurfaceFeature => Id.StartsWith(ScienceExtras.FeaturePrefix, StringComparison.Ordinal);
+
+    /// <summary>Needs more than being there, so it's listed apart and never in a place's total (<see cref="ScienceExtras"/>).</summary>
+    public bool IsExtra => IsDeployed || IsSurfaceFeature;
 }
+
+/// <summary>Where a kind of surface feature is found: its experiment, the body, and the biomes it stands in.</summary>
+public sealed record ScienceFeaturePlace(string ExperimentId, string BodyName, IReadOnlyList<string> Biomes);
 
 /// <summary>A body's science: its multiplier for each situation (CelestialBodyScienceParams) and its biomes.</summary>
 /// <param name="Biomes">The biome map's names, as the game shows them ("Greater Flats").</param>
@@ -102,6 +114,9 @@ public sealed record ScienceCatalog(
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> PartTransmit { get; init; } =
         new Dictionary<string, IReadOnlyDictionary<string, double>>();
+
+    /// <summary>Where each surface feature is found. From the add-on; empty in older catalogs (or without Breaking Ground).</summary>
+    public IReadOnlyList<ScienceFeaturePlace> SurfaceFeatures { get; init; } = [];
 
     public ScienceExperimentDef? Experiment(string id) => Experiments.FirstOrDefault(e => e.Id == id);
     public ScienceBody? Body(string name) => Bodies.FirstOrDefault(b => b.Name == name);
@@ -285,6 +300,7 @@ public static class ScienceGaps
         IReadOnlyDictionary<string, SavedScienceSubject> subjects, IReadOnlyDictionary<string, IReadOnlyList<CarriedScience>> carried,
         IReadOnlyDictionary<string, double>? transmit = null, ScienceCounting counting = ScienceCounting.Recovered)
     {
+        experiments = experiments.Where(e => !e.IsExtra).ToList();
         var situations = AllSituations.Where(s => experiments.Any(e => Available(e, body, s))).ToList();
 
         ScienceGapRow Row(string label, string? biome, bool mini, Func<ScienceExperimentDef, ScienceSituation, bool> belongs) =>
@@ -305,7 +321,8 @@ public static class ScienceGaps
 /// <summary>Reads the add-on's answers (lines of tab-separated fields, see mod/…/Science/ScienceService.cs) into a <see cref="ScienceCatalog"/>.</summary>
 public static class ScienceCatalogReader
 {
-    public static ScienceCatalog Parse(IEnumerable<string> experiments, IEnumerable<string> parts, IEnumerable<string> bodies, DateTime fetchedUtc)
+    public static ScienceCatalog Parse(IEnumerable<string> experiments, IEnumerable<string> parts, IEnumerable<string> bodies, DateTime fetchedUtc,
+        IEnumerable<string>? surfaceFeatures = null)
     {
         var defs = experiments.Select(l => l.Split('\t')).Where(f => f.Length >= 9)
             .Select(f => new ScienceExperimentDef(f[0], f[1], Num(f[2]), Num(f[3]), Num(f[4]), Int(f[5]), Int(f[6]), f[7] == "1", f[8] == "1"))
@@ -327,7 +344,12 @@ public static class ScienceCatalogReader
                 AtmosphereHeightM = f.Length >= 15 ? Num(f[14]) : 0,
             })
             .ToList();
-        return new ScienceCatalog(defs, partMap, bodyList, fetchedUtc) { PartTransmit = partTransmit };
+        return new ScienceCatalog(defs, partMap, bodyList, fetchedUtc) 
+        {
+            PartTransmit = partTransmit,
+            SurfaceFeatures = (surfaceFeatures ?? []).Select(l => l.Split('\t')).Where(f => f.Length >= 3)
+                .Select(f => new ScienceFeaturePlace(f[0], f[1], Names(f[2]))).ToList(),
+        };
     }
 
     private static IReadOnlyList<string> Names(string field) => field.Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();

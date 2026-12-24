@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using KspFlightPlanner.App.Services;
 using KspFlightPlanner.Core.Ksp;
+using KspFlightPlanner.Core.Models;
 using KspFlightPlanner.Data;
 
 namespace KspFlightPlanner.App.ViewModels;
@@ -17,7 +18,7 @@ public sealed record ScienceSituationChoice(ScienceSituation Situation, string T
     public override string ToString() => Title;
 }
 
-/// <summary>A pick in the "count as" box: recovered, sent home, or both.</summary>
+/// <summary>A pick in the Results box: brought home, or transmitted.</summary>
 public sealed record ScienceCountingChoice(ScienceCounting Counting, string Title)
 {
     public override string ToString() => Title;
@@ -35,18 +36,27 @@ public sealed record ScienceCellView(string Text, string Detail, bool Pays, bool
 /// <summary>One row of the table.</summary>
 public sealed record ScienceRowView(string Biome, string Total, IReadOnlyList<ScienceCellView> Cells, bool IsAnywhere);
 
-/// <summary>One of the best places to scan.</summary>
-public sealed record SciencePlaceView(string Value, string Where, string Experiments, string Detail);
+/// <summary>One of the best spots to land at.</summary>
+public sealed record ScienceSpotView(int Number, ScienceSpot Spot, string Where, string Value, string Landing, string Ground);
+
+/// <summary>One experiment at the picked spot and what it earns.</summary>
+public sealed record ScienceEntryView(string Title, string Value);
+
+/// <summary>A mark on the map, in the map's own units.</summary>
+public sealed record ScienceMarkView(double X, double Y, string Glyph, string Tip, bool IsPick);
+
+/// <summary>One world on the "Where next?" list.</summary>
+public sealed record ScienceWorldView(string Body, string Best, string All, string There, string Home);
 
 /// <summary>One upcoming pass of the picked vessel: when, over where, and what a run pays then.</summary>
 public sealed record SciencePassView(string When, string Value, string Where, string Experiments, bool IsNow, string Detail);
 
 /// <summary>
-/// Tools › Science (docs/SCIENCE.md): what's still left to collect at a body, per biome and situation, for the experiments
-/// a vessel carries. Read from the save's R&amp;D records and the data vessels carry, with the game's experiment
-/// definitions fetched once through the planner's add-on.
+/// Tools › Science (docs/SCIENCE.md): where a ship should go next for science. Picks real spots to land at from what's
+/// still left to earn, and hands one to From here (Land here) or to a new mission. Read from the save's R&amp;D records and
+/// the data vessels carry, with the game's experiment definitions fetched once through the planner's add-on.
 /// </summary>
-public sealed class ScienceViewModel : ObservableObject
+public sealed partial class ScienceViewModel : ObservableObject
 {
     /// <summary>A cell pays when one run there earns at least this much.</summary>
     public const double PaysAtLeast = 1;
@@ -62,7 +72,6 @@ public sealed class ScienceViewModel : ObservableObject
     private bool _refreshingChoices;
     private IReadOnlyList<string> _columns = [];
     private IReadOnlyList<ScienceRowView> _rows = [];
-    private IReadOnlyList<SciencePlaceView> _best = [];
     private string _summary = "";
     private string _status = "";
     private bool _working;
@@ -79,8 +88,12 @@ public sealed class ScienceViewModel : ObservableObject
     private IReadOnlyList<SciencePassView> _passes = [];
     private string _passesNote = "";
 
-    public ScienceViewModel(ScienceRepository repository, SaveSync sync, KspLink link)
+    /// <param name="bake">A body's surface bake, when there is one: how steep the ground is, and where it's under water.</param>
+    public ScienceViewModel(ScienceRepository repository, SaveSync sync, KspLink link, PlannerEvents events, Func<string, SurfaceBake?> bake)
     {
+        _bakes = bake;
+        LandHereCommand = new RelayCommand(LandHere, () => Way() is LandWay.Now or LandWay.Mission);
+        events.SurfaceDataChanged += _ => { _bakeFor = null; Refresh(); };
         _repository = repository;
         _sync = sync;
         _link = link;
@@ -92,7 +105,8 @@ public sealed class ScienceViewModel : ObservableObject
             if (e.PropertyName != nameof(KspLink.State)) return;
             OnPropertyChanged(nameof(NeedsCatalog));
             // Fetch on its own the first time the game is there and the catalog isn't.
-            if (_link.IsConnected && NeedsCatalog && !_autoFetchTried)
+            // A catalog from before surface features is read again too.
+            if (_link.IsConnected && (_catalog is null || NeedsCatalog || _catalog.SurfaceFeatures.Count == 0) && !_autoFetchTried)
             {
                 _autoFetchTried = true;
                 _ = FetchAsync();
@@ -108,14 +122,13 @@ public sealed class ScienceViewModel : ObservableObject
 
     public IReadOnlyList<ScienceCountingChoice> Countings { get; } =
     [
-        new(ScienceCounting.Transmitted, "Sent home"),
-        new(ScienceCounting.Recovered, "Recovered"),
-        new(ScienceCounting.Both, "Both (recovered / sent)"),
+        new(ScienceCounting.Recovered, "Bring home"),
+        new(ScienceCounting.Transmitted, "Transmit"),
     ];
 
     /// <summary>
     /// How results get home. A probe that never comes back only ever sends its data, which earns a share of the value
-    /// (the part's transmit fraction), so picking a vessel sets this: sent for an uncrewed one, both for a crewed one.
+    /// (the part's transmit fraction), so picking a ship sets this: transmitted for an uncrewed one, brought home for a crewed one.
     /// </summary>
     public ScienceCountingChoice? Counting
     {
@@ -127,12 +140,12 @@ public sealed class ScienceViewModel : ObservableObject
         }
     }
 
-    private ScienceCounting CountingMode => _counting?.Counting ?? ScienceCounting.Both;
+    private ScienceCounting CountingMode => _counting?.Counting ?? ScienceCounting.Recovered;
 
     /// <summary>The counting a vessel starts with: uncrewed probes only send; crewed craft may come home.</summary>
     private void DefaultCounting()
     {
-        var mode = _vessel?.Vessel is { } v && !v.Crew.Any() ? ScienceCounting.Transmitted : ScienceCounting.Both;
+        var mode = _vessel?.Vessel is { } v && !v.Crew.Any() ? ScienceCounting.Transmitted : ScienceCounting.Recovered;
         _counting = Countings.First(c => c.Counting == mode);
         OnPropertyChanged(nameof(Counting));
     }
@@ -144,6 +157,7 @@ public sealed class ScienceViewModel : ObservableObject
         {
             if (_refreshingChoices || !SetProperty(ref _vessel, value)) return;
             _vesselId = value?.Vessel?.Id;
+            _vesselPicked = true;
             DefaultCounting();
             // Following a vessel moves the body to where it is.
             if (value?.BodyName is { } body && Bodies.Contains(body)) Body = body;
@@ -177,16 +191,7 @@ public sealed class ScienceViewModel : ObservableObject
 
     public IReadOnlyList<ScienceRowView> Rows { get => _rows; private set => SetProperty(ref _rows, value); }
 
-    /// <summary>The cells that pay most, best first.</summary>
-    public IReadOnlyList<SciencePlaceView> Best
-    {
-        get => _best;
-        private set { if (SetProperty(ref _best, value)) OnPropertyChanged(nameof(HasBest)); }
-    }
-
-    public bool HasBest => Best.Count > 0;
-
-    /// <summary>"Gravity Probe could still earn 412 at Minmus".</summary>
+    /// <summary>"Mun Lander 2 can still earn 4,120 landing on Mun, in 12 of its 17 biomes".</summary>
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
 
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
@@ -254,7 +259,7 @@ public sealed class ScienceViewModel : ObservableObject
         var biome = _map.BiomeAt(lat, lon);
         var cell = biome is null ? null : _table?.Rows.FirstOrDefault(r => r.Biome == biome)?.Cell(_mapSituation?.Situation ?? ScienceSituation.None);
         HoverText = biome is null ? "" : _mapValues.TryGetValue(biome, out var v) && cell is not null
-            ? $"{biome} ({lat:0}°, {lon:0}°): {(v >= PaysAtLeast ? Show(cell.Recovered, cell.Sent) : "done")}"
+            ? $"{biome} ({lat:0}°, {lon:0}°): {(v >= PaysAtLeast ? $"{Points(v)} still to earn" : "nothing left")}"
             : $"{biome}: nothing to run in this situation";
     }
 
@@ -275,7 +280,7 @@ public sealed class ScienceViewModel : ObservableObject
             var map = await _link.FetchScienceBiomeMapAsync(body);
             _repository.SaveBiomeMap(map);
             Status = $"{body}'s biome map is in.";
-            if (_body == body) { _map = map; OnPropertyChanged(nameof(NeedsBiomeMap)); DrawMap(); if (_catalog?.Body(body) is { } b) RefreshPasses(b); }
+            if (_body == body) { _map = map; OnPropertyChanged(nameof(NeedsBiomeMap)); DrawMap(); if (_catalog?.Body(body) is { } b) { RefreshPasses(b); RefreshSpots(b); } }
         }
         catch (Exception ex) when (ex is InvalidOperationException or KRPC.Client.RPCException or ArgumentException)
         {
@@ -337,27 +342,39 @@ public sealed class ScienceViewModel : ObservableObject
         OnPropertyChanged(nameof(HasCatalog));
         OnPropertyChanged(nameof(IsSandbox));
         var save = _sync.Save;
+        List<ScienceVesselChoice> vessels = [new ScienceVesselChoice(null, "Any ship (every experiment)", null)];
+        if (_catalog is { } catalog && save is not null)
+            vessels.AddRange(save.Vessels
+                .Where(v => v.Type is not ("Debris" or "Flag" or "SpaceObject" or "DeployedScienceController" or "DeployedSciencePart"))
+                .Where(v => ScienceGaps.Aboard(v, catalog).Count > 0)
+                .OrderBy(v => v.Name, StringComparer.CurrentCulture)
+                .Select(v => new ScienceVesselChoice(v, $"{v.Name} · {ScienceName(v.Orbit?.BodyName)}", ScienceName(v.Orbit?.BodyName))));
+        // The ship being flown, until one is picked by hand.
+        var active = _sync.ActiveStack?.Id;
+        var followed = !_vesselPicked && active is not null && active != _vesselId && vessels.Any(v => v.Vessel?.Id == active);
+        if (followed) _vesselId = active;
+        var bodies = _catalog?.Bodies.Select(b => b.Name).ToList() ?? [];
+        // The save changes often while live: the boxes are only refilled when their choices differ.
         _refreshingChoices = true;
         try
         {
-            Bodies.Clear();
-            foreach (var b in _catalog?.Bodies ?? []) Bodies.Add(b.Name);
-
-            Vessels.Clear();
-            Vessels.Add(new ScienceVesselChoice(null, "Any experiment", null));
-            if (_catalog is { } catalog && save is not null)
-                foreach (var v in save.Vessels
-                             .Where(v => v.Type is not ("Debris" or "Flag" or "SpaceObject" or "DeployedScienceController" or "DeployedSciencePart"))
-                             .Where(v => ScienceGaps.Aboard(v, catalog).Count > 0)
-                             .OrderBy(v => v.Name, StringComparer.CurrentCulture))
-                    Vessels.Add(new ScienceVesselChoice(v, $"{v.Name} · {ScienceName(v.Orbit?.BodyName)}", ScienceName(v.Orbit?.BodyName)));
+            if (!Bodies.SequenceEqual(bodies))
+            {
+                Bodies.Clear();
+                foreach (var b in bodies) Bodies.Add(b);
+            }
+            if (!Vessels.Select(v => (v.Vessel?.Id, v.Title)).SequenceEqual(vessels.Select(v => (v.Vessel?.Id, v.Title))))
+            {
+                Vessels.Clear();
+                foreach (var v in vessels) Vessels.Add(v);
+            }
         }
         finally { _refreshingChoices = false; }
 
         _vessel = Vessels.FirstOrDefault(v => v.Vessel?.Id == _vesselId && _vesselId is not null) ?? Vessels.FirstOrDefault();
         OnPropertyChanged(nameof(Vessel));
-        if (_counting is null) DefaultCounting();
-        if (_body is null || !Bodies.Contains(_body))
+        if (_counting is null || followed) DefaultCounting();
+        if (_body is null || followed || !Bodies.Contains(_body))
             _body = _vessel?.BodyName is { } at && Bodies.Contains(at) ? at : Bodies.Contains("Kerbin") ? "Kerbin" : Bodies.FirstOrDefault();
         OnPropertyChanged(nameof(Body));
         RefreshExperiments();
@@ -367,23 +384,29 @@ public sealed class ScienceViewModel : ObservableObject
     /// <summary>The experiments the picked vessel carries (or every experiment), keeping the pick if it's still there.</summary>
     private void RefreshExperiments()
     {
+        var current = CurrentExperiments();
+        var all = _vessel?.Vessel is null ? "All experiments" : "Everything aboard";
+        if (Experiments.Count > 0 && Experiments[0].Title == all && Experiments.Skip(1).Select(e => e.Experiment).SequenceEqual(current)) return;
         var keep = _experiment?.Experiment?.Id;
         _refreshingChoices = true;
         try
         {
             Experiments.Clear();
-            Experiments.Add(new ScienceExperimentChoice(null, _vessel?.Vessel is null ? "All experiments" : "Everything aboard"));
-            foreach (var e in CurrentExperiments()) Experiments.Add(new ScienceExperimentChoice(e, e.Title));
+            Experiments.Add(new ScienceExperimentChoice(null, all));
+            foreach (var e in current) Experiments.Add(new ScienceExperimentChoice(e, e.Title));
         }
         finally { _refreshingChoices = false; }
         _experiment = Experiments.FirstOrDefault(e => e.Experiment?.Id == keep && keep is not null) ?? Experiments[0];
         OnPropertyChanged(nameof(Experiment));
     }
 
+    /// <summary>The picked ship as the save has it now (the choice in the box may be a few updates old).</summary>
+    private SavedVessel? Ship => _vessel?.Vessel is { } v ? _sync.Save?.Vessels.FirstOrDefault(x => x.Id == v.Id) ?? v : null;
+
     private IReadOnlyList<ScienceExperimentDef> CurrentExperiments() =>
         _catalog is not { } catalog ? []
-        : _vessel?.Vessel is { } v ? ScienceGaps.Aboard(v, catalog)
-        : catalog.Experiments.Where(e => !e.IsPerObject).OrderBy(e => e.Title, StringComparer.CurrentCulture).ToList();
+        : Ship is { } v ? ScienceGaps.Aboard(v, catalog)
+        : catalog.Experiments.Where(e => !e.IsPerObject && !e.IsExtra).OrderBy(e => e.Title, StringComparer.CurrentCulture).ToList();
 
     private void Refresh()
     {
@@ -392,47 +415,36 @@ public sealed class ScienceViewModel : ObservableObject
         {
             Columns = [];
             Rows = [];
-            Best = [];
             _table = null;
             _map = null;
             OnPropertyChanged(nameof(NeedsBiomeMap));
             DrawMap();
             Passes = [];
             PassesNote = "";
+            ClearSpots();
+            Worlds = [];
             Summary = save is null ? "No KSP save is being followed (KSP › Follow a save)." : "";
             return;
         }
 
         var experiments = _experiment?.Experiment is { } one ? [one] : CurrentExperiments();
         var table = ScienceGaps.Table(body, experiments, save.ScienceSubjects, ScienceGaps.Carried(save),
-            ScienceGaps.TransmitFractions(_vessel?.Vessel, catalog), CountingMode);
+            ScienceGaps.TransmitFractions(Ship, catalog), CountingMode);
         Columns = table.Situations.Select(ScienceGaps.Label).ToList();
-        OnPropertyChanged(nameof(ValueUnit));
         Rows = table.Rows.Select(r => new ScienceRowView(
             r.IsMiniBiome ? $"{r.Biome} (KSC)" : r.Biome,
-            Show(r.Recovered, r.Sent),
+            Points(r.NextRun),
             table.Situations.Select(s => CellView(r.Cell(s))).ToList(),
             r.Biome == ScienceGapTable.AnywhereRow)).ToList();
 
-        Best = table.Rows
-            .SelectMany(r => r.Cells.Where(c => c.NextRun >= PaysAtLeast).Select(c => (Row: r, Cell: c)))
-            .OrderByDescending(x => x.Cell.NextRun).Take(8)
-            .Select(x => new SciencePlaceView(Show(x.Cell.Recovered, x.Cell.Sent),
-                x.Row.Biome == ScienceGapTable.AnywhereRow ? $"{ScienceGaps.Label(x.Cell.Situation)}, anywhere" : $"{x.Row.Biome}, {ScienceGaps.Label(x.Cell.Situation).ToLowerInvariant()}",
-                Top(x.Cell.Entries), Breakdown(x.Cell.Entries)))
-            .ToList();
-
-        var who = _vessel?.Vessel is { } v ? v.Name : "One run of every experiment";
-        Summary = experiments.Count == 0
-            ? "Nothing to show: no experiments."
-            : $"{who} could still earn {Show(table.Recovered, table.Sent)} at {body.Name}" +
-              (_experiment?.Experiment is { } picked ? $" with the {picked.Title.ToLowerInvariant()}" : "") +
-              CountingMode switch
-              {
-                  ScienceCounting.Transmitted => " (one run in each place, sent home).",
-                  ScienceCounting.Recovered => " (one run in each place, recovered).",
-                  _ => " (one run in each place: recovered / sent home).",
-              };
+        var (biomes, anywhere) = ScienceSpots.LandedValues(table);
+        var total = biomes.Values.Sum() + anywhere;
+        var who = Ship?.Name ?? "A ship with every experiment";
+        Summary = experiments.Count == 0 ? "Nothing to show: no experiments."
+            : !body.HasSurface ? $"{body.Name} has nothing to land on: see From orbit below."
+            : total < PaysAtLeast ? $"{who} has nothing left to earn landing on {body.Name}."
+            : $"{who} can still earn {Points(total)} landing on {body.Name}, in {biomes.Count(b => b.Value >= PaysAtLeast)} of its {body.Biomes.Count} biomes, " +
+              $"{(CountingMode == ScienceCounting.Transmitted ? "transmitting the results" : "bringing the results home")}.";
 
         _table = table;
         if (_map?.BodyName != body.Name) _map = _repository.GetBiomeMap(body.Name);
@@ -445,11 +457,14 @@ public sealed class ScienceViewModel : ObservableObject
             foreach (var s in table.Situations) MapSituations.Add(new ScienceSituationChoice(s, ScienceGaps.Label(s)));
         }
         finally { _refreshingChoices = false; }
-        var start = keep is { } k && table.Situations.Contains(k) ? k : ScienceMapping.BestSituation(table);
+        var start = keep is { } k && table.Situations.Contains(k) ? k
+            : table.Situations.Contains(ScienceSituation.SrfLanded) ? ScienceSituation.SrfLanded : ScienceMapping.BestSituation(table);
         _mapSituation = MapSituations.FirstOrDefault(c => c.Situation == start);
         OnPropertyChanged(nameof(MapSituation));
         DrawMap();
         RefreshPasses(body);
+        RefreshSpots(body);
+        RefreshWorlds();
         AutoFetchMap();
     }
 
@@ -463,7 +478,7 @@ public sealed class ScienceViewModel : ObservableObject
     private void RefreshPasses(ScienceBody body)
     {
         Passes = [];
-        if (_vessel?.Vessel is not { } vessel) { PassesNote = "Pick a vessel to see when it passes over somewhere that still pays."; return; }
+        if (Ship is not { } vessel) { PassesNote = "Pick a ship to see when it passes over somewhere that still pays."; return; }
         if (!vessel.IsOrbiting || vessel.Orbit is not { IsClosed: true } orbit)
         {
             PassesNote = $"{vessel.Name} isn't in orbit, so there are no passes to show.";
@@ -480,7 +495,7 @@ public sealed class ScienceViewModel : ObservableObject
         var passes = SciencePasses.Upcoming(orbit.ToElements(), stock.Mu, body, map, table, now, PassOrbits, PaysAtLeast);
         Passes = passes.Select(p => new SciencePassView(
             p.StartUt <= now + 1 ? $"now, for {Span(p.EndUt - now)}" : $"in {Span(p.StartUt - now)}, for {Span(p.EndUt - p.StartUt)}",
-            Show(p.Entries.Sum(e => e.Recovered), p.Entries.Sum(e => e.Sent)),
+            Points(p.NextRun),
             $"{p.Biome ?? "anywhere"}, {ScienceGaps.Label(p.Situation).ToLowerInvariant()}",
             Top(p.Entries), p.StartUt <= now + 1, Breakdown(p.Entries))).ToList();
         PassesNote = passes.Count == 0
@@ -518,7 +533,7 @@ public sealed class ScienceViewModel : ObservableObject
             var row = height - 1 - i / width; // north at the top
             var color = MapColors.None;
             if (map.BiomeOf(i) is { } biome && _mapValues.TryGetValue(biome, out var value))
-                color = value < PaysAtLeast ? 0xFF4A4F57 : MapColors.Heat(value / top);
+                color = value < PaysAtLeast ? 0xFF24272B : MapColors.Worth(value / top);
             pixels[row * width + i % width] = color;
         }
         var bitmap = new System.Windows.Media.Imaging.WriteableBitmap(width, height, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
@@ -526,23 +541,20 @@ public sealed class ScienceViewModel : ObservableObject
         bitmap.Freeze();
         MapImage = bitmap;
 
-        var best = _mapValues.Where(kv => kv.Value >= PaysAtLeast).OrderByDescending(kv => kv.Value).FirstOrDefault();
         var done = _mapValues.Count(kv => kv.Value < PaysAtLeast);
-        var anywhereCell = table.Rows.FirstOrDefault(r => r.Biome == ScienceGapTable.AnywhereRow)?.Cell(pick.Situation);
-        var bestCell = best.Key is null ? null : table.Rows.First(r => r.Biome == best.Key).Cell(pick.Situation);
-        MapLegend = (bestCell is null ? "Nothing left to earn in any biome here." : $"Red pays most: {best.Key}, {Show(bestCell.Recovered, bestCell.Sent)}. Blue pays least.") +
-                    (done > 0 ? $" Grey: done ({done} biome{(done == 1 ? "" : "s")})." : "") +
-                    (anywhereCell is { NextRun: >= PaysAtLeast } ? $" Plus {Show(anywhereCell.Recovered, anywhereCell.Sent)} anywhere in this situation." : "");
+        MapLegend = top < PaysAtLeast ? "Nothing left to earn in any biome in this situation."
+            : $"Brighter: more still to earn (up to {Points(top)}). " + (done > 0 ? $"Near black: nothing left ({done} biome{(done == 1 ? "" : "s")}). " : "") +
+              "▲ ships and bases, ⚑ flags. Click the map to look at a spot.";
     }
 
     private ScienceCellView CellView(ScienceGapCell? cell)
     {
         if (cell is null || cell.Entries.Count == 0) return new ScienceCellView("", "", false, true);
         var detail = string.Join("\n", cell.Entries.OrderByDescending(e => e.NextRun).Select(e =>
-            $"{e.Title}: {Points(e.Recovered)} recovered, {Points(e.Sent)} sent ({(e.Recovered > 0 ? e.Sent / e.Recovered : 0):0%}) · {Points(e.Left)} of {Points(e.Cap)} left" +
+            $"{e.Title}: {Points(e.Recovered)} brought home, {Points(e.Sent)} transmitted · {Points(e.Left)} of {Points(e.Cap)} left" +
             (e.CarriedCopies > 0 ? $" · {e.CarriedCopies} cop{(e.CarriedCopies == 1 ? "y" : "ies")} aboard already" : "")));
         var pays = cell.NextRun >= PaysAtLeast;
-        return new ScienceCellView(pays ? Show(cell.Recovered, cell.Sent) : "✓", detail, pays, false);
+        return new ScienceCellView(pays ? Points(cell.NextRun) : "✓", detail, pays, false);
     }
 
     /// <summary>The three experiments paying most, by name, and how many more: the full list is in <see cref="Breakdown"/>.</summary>
@@ -553,25 +565,9 @@ public sealed class ScienceViewModel : ObservableObject
     }
 
     /// <summary>Each paying experiment on its own line with its value, for the tooltip.</summary>
-    private string Breakdown(IEnumerable<ScienceGapEntry> entries) =>
-        $"Science per experiment ({ValueUnit}):\n" + string.Join("\n", entries.Where(e => e.NextRun >= 0.05).OrderByDescending(e => e.NextRun)
-            .Select(e => $"{Show(e.Recovered, e.Sent),-12} {e.Title}"));
-
-    /// <summary>What the numbers are, for the column headers: follows the "count as" box.</summary>
-    public string ValueUnit => CountingMode switch
-    {
-        ScienceCounting.Recovered => "recovered",
-        ScienceCounting.Transmitted => "sent home",
-        _ => "recovered / sent",
-    };
-
-    /// <summary>A value the way the "count as" box says: recovered, sent, or "recovered / sent".</summary>
-    private string Show(double recovered, double sent) => CountingMode switch
-    {
-        ScienceCounting.Recovered => Points(recovered),
-        ScienceCounting.Transmitted => Points(sent),
-        _ => $"{Points(recovered)} / {Points(sent)}",
-    };
+    private static string Breakdown(IEnumerable<ScienceGapEntry> entries) =>
+        "Still to earn:\n" + string.Join("\n", entries.Where(e => e.NextRun >= 0.05).OrderByDescending(e => e.NextRun)
+            .Select(e => $"{Points(e.NextRun)}  {e.Title}"));
 
     private static string Points(double value) => value >= 10 ? value.ToString("N0") : value.ToString("0.#");
 }

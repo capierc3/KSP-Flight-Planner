@@ -125,7 +125,7 @@ public partial class App : Application
                 Asteroids = new AsteroidsViewModel(sync, designs, () => mission.LaunchToLowOrbitDv),
                 Crew = crew,
                 KerbinResources = new KerbinResourcesViewModel(sync, crew),
-                Science = new ScienceViewModel(new ScienceRepository(database), sync, link),
+                Science = new ScienceViewModel(new ScienceRepository(database), sync, link, events, rotation.Bake) { Map = () => mission.Map },
                 Aerobraking = new AerobrakingViewModel(bodies, sync),
                 NewSurfaceBake = () => new SurfaceBakeViewModel(link, bakes, events, stockBodies),
             };
@@ -179,6 +179,19 @@ public partial class App : Application
             {
                 if (!crew.SelectKerbal(name)) return;
                 viewModel.RequestPane(Panes.Astronaut);
+            };
+            // Science's Land here: the landing planned in From here, or a mission to the spot for a ship that isn't there.
+            viewModel.Science.LandRequested = (ship, spot) =>
+            {
+                if (viewModel.FromHere.LandAt(ship, spot) is { } problem) return problem;
+                viewModel.RequestPane(Panes.FromHere);
+                return null;
+            };
+            viewModel.Science.MissionRequested = (name, definition, report) =>
+            {
+                if (!mission.NewMissionFrom(name, definition, report)) return;
+                viewModel.RequestPane(Panes.Mission);
+                viewModel.RequestPane(Panes.Legs);
             };
             // The Asteroids pane: a row's report in Tracking; a draft mission or a program for the picked ones.
             viewModel.Asteroids.OpenReportRequested += id =>

@@ -16,6 +16,14 @@ public static class MapColors
         return 0xFF000000 | (uint)(r * 230 + 25) << 16 | (uint)(g * 200 + 30) << 8 | (uint)(b * 200 + 40);
     }
 
+    /// <summary>Science still to earn: dark slate (little) to bright amber (the most on the body).</summary>
+    public static uint Worth(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        uint Mix(int from, int to, int shift) => (uint)Math.Round(from + (to - from) * t) << shift;
+        return 0xFF000000 | Mix(0x3A, 0xFF, 16) | Mix(0x46, 0xBE, 8) | Mix(0x5C, 0x46, 0);
+    }
+
     /// <summary>A colour washed toward grey.</summary>
     public static uint Dull(uint color)
     {

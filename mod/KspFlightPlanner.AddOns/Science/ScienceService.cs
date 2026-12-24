@@ -86,6 +86,22 @@ namespace KspFlightPlanner.Science
             return lines;
         }
 
+        /// <summary>
+        /// Where each surface feature (Breaking Ground's stones, trees, craters) is found: its experiment id, the body, and
+        /// the biomes it stands in joined by "|". A line per feature and body; none without the DLC.
+        /// </summary>
+        [KRPCProcedure]
+        public static IList<string> SurfaceFeatures()
+        {
+            var lines = new List<string>();
+            var manager = ROCManager.Instance;
+            if (manager == null || manager.rocDefinitions == null) return lines;
+            foreach (var feature in manager.rocDefinitions)
+                foreach (var place in feature.myCelestialBodies)
+                    lines.Add(Join("ROCScience_" + feature.type, place.name, string.Join("|", place.biomes.ToArray())));
+            return lines;
+        }
+
         static string N(double value)
         {
             return value.ToString("R", CultureInfo.InvariantCulture);

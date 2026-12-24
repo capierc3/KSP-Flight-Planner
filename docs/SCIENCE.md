@@ -1,6 +1,6 @@
-# Science gaps (plan)
+# Science gaps
 
-> Status: stage 1 (the table, committed), stage 2 (the map), stage 3 (upcoming passes) and stage 4 ("Scan now" in game) built 2026-11-15 on branch `science`, not yet tried in game. Stage 5 (crew and links) is still a plan. The sums are under [How the numbers are worked out](#how-the-numbers-are-worked-out).
+> Status: stage 1 (the table, committed), stage 2 (the map), stage 3 (upcoming passes) and stage 4 ("Scan now" in game) built 2026-11-15 on branch `science`, not yet tried in game. Stage 5 (crew and links) is still a plan. Stage 6, the pane rebuilt around where to land next with Land here, built 2026-12-20 on branch `science-screen` (0.3.26), not yet tried in game. The sums are under [How the numbers are worked out](#how-the-numbers-are-worked-out).
 
 Running the gravioli detector over every biome just to find out whether it still pays is tedious. The planner already knows what the game knows: which experiment has earned what, where. This feature puts that on a map and tells you **when** the vessel you're flying (probe, station or ship) is over somewhere that still pays, so you press the button then and not at random.
 
@@ -38,27 +38,39 @@ Running the gravioli detector over every biome just to find out whether it still
 
 ### 1. The Science pane (Tools › Science)
 
-- **The game's data first.** The experiment list, which parts run which (and each part's transmit fraction), and each body's multipliers, biomes and atmosphere come from the game once per save, through the add-on's `PlannerScience` service. The pane fetches them on its own the first time it sees the live link, or with *Fetch science data from KSP*. Kept in the database (`science_catalogs`), so after that it works without the game.
-- **Count as: sent home, recovered, or both.** A probe that won't come back only sends, so its recovered value means nothing. Picking a vessel sets this: *Sent home* for an uncrewed one, *Both* (shown "recovered / sent", ranked and coloured by recovered) for a crewed one or "Any experiment". The transmit fraction is the best of the vessel's parts that run the experiment (the kerbal's for EVA experiments), or of every part in the game for "Any experiment". Everything below (table, best places, map, passes) follows it.
-- **Pick a vessel, a body and an experiment.** The vessel list has every vessel in the save that carries an experiment, plus "Any experiment". Picking a vessel moves the body to where it is. The experiment box narrows the table to one experiment; the default is everything aboard.
-- **The table**: one row per biome, then KSC's buildings (landed only, marked "(KSC)"), then *Anywhere* for experiments whose subject has no biome in that situation (the infrared telescope, or the goo in space). One column per situation the experiments can use at that body (no flying where there's no air, no splashed without sea). Each cell is what one run of each experiment would earn there, counted as picked; ✓ means under 1 point; hover for each experiment's recovered and sent values, what's left of its cap and copies already aboard.
-- **Best places to scan**: the eight cells that pay most, with the three experiments paying most there by name; hover a row for every experiment and its value. Every value column says under its heading what the numbers are (recovered, sent home, or recovered / sent).
-- **The map** shows the body flattened (north up, 180° W on the left), each biome coloured by what one run pays there in the situation picked above the map. It follows the experiment box, so it's one experiment or all of them.
-  - It starts on the situation whose biomes pay most in all.
-  - Red pays most and blue least; grey is done (under 1 point), dark is where nothing can run.
-  - Hover over it for the biome, the spot and what it pays.
-  - The legend names the best biome and adds what the *Anywhere* row pays in that situation, since that isn't on the map.
-  - KSC's buildings are too small to show.
-  - Where the biomes are comes from the add-on's `BiomeGrid` on a 1° grid, once per body per save (`science_biome_maps`, kept with the body's rotation for stage 3). It's fetched on its own when the body is picked while connected, or with *Fetch biome map from KSP*.
-- **Done** cells (under 1 point left) show greyed out, so what's left stands out.
-- **Upcoming passes** for the picked vessel, worked out from its orbit, the body's rotation and the altitude lines ([below](#when-an-orbit-passes-over-somewhere-that-pays)). The ground track and biome lookup are the same ones ore coverage uses. For example:
+The pane answers one question: **where should this ship go next for science?** Every number on it is science **still to earn** from one more run of each experiment. Nothing on it counts what you already have.
+
+- **The game's data first.** The experiment list, which parts run which (and each part's transmit fraction), each body's multipliers, biomes and atmosphere, and where Breaking Ground's surface features stand come from the game once per save, through the add-on's `PlannerScience` service. The pane fetches them on its own the first time it sees the live link (and again once if the catalog has no surface features yet), or with *Fetch science data from KSP*. Kept in the database (`science_catalogs`), so after that it works without the game.
+- **Ship, Going to, Results** across the top.
+  - *Ship*: every vessel in the save that carries an experiment, or "Any ship (every experiment)". It starts on the ship you're flying and follows it until you pick one by hand. Only what the ship carries is counted (its parts, and with crew the EVA report and surface sample).
+  - *Going to*: the body. Picking a ship moves it to where the ship is.
+  - *Results*: **Bring home** (recovered, the full value) or **Transmit** (sent by antenna, a share set by each part). A result earns one or the other, never both, so only one number is shown. Picking a ship sets it: transmit for an uncrewed one, bring home for a crewed one.
+- **Where next?** (closed at first, worked out only when opened) compares every world with ground: what its best biome still pays in one landing, every biome together, the Δv from where the ship is (or the launch pad) down to its surface, and from its surface back to Kerbin's, both off the Δv map with aerobraking where the map allows it. Worlds that pay about the same (within 5%) are ordered by Δv there. Clicking a row goes to that world.
+- **The map** shows the body flattened (north up, 180° W on the left), each biome by what one run still pays in the situation picked above it, Landed to start with on a body with ground. Brighter amber is more to earn; near black is nothing left; dark grey is where nothing can run. Landed ships and bases (▲), flags (⚑) and the numbered best spots are marked on it; the spot picked is ◎. Hover for the biome and what it pays; click to pick a spot there. The "Map of" box narrows the whole pane to one experiment. Where the biomes are comes from the add-on's `BiomeGrid` on a 1° grid, once per body per save (`science_biome_maps`); it's fetched on its own when the body is picked while connected, or with *Fetch biome map from KSP*.
+- **Best spots to land**: the best spot in each biome, best first ([below](#where-to-land)). Each row has what landing there still pays, with a second biome next door when there is one ("Highlands + East Crater"), about the Δv to land from the ship's orbit (or the map's low orbit), and the ground's steepness when the body is baked. Picking a row picks that spot.
+- **The spot picked**, beside the map (under it in a narrow pane): the biome, where it is, what it still pays and each experiment's share, the biome next door, the ground, the landing Δv, and for a ship around the body whether its fuel covers landing and, bringing the results home, getting back to Kerbin (Δv map). Surface features that stand in that biome and experiments run by deployed ground equipment are listed apart, *not counted* in the total ([Extras](#extras-not-counted-in-a-place)).
+- **Land here**:
+  - The ship is in a closed orbit around the body: From here (Flight) opens with the ship picked, Land at a spot chosen, the spot ("Highlands science") first in its list, and the landing planned. You pick the way down there, then fly it or hand it to Traffic Control. Nothing is flown until you say.
+  - The ship (or "Any ship") is anywhere else on the Δv map: **Plan a mission here** makes a draft mission and opens it in Mission Planning: from the ship's low orbit or surface (the launch pad for "Any ship"), a landing at the spot with the experiments as its task, then back to Kerbin's surface when the results are brought home. The ship is linked as its vessel. Fly this mission flies it.
+  - The ship is already on the ground there, or passing the body without being captured: the button says why it can't (hops across the ground aren't planned).
+- **From orbit: upcoming passes** for the picked ship, worked out from its orbit, the body's rotation and the altitude lines ([below](#when-an-orbit-passes-over-somewhere-that-pays)). The ground track and biome lookup are the same ones ore coverage uses. For example:
   - "now, for 6m · 80 · Lowlands, space low · Gravity Scan 80"
   - "in 19m, for 12m · 50 · Midlands, space high · Gravity Scan 50" (an elliptical orbit crosses the space-high line, so that changes too)
 
-  - It covers the next 3 orbits, from the vessel's orbit in the save (or the live game's clock when connected), and follows the experiment box.
+  - It covers the next 3 orbits, from the vessel's orbit in the save (or the live game's clock when connected), and follows the "Map of" box.
   - Only stretches that pay at least 1 point and last at least 5 seconds are listed. Where no experiment's subject depends on the biome (the magnetometer), a whole situation is one stretch.
   - It needs the body's biome map, and the vessel in a closed orbit around the picked body. It stops where the orbit meets the ground.
   - This is also how a probe in the background is planned for: the game can only run experiments on the vessel you're flying, so the pane tells you when it's worth switching to it.
+- **Every biome**: the full table, one row per biome, then KSC's buildings (landed only, marked "(KSC)"), then *Anywhere* for experiments whose subject has no biome in that situation. One column per situation the experiments can use at that body. Each cell is what one run of each experiment still earns there, counted as picked; ✓ means under 1 point; hover for each experiment's brought-home and transmitted values, what's left of its cap, and copies already aboard.
+
+#### Extras: not counted in a place
+
+Two kinds of experiment need more than being there, so they're never in a place's total, the table or the map:
+
+- **Surface features** (Breaking Ground's `ROCScience_…`: Mun stones, Kerbin's baobab trees, Dres's craters) can only be scanned on their own world, in the biomes they stand in, and only once you find one. Each has one subject per body, with no biome. The add-on's `SurfaceFeatures` call reads where each kind stands from the game (`ROCManager`'s definitions: body and biomes). Until a catalog has that, a feature goes by its name: "MunStone" is the Mun's, "DunaEjectaOnIke" is Ike's, and it's listed for every biome there. They used to be counted in every body's *Anywhere* row, which put a Baobab Tree Scan on the Mun (2026-12-20).
+- **Deployed experiments** (`deployed…`: the seismic sensor, weather station, goo observation and ion collector) are run by equipment set out on the ground, not by a visiting craft's parts.
+
+They're listed under the spot picked, with what each still pays brought home. Code: `ScienceExtras` (src/KspFlightPlanner.Core/Ksp/ScienceTrips.cs).
 
 ### 2. "Scan now" in game
 
@@ -115,12 +127,24 @@ Worked example — Minmus (μ = 1.7658 × 10⁹ m³/s², R = 60 km, space-high l
 - Code: `SciencePasses.Upcoming`, `ScienceBody.InFlightAt` (src/KspFlightPlanner.Core/Ksp/Science.cs). Tested in `SciencePassTests`
 - Source: [SURVEY.md “What a pass maps”](SURVEY.md#what-a-pass-maps); KSP's `ScienceUtil.GetExperimentSituation` (flying below the atmosphere's edge, `flyingAltitudeThreshold`, `spaceAltitudeThreshold`)
 
-## Pieces (expected)
+## Where to land
 
-- **Core:** save reading for R&D subjects and carried `ScienceData`; `ScienceSubjectId` (parse experiment@Body+Situation+Biome; biome names have no spaces in the id); `ScienceGaps` (what's left per biome × situation for a set of experiments); upcoming passes, reusing the survey's ground-track sampling plus altitude-line crossings.
-- **Add-on:** kRPC calls for experiment definitions (masks, base, cap, data scale, from the game, so modded experiments come through), body science multipliers, altitude lines and where the atmosphere ends; biome grid already exists. The in-game "Scan now" watcher.
-- **Data:** experiment definitions and body multipliers per save, fetched once from the game like the ore grids. Subjects are read fresh from each save update, so a quickload just shows what the save says.
-- **App:** `KspLink.Science.cs`, Science pane (view model + view), registered in Panes.
+These are the planner's own rules for picking spots, not orbital mechanics; the landing Δv they use is in [MATH.md §2.6](MATH.md).
+
+- **A spot's value** is what one run of each experiment still earns landed in its biome, plus the *Anywhere* row's landed cell.
+- **Inside its biome**: only grid points whose eight neighbours on the 1° map are the same biome are candidates, so a landing a little off the spot is still in it.
+- **Next door**: the most rewarding other biome (still paying at least 1 point) within 10 km, or 3 grid steps where that's further (a big world: about 31 km on Kerbin), measured along the surface. A spot's total is its own value plus that one's. The same two biomes aren't listed twice.
+- **Water**: on a body with an ocean, a point under the datum on the surface bake is sea; without a bake, biomes named Water, Sea, Ocean, Shallows, Bay or Lake are. Neither is a spot or a next door.
+- **Order**: most science first, counting totals within 5% of each other as equal; then not steep (over 8° across the bake's grid, from the heights one step north, south, east and west); then the least landing Δv (to 10 m/s); then nearest the equator.
+- **Landing Δv**, an estimate (From here plans the real one): a plane change when the orbit doesn't reach the spot's latitude, 2·v·sin(Δi/2) from the inclination to |latitude| + 1° (MATH.md §2.3, as `LandingFlights` decides it), then the deorbit and braking of `Landing.Plan` at the ship's orbit height (the semi-major axis), or the map's low orbit there with an equatorial orbit when the ship isn't around the body. Worked example: from a 14 km equatorial orbit of the Mun (v = √(6.5138 × 10¹⁰ / 214,000) = 551.7 m/s), a spot at 30° N costs 2 × 551.7 × sin(15.5°) = **294.9 m/s** more than one on the equator (`Landing_away_from_the_orbits_plane_costs_the_tilt`).
+- Code: `ScienceSpots`, `ScienceTrips` (src/KspFlightPlanner.Core/Ksp/ScienceTrips.cs); tested in `ScienceTripTests`.
+
+## Pieces
+
+- **Core:** save reading for R&D subjects and carried `ScienceData`; `ScienceGaps` (what's left per biome × situation for a set of experiments); `SciencePasses`; `ScienceExtras`, `ScienceSpots`, `ScienceTrips` (spots, worlds and the mission made).
+- **Add-on:** `PlannerScience` kRPC calls for the experiment definitions, parts, bodies and surface features; the biome grid; the in-game "Scan now" watcher.
+- **Data:** the catalog and biome maps per save, fetched once from the game. Subjects are read fresh from each save update, so a quickload just shows what the save says.
+- **App:** `KspLink.Science.cs`, the Science pane (`ScienceViewModel`, `ScienceViewModel.Landing.cs`, `ScienceView`), From here's `LandAt`, wired in App.xaml.cs.
 
 ## Stages
 
@@ -129,6 +153,7 @@ Worked example — Minmus (μ = 1.7658 × 10⁹ m³/s², R = 60 km, space-high l
 3. **Upcoming passes** for a picked vessel. Built.
 4. **Scan now** in game. Built.
 5. **Crew and links** (built 2026-11-15, not tried in game). A Science Officer on duty at a station, or at KSC for Kerbin's SOI, runs and sends the experiments of linked probes you aren't flying: same SOI and a CommNet path. The rules are in [KERBIN-RESOURCES.md “Survey and science roles”](KERBIN-RESOURCES.md#survey-and-science-roles).
+6. **Where to land next** (built 2026-12-20, 0.3.26, not tried in game). The pane rebuilt around picking a spot: one number at a time, best spots with a second biome next door, extras kept apart, Land here into From here or a new mission, Where next across worlds. The add-on's `SurfaceFeatures` call needs the add-on installed again (`-p:Install=true`) and KSP restarted.
 
 ## Open questions
 

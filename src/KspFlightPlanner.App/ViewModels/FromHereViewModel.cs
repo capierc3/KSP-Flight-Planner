@@ -313,18 +313,46 @@ public sealed partial class FromHereViewModel : ObservableObject
         set
         {
             if (value?.Vessel == _pickedShip) return;
-            _pickedShip = value?.Vessel;
-            _pickedDebris = null;
-            if (_sync.Link.InFlight && _pickedShip is null) _pickedTarget = null; // back to KSP's own target
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(CraftText));
-            OnPropertyChanged(nameof(HasFlyAs));
-            Clear();
-            Status = null;
-            RefreshTargetCrafts();
-            RefreshDestinations();
-            RefreshLiftOff();
+            PickShip(value?.Vessel);
         }
+    }
+
+    /// <summary>Plans for <paramref name="ship"/> from the save; null for the craft being flown.</summary>
+    private void PickShip(SavedVessel? ship)
+    {
+        _pickedShip = ship;
+        _pickedDebris = null;
+        if (_sync.Link.InFlight && _pickedShip is null) _pickedTarget = null; // back to KSP's own target
+        OnPropertyChanged(nameof(SelectedShip));
+        OnPropertyChanged(nameof(CraftText));
+        OnPropertyChanged(nameof(HasFlyAs));
+        Clear();
+        Status = null;
+        RefreshTargetCrafts();
+        RefreshDestinations();
+        RefreshLiftOff();
+    }
+
+    /// <summary>The spot another pane asked to land at (Science's Land here): first in <see cref="Spots"/> around its body.</summary>
+    private (string BodyName, LandingTarget Target)? _askedSpot;
+
+    /// <summary>
+    /// Plans landing <paramref name="ship"/> at <paramref name="target"/> on the body it orbits, as picking the ship, Land
+    /// at a spot and the spot here would. Returns why it can't, or null once it's being planned.
+    /// </summary>
+    public string? LandAt(SavedVessel ship, LandingTarget target)
+    {
+        if (_busy) return "From here is still working out another plan: try again in a moment.";
+        PickShip(_sync.Link.InFlight && _sync.ActiveStack?.Id == ship.Id ? null : ship);
+        if (Here() is not (var body, var orbit)) return $"{ship.Name} isn't in orbit, so a landing can't be planned from here.";
+        if (orbit.Eccentricity >= 1) return $"{ship.Name} is on a path that escapes {body.Name}: capture into orbit first.";
+        SelectedAction = Actions.First(a => a.Action == QuickAction.Land);
+        _askedSpot = (body.Name, target);
+        _spotsFor = ("\0", null, null);
+        RefreshSpots();
+        SelectedSpot = target;
+        Plan();
+        return null;
     }
 
     private void RefreshShipChoices()
@@ -1091,9 +1119,12 @@ public sealed partial class FromHereViewModel : ObservableObject
         var bodyChanged = key.Item1 != _spotsFor.Body;
         _spotsFor = key;
         // A base's saved landing spot first: where its craft come down (docs/SURFACE-TRAFFIC.md "Landing spots").
-        Spots = body is null ? [] : [.. Profiles?.LandingSpots(body.Name) ?? [], .. Landing.Targets(body, _sync.Save, SurveySpots?.Invoke(body.Name), VisibleLandmarks?.Invoke(body))];
+        Spots = body is null ? [] : [.. _askedSpot is { } asked && asked.BodyName == body.Name ? [asked.Target] : Array.Empty<LandingTarget>(),
+            .. Profiles?.LandingSpots(body.Name) ?? [], .. Landing.Targets(body, _sync.Save, SurveySpots?.Invoke(body.Name), VisibleLandmarks?.Invoke(body))];
         OnPropertyChanged(nameof(Spots));
         var keep = !bodyChanged && _spot is { } current ? Spots.FirstOrDefault(s => s.Name == current.Name && s.Source == current.Source) : null;
+        // A spot asked for by another pane stays picked while it's the one on show, whatever is targeted in KSP.
+        if (keep is not null && keep == _askedSpot?.Target) return;
         var pick = (target is null ? null : Spots.FirstOrDefault(s => s.Source == "Landing pad" && s.Name.StartsWith(target + " · ", StringComparison.Ordinal)))
                    ?? Spots.FirstOrDefault(s => s.Name == target && s.Source is "Flag" or "Landed craft")
                    ?? keep ?? Spots.FirstOrDefault(s => s.Source == "Landing pad") ?? Spots.FirstOrDefault(s => s.Source == "Flag") ?? Spots.FirstOrDefault();

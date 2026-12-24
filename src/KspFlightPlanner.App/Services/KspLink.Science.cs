@@ -15,13 +15,17 @@ public sealed partial class KspLink
         catch (RPCException) { return null; }
     }
 
-    /// <summary>The game's experiments, which parts run them, and every body's multipliers and biomes: three quick calls.</summary>
+    /// <summary>The game's experiments, which parts run them, and every body's multipliers and biomes: four quick calls.</summary>
     public async Task<ScienceCatalog> FetchScienceCatalogAsync()
     {
         var experiments = await CallAsync(c => Science<IList<string>>(c, "Experiments"));
         var parts = await CallAsync(c => Science<IList<string>>(c, "PartExperiments"));
         var bodies = await CallAsync(c => Science<IList<string>>(c, "Bodies"));
-        return ScienceCatalogReader.Parse(experiments, parts, bodies, DateTime.UtcNow);
+        // An add-on from before surface features has no such call: they're placed by name then (ScienceExtras).
+        IList<string> features;
+        try { features = await CallAsync(c => Science<IList<string>>(c, "SurfaceFeatures")); }
+        catch (RPCException) { features = []; }
+        return ScienceCatalogReader.Parse(experiments, parts, bodies, DateTime.UtcNow, features);
     }
 
     /// <summary>

@@ -3,9 +3,46 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <Style x:Key="Cell" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+        <!-- Rows you can pick, without a scroller of their own (it would swallow the mouse wheel). -->
+        <Style x:Key="PickList" TargetType="ListBox">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBox"><ItemsPresenter /></ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Row" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="6,3" Background="Transparent">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#18808080" /></Trigger>
+                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#38808080" /></Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" /></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
-    <!-- Tools › Science (docs/SCIENCE.md): what's still left to collect at a body, per biome and situation. -->
+    <!-- Tools › Science (docs/SCIENCE.md): where to go next for science: pick a spot, then Land here. -->
     <!-- No sideways scroll: anything wide would stretch the page (and every dropdown with it) off the pane. -->
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="12,10" MinWidth="460">
@@ -21,91 +58,180 @@
             </WrapPanel>
             <TextBlock Text="{Binding Status}" Style="{StaticResource Note}" Margin="0,0,0,6" />
 
-            <Grid Margin="0,0,0,8" MaxWidth="440" HorizontalAlignment="Left" Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}">
+            <WrapPanel Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal" Margin="0,0,16,4">
+                    <TextBlock Text="Ship" Style="{StaticResource Label}" Margin="0,0,8,0" />
+                    <ComboBox ItemsSource="{Binding Vessels}" SelectedItem="{Binding Vessel}" Width="230"
+                              ToolTip="Only what this ship carries is counted. It starts on the ship you're flying; picking one moves Going to to where it is." />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,16,4">
+                    <TextBlock Text="Going to" Style="{StaticResource Label}" Margin="0,0,8,0" />
+                    <ComboBox ItemsSource="{Binding Bodies}" SelectedItem="{Binding Body}" Width="120" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                    <TextBlock Text="Results" Style="{StaticResource Label}" Margin="0,0,8,0" />
+                    <ComboBox ItemsSource="{Binding Countings}" SelectedItem="{Binding Counting}" Width="130"
+                              ToolTip="Bring home: recovered at Kerbin, worth the full amount. Transmit: sent by antenna, worth a share set by each part. You earn one or the other for a result, not both." />
+                </StackPanel>
+            </WrapPanel>
+
+            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,8" Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}"
+                       Text="Every number here is science still to earn, from one run of each experiment. Nothing on this screen counts what you've already got." />
+
+            <!-- Where next: worlds compared -->
+            <Expander Header="Where next? Compare worlds" IsExpanded="{Binding ShowWorlds}" Margin="0,0,0,10" Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Margin="0,4,0,0">
+                    <Grid Margin="6,0,6,2">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="110" /><ColumnDefinition Width="110" /><ColumnDefinition Width="110" /><ColumnDefinition Width="110" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="World" Style="{StaticResource Label}" />
+                        <TextBlock Grid.Column="1" Text="Best landing" Style="{StaticResource Label}" HorizontalAlignment="Right" ToolTip="Still to earn landing in its best biome" />
+                        <TextBlock Grid.Column="2" Text="All landings" Style="{StaticResource Label}" HorizontalAlignment="Right" ToolTip="Still to earn landing once in every biome" />
+                        <TextBlock Grid.Column="3" Text="Δv there" Style="{StaticResource Label}" HorizontalAlignment="Right" ToolTip="From where the ship is (or the launch pad) down to the surface, from the Δv map, aerobraking where it can" />
+                        <TextBlock Grid.Column="4" Text="Δv home" Style="{StaticResource Label}" HorizontalAlignment="Right" ToolTip="From its surface back to Kerbin's, aerobraking where it can" />
+                    </Grid>
+                    <ListBox ItemsSource="{Binding Worlds}" SelectedItem="{Binding SelectedWorld}" Style="{StaticResource PickList}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="110" /><ColumnDefinition Width="110" /><ColumnDefinition Width="110" /><ColumnDefinition Width="110" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Body}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Best}" Style="{StaticResource Cell}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="2" Text="{Binding All}" Style="{StaticResource Cell}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding There}" Style="{StaticResource Cell}" />
+                                    <TextBlock Grid.Column="4" Text="{Binding Home}" Style="{StaticResource Cell}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+            </Expander>
+
+            <!-- The map and the spot picked: side by side, or one under the other in a narrow pane (code-behind). -->
+            <Grid Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="PickColumn" Width="320" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Text="Vessel" Style="{StaticResource Label}" />
-                <ComboBox Grid.Column="1" ItemsSource="{Binding Vessels}" SelectedItem="{Binding Vessel}" Margin="0,2"
-                          ToolTip="Vessels in the save that carry experiments; picking one moves the body to where it is" />
-                <TextBlock Grid.Row="1" Text="Body" Style="{StaticResource Label}" />
-                <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Bodies}" SelectedItem="{Binding Body}" Margin="0,2" />
-                <TextBlock Grid.Row="2" Text="Experiment" Style="{StaticResource Label}" />
-                <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Experiments}" SelectedItem="{Binding Experiment}" Margin="0,2" />
-                <TextBlock Grid.Row="3" Text="Count as" Style="{StaticResource Label}" />
-                <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Countings}" SelectedItem="{Binding Counting}" Margin="0,2"
-                          ToolTip="A probe that never comes back only sends its data home, which earns a share of the value (each part's transmit fraction). Picking a vessel sets this: sent for an uncrewed one, both for a crewed one." />
+                <StackPanel>
+                    <WrapPanel Margin="0,0,0,4">
+                        <TextBlock Text="Map of" Style="{StaticResource Label}" Margin="0,0,8,0" />
+                        <ComboBox ItemsSource="{Binding Experiments}" SelectedItem="{Binding Experiment}" Width="180" Margin="0,0,8,4"
+                                  ToolTip="One experiment, or everything: the whole screen follows it" />
+                        <ComboBox ItemsSource="{Binding MapSituations}" SelectedItem="{Binding MapSituation}" Width="120" Margin="0,0,0,4"
+                                  ToolTip="Which situation the map is coloured for. The landing spots are always for landing." />
+                    </WrapPanel>
+                    <Button Content="Fetch biome map from KSP" Command="{Binding FetchMapCommand}" HorizontalAlignment="Left" Margin="0,0,0,4"
+                            Visibility="{Binding NeedsBiomeMap, Converter={StaticResource BoolToVisibility}}"
+                            ToolTip="Reads where the body's biomes are through the planner's add-on (needs the live link; fetched on its own when connected)" />
+                    <Viewbox Stretch="Uniform" MaxWidth="900" HorizontalAlignment="Left" Visibility="{Binding HasMap, Converter={StaticResource BoolToVisibility}}">
+                        <Grid x:Name="MapArea" Width="720" Height="360" ClipToBounds="True" Background="Transparent" Cursor="Cross"
+                              MouseMove="Map_MouseMove" MouseLeave="Map_MouseLeave" MouseLeftButtonDown="Map_Click">
+                            <Image Source="{Binding MapImage}" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                            <ItemsControl ItemsSource="{Binding Marks}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><Canvas /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemContainerStyle>
+                                    <Style TargetType="ContentPresenter">
+                                        <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                        <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                    </Style>
+                                </ItemsControl.ItemContainerStyle>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <!-- Centred on the spot: a fixed box pulled back by half its size. -->
+                                        <Border Width="20" Height="20" Margin="-10,-10,0,0" ToolTip="{Binding Tip}">
+                                            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="#C0101214" Padding="3,0" CornerRadius="2">
+                                                <TextBlock Text="{Binding Glyph}" FontSize="11">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="White" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsPick}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#5CE1FF" />
+                                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </Viewbox>
+                    <TextBlock Text="{Binding HoverText}" FontWeight="SemiBold" Margin="0,4,0,0" MinHeight="16" Visibility="{Binding HasMap, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding MapLegend}" Style="{StaticResource Note}" Margin="0,2,0,0" />
+                </StackPanel>
+
+                <Border x:Name="PickPanel" Grid.Column="1" Style="{StaticResource Panel}" VerticalAlignment="Top" Margin="12,0,0,0" Visibility="{Binding HasPick, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding PickTitle}" Style="{StaticResource SectionHeader}" Margin="0" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PickPlace}" Style="{StaticResource Note}" FontFamily="{StaticResource MonoFont}" />
+                        <DockPanel Margin="0,8,0,4">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding PickValue}" FontFamily="{StaticResource MonoFont}" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock Text="Still to earn" VerticalAlignment="Bottom" />
+                        </DockPanel>
+                        <ItemsControl ItemsSource="{Binding PickEntries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" FontSize="12" />
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl ItemsSource="{Binding PickNotes}" Margin="0,6,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Mode=OneWay}" TextWrapping="Wrap" FontSize="12" Margin="0,2" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="{Binding LandHereText}" Command="{Binding LandHereCommand}" Padding="16,4" Margin="0,10,0,4" HorizontalAlignment="Left" />
+                        <TextBlock Text="{Binding LandHereHint}" Style="{StaticResource Note}" />
+                        <TextBlock Text="{Binding LandNote}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
-            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,4" />
-
-            <StackPanel Visibility="{Binding HasBest, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
-                <TextBlock Text="Best places to scan" Style="{StaticResource SectionHeader}" Margin="0,8,0,4" />
-                <Grid Margin="0,0,0,2">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="110" />
-                        <ColumnDefinition Width="190" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Style="{StaticResource Label}" HorizontalAlignment="Right" Margin="0,0,12,0">
-                        <Run Text="Science" /><LineBreak /><Run Text="{Binding ValueUnit, Mode=OneWay}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontWeight="Normal" />
-                    </TextBlock>
-                    <TextBlock Grid.Column="1" Text="Where" Style="{StaticResource Label}" VerticalAlignment="Bottom" />
-                    <TextBlock Grid.Column="2" Text="Pays most (hover for all)" Style="{StaticResource Label}" VerticalAlignment="Bottom" />
+            <!-- The best spots -->
+            <StackPanel Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
+                <TextBlock Text="Best spots to land" Style="{StaticResource SectionHeader}" Margin="0,4,0,4" />
+                <Grid Margin="6,0,6,2" Visibility="{Binding HasSpots, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="26" /><ColumnDefinition Width="*" /><ColumnDefinition Width="110" /><ColumnDefinition Width="100" /><ColumnDefinition Width="60" /></Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="1" Text="Where" Style="{StaticResource Label}" />
+                    <TextBlock Grid.Column="2" Text="Still to earn" Style="{StaticResource Label}" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="3" Text="Landing" Style="{StaticResource Label}" HorizontalAlignment="Right" ToolTip="About the Δv to land there: tilting the orbit if needed, coming down and braking" />
+                    <TextBlock Grid.Column="4" Text="Ground" Style="{StaticResource Label}" />
                 </Grid>
-                <ItemsControl ItemsSource="{Binding Best}">
-                    <ItemsControl.ItemTemplate>
+                <ListBox ItemsSource="{Binding Spots}" SelectedItem="{Binding SelectedSpot}" Style="{StaticResource PickList}">
+                    <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,3"
-                                    Background="Transparent" ToolTip="{Binding Detail}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="110" />
-                                        <ColumnDefinition Width="190" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Value}" FontFamily="Consolas" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="0,0,12,0" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Where}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
-                                    <TextBlock Grid.Column="2" Text="{Binding Experiments}" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                </Grid>
-                            </Border>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="26" /><ColumnDefinition Width="*" /><ColumnDefinition Width="110" /><ColumnDefinition Width="100" /><ColumnDefinition Width="60" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Number}" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding Where}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" ToolTip="{Binding Where}" />
+                                <TextBlock Grid.Column="2" Text="{Binding Value}" Style="{StaticResource Cell}" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="3" Text="{Binding Landing}" Style="{StaticResource Cell}" />
+                                <TextBlock Grid.Column="4" Text="{Binding Ground}" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                            </Grid>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="{Binding SpotsNote}" Style="{StaticResource Note}" Margin="0,4,0,0" />
             </StackPanel>
 
-            <StackPanel Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
-                <Grid Margin="0,8,0,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Map" Style="{StaticResource SectionHeader}" Margin="0,0,12,0" VerticalAlignment="Center" />
-                    <ComboBox Grid.Column="2" ItemsSource="{Binding MapSituations}" SelectedItem="{Binding MapSituation}" MinWidth="120" MaxWidth="220"
-                              ToolTip="Which situation the map colours the biomes for" />
-                </Grid>
-                <Button Content="Fetch biome map from KSP" Command="{Binding FetchMapCommand}" HorizontalAlignment="Left" Margin="0,0,0,4"
-                        Visibility="{Binding NeedsBiomeMap, Converter={StaticResource BoolToVisibility}}"
-                        ToolTip="Reads where the body's biomes are through the planner's add-on (needs the live link; fetched on its own when connected)" />
-                <Image x:Name="MapImage" Source="{Binding MapImage}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor"
-                       MaxHeight="260" HorizontalAlignment="Left" Cursor="Cross"
-                       MouseMove="MapImage_MouseMove" MouseLeave="MapImage_MouseLeave"
-                       Visibility="{Binding HasMap, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock Text="{Binding HoverText}" FontWeight="SemiBold" Margin="0,4,0,0" MinHeight="16"
-                           Visibility="{Binding HasMap, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock Text="{Binding MapLegend}" Style="{StaticResource Note}" Margin="0,2,0,0" />
-            </StackPanel>
-
-            <StackPanel Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
-                <TextBlock Text="Upcoming passes" Style="{StaticResource SectionHeader}" Margin="0,8,0,4" />
+            <Expander Header="From orbit: upcoming passes" Margin="0,0,0,8" Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Margin="0,4,0,0">
                 <Grid Margin="0,0,0,2" Visibility="{Binding HasPasses, Converter={StaticResource BoolToVisibility}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="150" />
@@ -114,9 +240,7 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="When" Style="{StaticResource Label}" VerticalAlignment="Bottom" />
-                    <TextBlock Grid.Column="1" Style="{StaticResource Label}" HorizontalAlignment="Right" Margin="0,0,12,0">
-                        <Run Text="Science" /><LineBreak /><Run Text="{Binding ValueUnit, Mode=OneWay}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" FontWeight="Normal" />
-                    </TextBlock>
+                    <TextBlock Grid.Column="1" Text="Still to earn" Style="{StaticResource Label}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,0" />
                     <TextBlock Grid.Column="2" Text="Where" Style="{StaticResource Label}" VerticalAlignment="Bottom" />
                     <TextBlock Grid.Column="3" Text="Pays most (hover for all)" Style="{StaticResource Label}" VerticalAlignment="Bottom" />
                 </Grid>
@@ -150,12 +274,13 @@
                 </ItemsControl>
                 <TextBlock Text="{Binding PassesNote}" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,0" />
             </StackPanel>
+            </Expander>
 
-            <TextBlock Text="By biome" Style="{StaticResource SectionHeader}" Margin="0,8,0,0"
-                       Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}" />
+            <Expander Header="Every biome" Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Margin="0,4,0,0">
             <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4" TextWrapping="Wrap"
                        Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}"
-                       Text="Science still to earn from one more run of each experiment, in each biome and situation. ✓ means nothing worth another run. Hover a number for each experiment." />
+                       Text="Science still to earn from one more run of each experiment. ✓ means nothing worth another run. Hover a number for each experiment. Copies already aboard a ship count as earned." />
             <!-- Header: situations. Each row's cells use the same one-row grid, so they line up under it. -->
             <Grid Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}">
                 <Grid.ColumnDefinitions>
@@ -171,14 +296,13 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <TextBlock Style="{StaticResource Label}" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,6,8,3">
-                                <Run Text="{Binding Mode=OneWay}" /><LineBreak /><Run FontWeight="Normal" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                    Text="{Binding DataContext.ValueUnit, Mode=OneWay, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                <Run Text="{Binding Mode=OneWay}" />
                             </TextBlock>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <TextBlock Grid.Column="2" Style="{StaticResource Label}" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,6,0,3">
-                    <Run Text="All" /><LineBreak /><Run FontWeight="Normal" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{Binding ValueUnit, Mode=OneWay}" />
+                    <Run Text="All" />
                 </TextBlock>
             </Grid>
             <ItemsControl ItemsSource="{Binding Rows}">
@@ -235,10 +359,8 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-
-            <TextBlock Style="{StaticResource Note}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="0,10,0,0"
-                       Visibility="{Binding HasCatalog, Converter={StaticResource BoolToVisibility}}"
-                       Text="Recovered: the data brought back to Kerbin. Sent home: transmitted, which earns a share set by the part (so it's lower). Copies already aboard a vessel are counted first." />
+                </StackPanel>
+            </Expander>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
