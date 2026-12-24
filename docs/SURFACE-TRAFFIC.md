@@ -75,9 +75,9 @@ Throughout, a ground guard: if the time to hit the ground at the present sink ra
 
 ## Landing spots
 
-Until there are pad parts, a base keeps a list of landing pads, each a name and a latitude and longitude, in its profile in the planner (with its role and notes, per save):
+A landing pad part ([LANDING-PAD.md](LANDING-PAD.md)) is a spot by itself: unfolded, it's offered first, at its deck's height. Without one, a base keeps a list of landing pads, each a name and a latitude and longitude, in its profile in the planner (with its role and notes, per save):
 
-- **On its report page** (Vessels): its location ("49.587° N, 147.096° W on Minmus") under the heading and, while editing, **Landing pads** with **＋ Pad**. A new pad is named the next free letter ("Pad A", "Pad B"…) and starts where the base sits, to nudge off it (on Minmus 0.03° is about 30 m). Each pad has its name, latitude and longitude to edit, ✕ to remove it, and how far it is from the base.
+- **On its report page** (Vessels): its location ("49.587° N, 147.096° W on Minmus") under the heading and, while editing, **Landing spots by hand** with **＋ Pad**. A new pad is named the next free letter ("Pad A", "Pad B"…) and starts where the base sits, to nudge off it (on Minmus 0.03° is about 30 m). Each pad has its name, latitude and longitude to edit, ✕ to remove it, and how far it is from the base.
 - **In From here › Land at a spot:** pads come first in Spot as "Min Base · Pad A". **Save spot** adds the latitude and longitude typed as a new pad of the nearest craft landed on that body within 5 km (the same spot twice isn't added again). With a base targeted in KSP, its first pad is picked.
 
 ## On rails (nobody watching)

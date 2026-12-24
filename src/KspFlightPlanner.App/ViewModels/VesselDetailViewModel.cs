@@ -276,6 +276,14 @@ public sealed class VesselDetailViewModel : ObservableObject
 
     public bool HasPads => Pads.Count > 0;
 
+    /// <summary>The landing pad parts unfolded at this base (docs/LANDING-PAD.md): read from the save, nothing to type.</summary>
+    public IReadOnlyList<BuiltPadRow> BuiltPads { get; init; } = [];
+
+    public bool HasBuiltPads => BuiltPads.Count > 0;
+
+    /// <summary>Landing pads can be typed in for it: landed, and not a landing pad itself.</summary>
+    public bool CanHavePads => IsLanded && Vessel.LandingPad is null;
+
     /// <summary>The pads as text, for the report image.</summary>
     public string PadsText => string.Join("\n", Pads.Where(p => p.Spot is not null).Select(p => $"{p.Name}: {Units.LatLon(p.Spot!.LatitudeDeg, p.Spot.LongitudeDeg)}"));
 
@@ -621,6 +629,9 @@ public sealed class VesselDetailViewModel : ObservableObject
 
 /// <summary>One line of a vessel report's Equipment: what kind, its parts, and the figure that matters (rating, EC/s, seats).</summary>
 public sealed record EquipmentRow(string Label, string Parts, string Figure);
+
+/// <summary>A landing pad part unfolded at a base, on the base's report page: its name (opens its own page), where it is, and its state.</summary>
+public sealed record BuiltPadRow(string Name, string Location, string Note, RelayCommand OpenCommand);
 
 /// <summary>One landing pad on a base's report page: its name and where it is, stored as soon as they read.</summary>
 public sealed class LandingPadRow : ObservableObject

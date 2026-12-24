@@ -59,6 +59,10 @@ namespace KspFlightPlanner.Traffic
 
             // The descent: the spot (ground height there), the ship's bottom below its centre, braking started, touchdown.
             private double _spotGround = double.NaN;
+
+            /// <summary>The landing pad it's coming down on (docs/LANDING-PAD.md); null for bare ground.</summary>
+            private LandingPad.Pad _pad;
+            private double _heldSince = -1;
             private double _bottom;
             private double _bottomAt = -1;
             private bool _landBraking, _gearDown, _terminal, _straightDown, _gearUp;
@@ -251,7 +255,13 @@ namespace KspFlightPlanner.Traffic
                 var rel = Vessel.CoMD - body.position;
                 var r = rel.magnitude;
                 var up = rel / r;
-                if (double.IsNaN(_spotGround)) _spotGround = body.TerrainAltitude(_route.LandLat, _route.LandLon);
+                if (double.IsNaN(_spotGround))
+                {
+                    _pad = SurfaceRails.PadFor(_route, Vessel);
+                    _spotGround = _pad?.DeckAlt ?? body.TerrainAltitude(_route.LandLat, _route.LandLon);
+                }
+                // Watched from further off than KSP loads things: the pad must be there to land on.
+                if (_pad != null) LandingPad.Pads.LoadFrom(_pad, SurfaceRails.LoadNearSpotM);
                 var spot = body.GetWorldSurfacePosition(_route.LandLat, _route.LandLon, _spotGround);
                 if (_bottomAt < 0 || Time.time - _bottomAt > 1)
                 {
@@ -265,7 +275,9 @@ namespace KspFlightPlanner.Traffic
                 var toSpot = Vector3d.Exclude(up, spot - Vessel.CoMD);
                 var dist = Vector3d.Angle(rel, spot - body.position) * Math.PI / 180 * body.Radius;
                 var toward = toSpot.sqrMagnitude > 1e-6 ? toSpot.normalized : Vector3d.zero;
-                var overGround = Vessel.altitude - Vessel.terrainAltitude - _bottom;
+                // Over a pad (or near enough to catch its edge) the ground is its deck.
+                var overPad = _pad != null && dist < LandingPad.PadGround.Radius + PadEdgeM;
+                var overGround = Vessel.altitude - (overPad ? Math.Max(_spotGround, Vessel.terrainAltitude) : Vessel.terrainAltitude) - _bottom;
                 var overSpot = Vessel.altitude - _spotGround - _bottom;
                 var overAhead = Vessel.altitude - _bottom - DescentTerrainAhead(body, vFlat);
 
@@ -296,7 +308,7 @@ namespace KspFlightPlanner.Traffic
                     }
                     var t = now - _downSince;
                     _throttle = (float)(_touchThrottle * Math.Max(0, 1 - t / EaseOffS));
-                    var normal = GroundNormal(body, Vessel.latitude, Vessel.longitude, up);
+                    var normal = overPad ? up : GroundNormal(body, Vessel.latitude, Vessel.longitude, up);
                     _aim = Vector3d.Angle(normal, ThrustAxis()) < SquareMaxDeg ? normal : Vector3d.zero; // tipped further than that: no fighting it
                     var still = t > EaseOffS && vs.magnitude < StillMs && Vessel.angularVelocity.magnitude < StillRadS;
                     if (!still) _stillSince = -1;
@@ -397,6 +409,12 @@ namespace KspFlightPlanner.Traffic
                         ? Clamp(Math.Sqrt(2 * aDown * (overGround - SlowM)), SlowDownMs, overGround > HighDropM ? MaxBrakeDownMs : MaxDownMs)
                         : TouchdownMs + (SlowDownMs - TouchdownMs) * Clamp((overGround - FinalM) / (SlowM - FinalM), 0, 1);
                     // Still some way off: down no faster than gets it there first, so it comes down on the spot, not short.
+                    // Onto a pad: held over it till it's near the middle and still, for so long at most.
+                    if (_pad != null && !_straightDown && overGround < PadHoldM && (dist > PadAimM || speedFlat > PadAimMs))
+                    {
+                        if (_heldSince < 0) _heldSince = now;
+                        if (now - _heldSince < PadHoldS) fallWant = (overGround - PadHoldM) / TerminalS; // under it: back up
+                    }
                     if (!_straightDown && dist > TerminalM) fallWant = Math.Min(fallWant, Math.Max(FallOffMs, (overGround - FinalM) / (dist / DropFlatMs)));
                     var aUp = Clamp(gEff + (-fallWant - vUp) / TerminalS, 0, accel);
                     var flatWant2 = _straightDown ? Vector3d.zero : toward * Math.Min(dist / SettleS, DropFlatMs);
@@ -538,6 +556,9 @@ namespace KspFlightPlanner.Traffic
         private const double BrakeShare = 0.75, BrakeMarginM = 300, CoastFloorM = 200, ArriveS = 6, SlopeShare = 0.1, HoverM = 40, HoldMaxM = 1000,
             MaxUpMs = 10, MaxDownMs = 12, OverSpotM = 8, OverSpotMs = 1.5, FinalS = 6, TouchdownMs = 1.0, UprightM = 30, UprightTiltDeg = 15, GearDownM = 400, GearUpM = 100,
             TouchdownS = 2;
+
+        // Landing on a pad (docs/LANDING-PAD.md "Landing on it"): how near the middle and how still before the last metres.
+        private const double PadEdgeM = 4, PadHoldM = 6, PadAimM = 2, PadAimMs = 0.5, PadHoldS = 40;
 
         // The braking to the gate and the way down from it (docs/SURFACE-TRAFFIC.md "The descent").
         private const double GateM = 60, TerminalM = 25, TerminalMs = 3, TerminalShare = 0.6, TerminalS = 1,

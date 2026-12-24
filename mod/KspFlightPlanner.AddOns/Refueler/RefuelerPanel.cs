@@ -64,7 +64,12 @@ namespace KspFlightPlanner.Refueler
             var stack = FlightGlobals.ActiveVessel;
             _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.ExpandHeight(true));
             if (stack == null) GUILayout.Label("Not flying a vessel.");
-            else _view.Draw(stack.persistentId);
+            else
+            {
+                // Standing on a landing pad: the base's controls, this craft among them.
+                var home = LandingPad.Pads.BaseUnder(stack.persistentId);
+                _view.Draw(home != 0 ? home : stack.persistentId);
+            }
             GUILayout.EndScrollView();
             if (PanelWindow.CloseButton()) _button?.SetFalse();
             PanelWindow.Grip(_window, ref _resizing);

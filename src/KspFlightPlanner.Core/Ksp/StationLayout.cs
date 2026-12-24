@@ -187,5 +187,5 @@ public static class StationLayout
 
     /// <summary>A stack worth a station section: a station or base, or anything with vessels docked to it.</summary>
     public static bool IsStationLike(SavedVessel vessel) =>
-        vessel.DockedInId is null && (vessel.Type is "Station" or "Base" || vessel.Parts.Any(p => p.DockingPorts.Any(d => d.IsDocked)));
+        vessel.DockedInId is null && vessel.LandingPad is null && (vessel.Type is "Station" or "Base" || DockedCraft.IsStack(vessel));
 }

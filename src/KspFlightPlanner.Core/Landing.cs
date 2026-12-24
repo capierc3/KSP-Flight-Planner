@@ -195,14 +195,15 @@ public static class Landing
     }
 
     /// <summary>
-    /// Spots to land at on <paramref name="body"/>, the ones you most likely want first: from the save its landed craft
-    /// (bases, probes, rovers), flags and custom (KerbNet) waypoints, then <paramref name="more"/> (the ore survey's best
+    /// Spots to land at on <paramref name="body"/>, the ones you most likely want first: from the save its landing pads (the
+    /// free ones first, at their decks' height), its landed craft (bases, probes, rovers), flags and custom (KerbNet) waypoints, then <paramref name="more"/> (the ore survey's best
     /// spots), then the body's wiki landmarks. Debris and the loose parts of a deployed science station are left out
     /// (the station's control unit stays in): they'd crowd the list.
     /// </summary>
     /// <param name="landmarks">The landmarks to list (the survey's view: hidden ones left out); the body's own when null.</param>
     public static IReadOnlyList<LandingTarget> Targets(CelestialBody body, KspSave? save, IEnumerable<LandingTarget>? more = null, IReadOnlyList<Landmark>? landmarks = null)
     {
+        var pads = new List<(bool Taken, int Number, LandingTarget Target)>();
         var craft = new List<LandingTarget>();
         var flags = new List<LandingTarget>();
         var waypoints = new List<LandingTarget>();
@@ -213,6 +214,12 @@ public static class Landing
                 if (v.Situation is not ("LANDED" or "SPLASHED") || v.Orbit?.BodyName != body.Name
                     || v.Type is "Debris" or "DeployedSciencePart"
                     || !double.IsFinite(v.LatitudeDeg) || !double.IsFinite(v.LongitudeDeg)) continue;
+                if (v.LandingPad is { } pad)
+                {
+                    var target = new LandingTarget(v.Name, PadSource, pad.LatitudeDeg, pad.LongitudeDeg, pad.DeckHeightM);
+                    pads.Add((PadOccupant(body, save, target) is not null, pad.Number, target));
+                    continue;
+                }
                 var isFlag = v.Type == "Flag";
                 (isFlag ? flags : craft).Add(new LandingTarget(v.Name, isFlag ? "Flag" : "Landed craft", v.LatitudeDeg, v.LongitudeDeg,
                     double.IsFinite(v.AltitudeM) ? v.AltitudeM : null));
@@ -221,8 +228,44 @@ public static class Landing
                 .Select(w => new LandingTarget(w.Name, "KerbNet waypoint", w.LatitudeDeg, w.LongitudeDeg)));
         }
         var marks = (landmarks ?? body.Landmarks).Select(m => new LandingTarget(m.Name, "Landmark", m.LatitudeDeg, m.LongitudeDeg));
-        return [.. craft, .. flags, .. waypoints, .. more ?? [], .. marks];
+        return [.. pads.OrderBy(p => p.Taken).ThenBy(p => p.Number).ThenBy(p => p.Target.Name, StringComparer.OrdinalIgnoreCase).Select(p => p.Target), .. craft, .. flags, .. waypoints, .. more ?? [], .. marks];
     }
+
+    /// <summary>A landing pad part's <see cref="LandingTarget.Source"/>: its ground height is its deck's (docs/LANDING-PAD.md).</summary>
+    public const string PadSource = "Unfolded pad";
+
+    /// <summary>The craft standing on a landing pad as the save has it, or null (not a pad, or nobody on it).</summary>
+    public static SavedVessel? PadOccupant(CelestialBody body, KspSave? save, LandingTarget target) =>
+        target.Source != PadSource || target.GroundHeightM is not { } deck ? null
+        : save?.Vessels.FirstOrDefault(v => v.Situation is "LANDED" or "SPLASHED" && v.Orbit?.BodyName == body.Name && v.Type is not ("Flag" or "EVA")
+            && v.LandingPad is null && v.AltitudeM > deck - 0.5 && v.AltitudeM < deck + 80
+            && SurfaceDistance(body.EquatorialRadiusM, v.LatitudeDeg, v.LongitudeDeg, target.LatitudeDeg, target.LongitudeDeg) < SavedLandingPad.RadiusM);
+
+    /// <summary>How far a pad reaches for its base (m), as the add-on's Pads.BaseRangeM.</summary>
+    public const double PadBaseRangeM = 200;
+
+    /// <summary>
+    /// The base an unfolded landing pad belongs to, by the add-on's rule: the one stored with it while that's in reach, else
+    /// the nearest landed craft of type Base within 200 m. Null for none, or for a craft that isn't a pad.
+    /// </summary>
+    public static SavedVessel? PadBase(CelestialBody body, KspSave save, SavedVessel padCraft)
+    {
+        if (padCraft.LandingPad is not { } pad) return null;
+        var near = save.Vessels
+            .Where(v => v.Type == "Base" && v.LandingPad is null && v.Situation is "LANDED" or "SPLASHED" && v.Orbit?.BodyName == body.Name)
+            .Select(v => (Base: v, M: SurfaceDistance(body.EquatorialRadiusM, v.LatitudeDeg, v.LongitudeDeg, pad.LatitudeDeg, pad.LongitudeDeg)))
+            .Where(x => x.M <= PadBaseRangeM).OrderBy(x => x.M).Select(x => x.Base).ToList();
+        return near.FirstOrDefault(v => pad.BaseId.Length > 0 && v.PersistentId == pad.BaseId) ?? near.FirstOrDefault();
+    }
+
+    /// <summary>The unfolded landing pads belonging to a base, by number.</summary>
+    public static IReadOnlyList<SavedVessel> PadsOf(CelestialBody body, KspSave save, SavedVessel home) =>
+        save.Vessels.Where(v => v.LandingPad is not null && v.Situation is "LANDED" or "SPLASHED" && v.Orbit?.BodyName == body.Name && PadBase(body, save, v)?.Id == home.Id)
+            .OrderBy(v => v.LandingPad!.Number).ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Who is on a pad, as the save has it.</summary>
+    public static SavedVessel? OnPad(CelestialBody body, KspSave save, SavedVessel padCraft) => padCraft.LandingPad is not { } pad ? null
+        : PadOccupant(body, save, new LandingTarget(padCraft.Name, PadSource, pad.LatitudeDeg, pad.LongitudeDeg, pad.DeckHeightM));
 
     /// <summary>Distance along the surface between two spots (haversine, §1.9).</summary>
     public static double SurfaceDistance(double radius, double lat1Deg, double lon1Deg, double lat2Deg, double lon2Deg)

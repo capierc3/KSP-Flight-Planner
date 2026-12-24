@@ -86,7 +86,7 @@ namespace KspFlightPlanner.Traffic
             var routes = TrafficScenario.Instance?.Routes ?? new List<Route>();
             var posts = KerbinResourcesScenario.Instance?.Duty.OnDuty.Where(s => !s.AtKsc).Select(s => s.PostId).ToList() ?? new List<uint>();
             bool Counts(uint id, string name, VesselType type) =>
-                type == VesselType.Station || posts.Contains(id) || routes.Any(r => r.State != RouteState.Stopped && (r.TargetId == id || r.TargetName == name));
+                type == VesselType.Station || type == VesselType.Base && LandingPad.Pads.All().Any(p => p.BaseId == id) || posts.Contains(id) || routes.Any(r => r.State != RouteState.Stopped && (r.TargetId == id || r.TargetName == name));
             var list = new List<KeyValuePair<uint, string>>();
             if (FlightGlobals.Vessels != null && FlightGlobals.Vessels.Count > 0)
             {

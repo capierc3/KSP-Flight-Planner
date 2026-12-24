@@ -202,7 +202,7 @@ public sealed partial class FromHereViewModel : ObservableObject
             return;
         }
         var owner = save.Vessels
-            .Where(v => v.Situation is "LANDED" or "SPLASHED" && v.Orbit?.BodyName == body.Name && v.Type is not ("Flag" or "Debris" or "DeployedSciencePart")
+            .Where(v => v.Situation is "LANDED" or "SPLASHED" && v.Orbit?.BodyName == body.Name && v.Type is not ("Flag" or "Debris" or "DeployedSciencePart") && v.LandingPad is null
                         && double.IsFinite(v.LatitudeDeg) && double.IsFinite(v.LongitudeDeg))
             .Select(v => (v, d: Landing.SurfaceDistance(body.EquatorialRadiusM, lat, lon, v.LatitudeDeg, v.LongitudeDeg)))
             .Where(x => x.d <= SpotOwnerM)
@@ -1094,8 +1094,10 @@ public sealed partial class FromHereViewModel : ObservableObject
         ResultText = $"{Format.Speed0(option.DeltaV)} + {Format.Speed0(margin)} to fly the braking and touchdown = {Format.Speed0(option.DeltaV + margin)} for Traffic Control" +
                      $" · lands {_calendar.FormatDate(option.LandingUt)} at {site.Target.Name}, " +
                      $"coming in {(option.Northbound ? "northbound" : "southbound")}" +
-                     (site.GroundHeightM is { } g ? $" · ground {g:#,0} m{(site.GroundFromBake ? " (from the bake)" : "")}" : "");
+                     (site.GroundHeightM is { } g ? $" · {(IsPad(site.Target) ? "pad deck" : "ground")} {g:#,0} m{(site.GroundFromBake ? " (from the bake)" : "")}" : "");
         var notes = option.Warnings.ToList();
+        if (Landing.PadOccupant(site.Body, _sync.Save, site.Target) is { } on)
+            notes.Add($"{on.Name} is on {site.Target.Name} (as of the last save): if it's still there, Traffic Control lands beside the pad.");
         if (FuelNote() is { } fuel) notes.Add(fuel);
         else if (ActiveReport() is { FullThrustKn: > 0 } report && report.DeltaVVacuum < option.DeltaV + margin)
             notes.Add($"{ShipName() ?? "The craft"} has {Format.Speed0(report.DeltaVVacuum)} left: enough for the burns, but Traffic Control won't fly the landing " +
@@ -1118,16 +1120,19 @@ public sealed partial class FromHereViewModel : ObservableObject
         if (key == _spotsFor) return;
         var bodyChanged = key.Item1 != _spotsFor.Body;
         _spotsFor = key;
-        // A base's saved landing spot first: where its craft come down (docs/SURFACE-TRAFFIC.md "Landing spots").
+        // Landing pads first (docs/LANDING-PAD.md), then a base's saved landing spots: where its craft come down
+        // (docs/SURFACE-TRAFFIC.md "Landing spots").
+        var known = body is null ? [] : Landing.Targets(body, _sync.Save, SurveySpots?.Invoke(body.Name), VisibleLandmarks?.Invoke(body));
         Spots = body is null ? [] : [.. _askedSpot is { } asked && asked.BodyName == body.Name ? [asked.Target] : Array.Empty<LandingTarget>(),
-            .. Profiles?.LandingSpots(body.Name) ?? [], .. Landing.Targets(body, _sync.Save, SurveySpots?.Invoke(body.Name), VisibleLandmarks?.Invoke(body))];
+            .. known.Where(IsPad), .. Profiles?.LandingSpots(body.Name) ?? [], .. known.Where(s => !IsPad(s))];
         OnPropertyChanged(nameof(Spots));
         var keep = !bodyChanged && _spot is { } current ? Spots.FirstOrDefault(s => s.Name == current.Name && s.Source == current.Source) : null;
         // A spot asked for by another pane stays picked while it's the one on show, whatever is targeted in KSP.
         if (keep is not null && keep == _askedSpot?.Target) return;
-        var pick = (target is null ? null : Spots.FirstOrDefault(s => s.Source == "Landing pad" && s.Name.StartsWith(target + " · ", StringComparison.Ordinal)))
+        var pick = (target is null ? null : Spots.FirstOrDefault(s => IsPad(s) && (s.Name == target || s.Name.StartsWith(target + " Pad ", StringComparison.Ordinal))))
+                   ?? (target is null ? null : Spots.FirstOrDefault(s => s.Source == "Landing pad" && s.Name.StartsWith(target + " · ", StringComparison.Ordinal)))
                    ?? Spots.FirstOrDefault(s => s.Name == target && s.Source is "Flag" or "Landed craft")
-                   ?? keep ?? Spots.FirstOrDefault(s => s.Source == "Landing pad") ?? Spots.FirstOrDefault(s => s.Source == "Flag") ?? Spots.FirstOrDefault();
+                   ?? keep ?? Spots.FirstOrDefault(IsPad) ?? Spots.FirstOrDefault(s => s.Source == "Landing pad") ?? Spots.FirstOrDefault(s => s.Source == "Flag") ?? Spots.FirstOrDefault();
         if (pick is null || pick == _spot) return;
         if (Burns.Count > 0)
         {
@@ -1137,6 +1142,8 @@ public sealed partial class FromHereViewModel : ObservableObject
         }
         SelectedSpot = pick;
     }
+
+    private static bool IsPad(LandingTarget spot) => spot.Source == Landing.PadSource;
 
     /// <summary>The craft being flown as the save last recorded it (its parts, fuel and engines), if it's in the save.</summary>
     private VesselReport? ActiveReport()

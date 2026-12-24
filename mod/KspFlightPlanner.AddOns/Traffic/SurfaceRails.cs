@@ -237,6 +237,27 @@ namespace KspFlightPlanner.Traffic
         /// <summary>Come down mid-descent, nobody near any more: set down from where it is now.</summary>
         internal static void FinishDescent(Route route, Vessel ship, double now) => SetDown(route, ship, now);
 
+        /// <summary>
+        /// The pad a landing comes down on, or null for bare ground. With another craft standing on it, the landing is moved
+        /// to clear ground beside it. Settled once, as the descent (or the setting down) starts.
+        /// </summary>
+        internal static LandingPad.Pad PadFor(Route route, Vessel ship)
+        {
+            LandingPad.Pads.Changed();
+            var pad = LandingPad.Pads.At(ship.mainBody, route.LandLat, route.LandLon);
+            if (pad == null) return null;
+            var on = LandingPad.Pads.On(pad, ship.persistentId);
+            if (on == null)
+            {
+                route.LandLat = pad.Lat;
+                route.LandLon = pad.Lon;
+                return pad;
+            }
+            LandingPad.Pads.Beside(pad, ship.persistentId, out route.LandLat, out route.LandLon);
+            TrafficScenario.Note(route, pad.Name + " is taken by " + on.Name + ": landing on the ground beside it.", true);
+            return null;
+        }
+
         private static void SetDown(Route route, Vessel ship, double ut)
         {
             var orbit = ship.orbitDriver.orbit;
@@ -245,7 +266,9 @@ namespace KspFlightPlanner.Traffic
             // falling from its height to the ground at the spot.
             var r = orbit.getRelativePositionAtUT(ut).magnitude;
             var speed = orbit.getOrbitalVelocityAtUT(ut).magnitude;
-            var ground = body.TerrainAltitude(route.LandLat, route.LandLon);
+            // Onto a pad's deck when there's one at the spot (docs/LANDING-PAD.md "Landing on it").
+            var pad = PadFor(route, ship);
+            var ground = pad?.DeckAlt ?? body.TerrainAltitude(route.LandLat, route.LandLon);
             var height = Math.Max(0, r - body.Radius - ground);
             var g = body.gravParameter / (r * r);
             var need = (speed + Math.Sqrt(2 * g * height)) * (1 + LandShare) + LandMarginMs;
@@ -258,7 +281,8 @@ namespace KspFlightPlanner.Traffic
             var got = Ships.Burn(ship, engine, need, out var used);
             if (got < need - 0.5)
                 TrafficScenario.Note(route, "Landed on its last drops: braking and touchdown took " + need.ToString("0") + " m/s and it had " + got.ToString("0") + ".", true);
-            PlaceLanded(ship, body, route.LandLat, route.LandLon, route.LandHeightM > 0 ? route.LandHeightM : Math.Max(2, Ships.Size(ship) * 0.6));
+            PlaceLanded(ship, body, route.LandLat, route.LandLon, ground, route.LandHeightM > 0 ? route.LandHeightM : Math.Max(2, Ships.Size(ship) * 0.6));
+            LandingPad.Pads.Changed();
             TrafficScenario.Landed(route);
             TrafficScenario.Note(route, "Landed at " + body.bodyName + " " + route.TargetName + " (on rails: braking and touchdown " + got.ToString("0") + " m/s, used " + used + "); " +
                                         Ships.Mass(ship).ToString("0.00") + " t left.", true);
@@ -458,12 +482,13 @@ namespace KspFlightPlanner.Traffic
 
         /// <summary>
         /// Puts a craft nobody is near down on the ground at a spot: landed, upright (its long axis along the local up),
-        /// its root <paramref name="height"/> over the ground, legs down and wheel brakes on; the save's copy too.
+        /// its root <paramref name="height"/> over <paramref name="ground"/> (the ground's height there, or a pad's deck), legs down and wheel brakes on; the save's copy too.
         /// </summary>
-        internal static void PlaceLanded(Vessel ship, CelestialBody body, double lat, double lon, double height)
+        internal static void PlaceLanded(Vessel ship, CelestialBody body, double lat, double lon, double ground, double height)
         {
             if (ship.loaded && !ship.packed) ship.GoOnRails();
-            var alt = body.TerrainAltitude(lat, lon) + height + SetDownGapM;
+            var alt = ground + height + SetDownGapM;
+            var overTerrain = (float)(alt - body.TerrainAltitude(lat, lon)); // on a pad, more than its own height
             var up = (body.GetWorldSurfacePosition(lat, lon, alt) - body.position).normalized;
             var world = Quaternion.FromToRotation(Vector3.up, (Vector3)up);
             var srf = Quaternion.Inverse(body.bodyTransform.rotation) * world;
@@ -474,7 +499,7 @@ namespace KspFlightPlanner.Traffic
             ship.latitude = lat;
             ship.longitude = lon;
             ship.altitude = alt;
-            ship.heightFromTerrain = (float)(height + SetDownGapM);
+            ship.heightFromTerrain = overTerrain;
             ship.srfRelRotation = srf;
             ship.orbitDriver.updateMode = OrbitDriver.UpdateMode.IDLE;
             ship.SetPosition(body.GetWorldSurfacePosition(lat, lon, alt));
@@ -490,7 +515,7 @@ namespace KspFlightPlanner.Traffic
                 pv.latitude = lat;
                 pv.longitude = lon;
                 pv.altitude = alt;
-                pv.height = (float)(height + SetDownGapM);
+                pv.height = overTerrain;
                 pv.rotation = srf;
             }
         }

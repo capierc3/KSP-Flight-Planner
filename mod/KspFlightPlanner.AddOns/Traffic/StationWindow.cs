@@ -286,7 +286,7 @@ namespace KspFlightPlanner.Traffic
             if (_budget != null && (v.Power.Cores.Count > 0 || v.Power.Radiators.Count > 0) && Section("Heat", v))
                 PowerView.DrawHeat(_budget, v.Power, null, r => r.On, null);
             if (v.Supplies.Count > 0 && Section("Supplies", v)) DrawSupplies(v);
-            if (v.Crafts.Count() > 1 && Section("Fuel (Refueler)", v)) _fuel.Draw(v.Id);
+            if ((v.Crafts.Count() > 1 || LandingPad.Pads.CraftAt(v.Id).Count > 0) && Section("Fuel (Refueler)", v)) _fuel.Draw(v.Id);
             GUILayout.EndScrollView();
             if (_note.Length > 0) GUILayout.Label(_note, Wrap());
         }

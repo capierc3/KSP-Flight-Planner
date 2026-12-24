@@ -6,6 +6,7 @@
       Traffic/             Traffic Controller: flies routes and directs station traffic (kRPC "PlannerTraffic")
       Refueler/            moves fuel between a docked craft and the station's tanks
       KerbinResources/     Kerbin Resources: every kerbal's flights, the player's and the routes' (kRPC "PlannerCrew")
+      LandingPad/          a landing pad part: a crate that unfolds level on its legs and paints its own markings
       PowerHeat/           power through the night and core heat: the editor's Power & Heat window, the Station window's sections
       (Dispatch, an idea)  will run routes by itself: loops, triggers, crew rotation
     kRPC loads it from GameData like its own services, so it needs kRPC installed.
@@ -32,6 +33,7 @@
     <Reference Include="Assembly-CSharp" HintPath="$(KspManaged)\Assembly-CSharp.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(KspManaged)\UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(KspManaged)\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(KspManaged)\UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="UnityEngine.AnimationModule" HintPath="$(KspManaged)\UnityEngine.AnimationModule.dll" Private="false" />
     <Reference Include="UnityEngine.IMGUIModule" HintPath="$(KspManaged)\UnityEngine.IMGUIModule.dll" Private="false" />
     <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(KspManaged)\UnityEngine.TextRenderingModule.dll" Private="false" />
@@ -42,6 +44,8 @@
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(InstallDir)" />
     <Copy SourceFiles="Traffic/TrafficPorts.cfg" DestinationFolder="$(KspDir)\GameData\KspFlightPlanner" />
     <Copy SourceFiles="KerbinResources/KerbinResources.cfg" DestinationFolder="$(KspDir)\GameData\KspFlightPlanner" />
+    <Copy SourceFiles="LandingPad/padCrate.cfg;LandingPad/padCrate.mu;LandingPad/padCrate.png" DestinationFolder="$(KspDir)\GameData\KspFlightPlanner\LandingPad" />
+    <Copy SourceFiles="LandingPad/PluginData/deck.png;LandingPad/PluginData/ramp.png;LandingPad/PluginData/steel.png;LandingPad/PluginData/letters.png;LandingPad/PluginData/letters.txt" DestinationFolder="$(KspDir)\GameData\KspFlightPlanner\LandingPad\PluginData" />
     <!-- Old names, from before the add-ons were renamed: left in place, KSP would load both DLLs (two of every kRPC service). -->
     <Delete Files="$(KspDir)\GameData\KspFlightPlanner\HaulerPorts.cfg;$(InstallDir)\KspFlightPlanner.Survey.dll" />
     <Message Importance="high" Text="Installed $(TargetFileName) into $(InstallDir) and TrafficPorts.cfg (needs ModuleManager). Restart KSP to load it." />

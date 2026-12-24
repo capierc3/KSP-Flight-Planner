@@ -140,7 +140,7 @@ public sealed class RefuelPieceRow(StationViewModel owner, RefuelPiece piece, st
     internal void PumpingChanged() => OnPropertyChanged(nameof(CanTick));
 
     public string Name => piece.Name;
-    public string Type => role ?? piece.Type;
+    public string Type => (role ?? piece.Type) + (piece.PadNumber is { } pad ? $", on pad {pad}" : "");
     public bool IsCraft => !piece.IsStation;
     public string DeltaV => IsCraft ? Units.Dv(piece.DeltaV) : "";
     public string Fuel => StationViewModel.Short(piece.Fuel);
@@ -154,10 +154,11 @@ public sealed class RefuelPieceRow(StationViewModel owner, RefuelPiece piece, st
         set { if (value != piece.IsStation) owner.SetStationTank(piece.Name, value); }
     }
 
-    public bool CanTick => !owner.IsPumping && piece.Through.Length > 0; // the core is always the station's
+    public bool CanTick => !owner.IsPumping && piece.PadNumber is null && piece.Through.Length > 0; // the core is always the station's
 
     /// <summary>What the tick means for this row.</summary>
     public string TickNote => piece.Through.Length == 0 ? "The station's own tanks, its modules' included: always used."
+        : piece.PadNumber is not null ? "Standing on one of its landing pads: a craft of its own, to fill or unload through the pad's fuel line."
         : IsStationTank ? "Ticked: this craft's tanks count as the station's, so a fill can take from them. Untick to fill or unload it instead."
         : "Unticked: a craft of its own, to fill or unload. Tick to use its tanks as the station's.";
 }
@@ -231,7 +232,7 @@ public sealed class StationViewModel : ObservableObject
             var r = report(p);
             var at = ports.FirstOrDefault(x => x.Piece == p.Name && x.IsDocked);
             var crew = p.Craft.Crew.ToList();
-            return new ParkedRow(p.Name, at is null ? "?" : $"{at.DockedPiece} ({at.Size})",
+            return new ParkedRow(p.Name, at is null ? (p.Docked?.ByHose == true ? "KAS hose" : "?") : $"{at.DockedPiece} ({at.Size})",
                 r.Engines.Any(e => e.CountedForDeltaV) ? Units.Dv(r.DeltaVVacuum) : "—", Short(FuelOf(p.Craft)),
                 crew.Count == 0 ? "—" : string.Join(", ", crew));
         }).ToList();
@@ -334,8 +335,8 @@ public sealed class StationViewModel : ObservableObject
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
 
     public string JobText => _live?.Job is not { } job ? "" :
-        $"{(job.Unload ? $"Unloading {job.Craft} into the station, keeping {job.KeepDv:N0} m/s" + (job.KeepMono > 0 ? $" and {job.KeepMono:N0} monopropellant" : "") : $"Filling {job.Craft} from the station")}: " +
-        $"{job.KgLeft:N0} kg to go" + (job.SecondsLeft is { } s ? $", about {Units.Duration(s)} at {job.PumpKgS:0.#} kg/s (game time)" : "") +
+        $"{(job.Unload ? $"Unloading {job.Craft} into the station, keeping {job.KeepDv:N0} m/s" + (job.KeepMono > 0 ? $" and {job.KeepMono:N0} monopropellant" : "") : job.Doing.Length > 0 ? $"Filling {job.Craft} on its pad, {job.Doing}" : $"Filling {job.Craft} from the station")}: " +
+        $"{job.KgLeft:N0} kg to go" + (job.SecondsLeft is { } s ? $", about {Units.Duration(s)} at {job.PumpKgS:0.##} kg/s (game time)" : "") +
         ". It carries on with the app closed, on rails and through time warp.";
 
     public RelayCommand StartCommand { get; }

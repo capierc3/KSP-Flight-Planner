@@ -47,6 +47,17 @@ namespace KspFlightPlanner.Refueler
         /// <summary>The docking port this piece joined the stack by (its own side): its node type and part title. Null for the root piece.</summary>
         internal string PortType, PortTitle;
 
+        /// <summary>Joined by a KAS hose, not a docking port: the flight id of its part at the join. 0 otherwise.</summary>
+        internal uint HosePartId;
+
+        /// <summary>
+        /// A craft of its own standing on one of the base's landing pads, joined by the pad's fuel line and nothing else: the
+        /// pad's number, and the craft's name for the player ("STOT-01, on pad 1"). docs/LANDING-PAD.md "The fuel line".
+        /// </summary>
+        internal bool OnPad;
+        internal int PadNumber;
+        internal string Label => OnPad ? Name + ", on pad " + PadNumber : Name;
+
         internal bool HasCommand, HasEngine;
 
         /// <summary>The planner's rule (DockedPiece.IsCraftByDefault): a ship, lander, rover or plane with a command part and an engine.</summary>
@@ -54,7 +65,7 @@ namespace KspFlightPlanner.Refueler
             (Type == VesselType.Ship || Type == VesselType.Lander || Type == VesselType.Rover || Type == VesselType.Plane) && HasCommand && HasEngine;
 
         /// <summary>Part of the station (its fuel is the station's), by the player's mark when there is one, else the rule.</summary>
-        internal bool IsStation => FuelTransfer.StationMark(Name) ?? !IsCraftByDefault;
+        internal bool IsStation => !OnPad && (FuelTransfer.StationMark(Name) ?? !IsCraftByDefault);
 
         /// <summary>Its unlocked tanks, every resource. Looked up again each time: KSP rebuilds saved parts when a stack loads or unloads.</summary>
         internal List<FuelTank> Tanks()
@@ -112,12 +123,28 @@ namespace KspFlightPlanner.Refueler
             if (v != null)
             {
                 stackName = v.vesselName;
-                return Pieces(v);
+                return WithPads(stackId, Pieces(v));
             }
             var pv = HighLogic.CurrentGame?.flightState?.protoVessels?.FirstOrDefault(p => p != null && p.persistentId == stackId);
             if (pv == null) return new List<StackPiece>();
             stackName = pv.vesselName;
-            return Pieces(pv);
+            return WithPads(stackId, Pieces(pv));
+        }
+
+        /// <summary>The stack's own pieces, then the craft standing on its landing pads, each a piece of its own.</summary>
+        private static List<StackPiece> WithPads(uint stackId, List<StackPiece> pieces)
+        {
+            if (pieces.Count == 0) return pieces;
+            foreach (var at in LandingPad.Pads.CraftAt(stackId))
+            {
+                var craft = at.Value;
+                var piece = new StackPiece { Name = craft.Name, Type = craft.Type, OnPad = true, PadNumber = at.Key.Number, PortTitle = "pad " + at.Key.Number + "'s fuel line" };
+                if (pieces.Any(p => p.Name == piece.Name)) piece.Name += " (pad " + at.Key.Number + ")";
+                if (craft.Vessel != null && craft.Vessel.loaded) piece.Parts.AddRange(craft.Vessel.parts);
+                else if (craft.Saved != null) piece.Saved.AddRange(craft.Saved.protoPartSnapshots);
+                pieces.Add(piece);
+            }
+            return pieces;
         }
 
         /// <summary>The stack's pieces, from its parts when it's loaded and its saved parts when it isn't.</summary>
@@ -130,7 +157,7 @@ namespace KspFlightPlanner.Refueler
 
         /// <summary>
         /// A loaded stack split back into the vessels that docked to make it, the way the planner does
-        /// (DockedCraft.Pieces): the part tree cut at every docked pair of ports. The piece with the root part comes
+        /// (DockedCraft.Pieces): the part tree cut at every docked pair of ports and every hose (<see cref="Hoses"/>). The piece with the root part comes
         /// first and carries the stack's name; the others are named by their own port.
         /// </summary>
         private static List<StackPiece> LoadedPieces(Vessel stack)
@@ -163,9 +190,15 @@ namespace KspFlightPlanner.Refueler
                         };
                         pieces.Add(into);
                     }
+                    else if (Hoses.Join(child, part, out var hoseName, out var hoseType))
+                    {
+                        into = new StackPiece { Name = string.IsNullOrEmpty(hoseName) ? Hoses.Unnamed : hoseName, Type = hoseType, PortTitle = "KAS hose", HosePartId = child.flightID };
+                        pieces.Add(into);
+                    }
                     todo.Push(new KeyValuePair<Part, StackPiece>(child, into));
                 }
             }
+            Hoses.NameApart(pieces);
             return pieces;
         }
 
@@ -182,6 +215,14 @@ namespace KspFlightPlanner.Refueler
                     return node.otherNode;
             return null;
         }
+
+        /// <summary>
+        /// A stack that has just loaded: a port is docked to a part of it but hasn't found that part's port yet (KSP does it a
+        /// moment after loading, ModuleDockingNode.lateFSMStart). Until then <see cref="LoadedPieces"/> takes the docked craft for the station.
+        /// </summary>
+        internal static bool PortsSettling(Vessel stack) =>
+            stack.parts.Any(p => p.FindModulesImplementing<ModuleDockingNode>().Any(n =>
+                n.otherNode == null && Docked(n.state) && n.dockedPartUId != 0 && stack.parts.Any(o => o.flightID == n.dockedPartUId)));
 
         private static bool Docked(string state) => state != null && state.StartsWith("Docked", StringComparison.Ordinal);
 
@@ -244,9 +285,15 @@ namespace KspFlightPlanner.Refueler
                         };
                         pieces.Add(into);
                     }
+                    else if (Hoses.Join(child, pp, out var hoseName, out var hoseType))
+                    {
+                        into = new StackPiece { Name = string.IsNullOrEmpty(hoseName) ? Hoses.Unnamed : hoseName, Type = hoseType, PortTitle = "KAS hose", HosePartId = child.flightID };
+                        pieces.Add(into);
+                    }
                     todo.Push(new KeyValuePair<int, StackPiece>(c, into));
                 }
             }
+            Hoses.NameApart(pieces);
             return pieces;
         }
 
@@ -282,6 +329,11 @@ namespace KspFlightPlanner.Refueler
             var s = RefuelerSettings.Current;
             var type = (piece?.PortType ?? "").ToLowerInvariant();
             var title = piece?.PortTitle ?? "its docking port";
+            if (piece != null && (piece.HosePartId != 0 || piece.OnPad))
+            {
+                through = title;
+                return s.StandardKgS;
+            }
             if (type.Contains("size0"))
             {
                 through = title + " (Junior)";
@@ -336,6 +388,17 @@ namespace KspFlightPlanner.Refueler
                 moved += u * Density(Resources[i]);
             }
             return moved;
+        }
+
+        /// <summary>Puts new fuel (units) into tanks, each in proportion to its free room; what doesn't fit is left out.</summary>
+        internal static void Put(IList<FuelTank> to, string resource, double units)
+        {
+            Totals(to, resource, out var held, out var max);
+            var free = max - held;
+            if (free <= 0 || units <= 0) return;
+            var share = Math.Min(1, units / free);
+            foreach (var t in to)
+                if (t.Name == resource) t.Amount = Math.Min(t.Max, t.Amount + share * (t.Max - t.Amount));
         }
 
         /// <summary>

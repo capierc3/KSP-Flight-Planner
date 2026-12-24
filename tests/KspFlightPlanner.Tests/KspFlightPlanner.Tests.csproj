@@ -23,4 +23,10 @@
     <ProjectReference Include="..\..\src\KspFlightPlanner.Data\KspFlightPlanner.Data.csproj" />
   </ItemGroup>
 
+  <!-- Add-on code that needs no KSP, so it can be tested here. -->
+  <ItemGroup>
+    <Compile Include="..\..\mod\KspFlightPlanner.AddOns\LandingPad\PadGround.cs" Link="AddOns\PadGround.cs" />
+    <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Refueler\PadFill.cs" Link="AddOns\PadFill.cs" />
+  </ItemGroup>
+
 </Project>

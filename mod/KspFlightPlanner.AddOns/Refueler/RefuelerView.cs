@@ -54,7 +54,7 @@ namespace KspFlightPlanner.Refueler
             var pieces = Pieces(stackId);
             if (pieces.Count < 2)
             {
-                GUILayout.Label(stackId == 0 ? "No vessel." : "Nothing is docked to " + (_stackName ?? "it") + ".");
+                GUILayout.Label(stackId == 0 ? "No vessel." : "Nothing is docked to " + (_stackName ?? "it") + ", joined to it by a hose or standing on one of its landing pads.");
                 return;
             }
             var job = RefuelerScenario.Instance?.JobAt(stackId);
@@ -72,6 +72,11 @@ namespace KspFlightPlanner.Refueler
             GUILayout.Label("Station tanks (tick the parts whose fuel is the station's)");
             foreach (var piece in pieces)
             {
+                if (piece.OnPad)
+                {
+                    GUILayout.Label(piece.Label + FuelSummary(piece.Tanks()));
+                    continue;
+                }
                 GUI.enabled = !running;
                 var station = piece.IsStation;
                 var on = GUILayout.Toggle(station, " " + piece.Name + "  (" + piece.Type.ToString().ToLowerInvariant() + ")" + FuelSummary(piece.Tanks()));
@@ -101,7 +106,7 @@ namespace KspFlightPlanner.Refueler
             {
                 GUILayout.Label("Craft:");
                 foreach (var c in crafts)
-                    if (GUILayout.Toggle(_craft == c.Name, c.Name, GUI.skin.button)) _craft = c.Name;
+                    if (GUILayout.Toggle(_craft == c.Name, c.Label, GUI.skin.button)) _craft = c.Name;
             }
             var unload = moving ? job.Unload : _unload;
             var name = piece.Name;
@@ -121,11 +126,17 @@ namespace KspFlightPlanner.Refueler
                 GUILayout.Space(4);
             }
             GUILayout.Label("<b>" + name + " Δv:</b> " + piece.DeltaV().ToString("N0") + " m/s", Heading());
+            var filling = piece.OnPad && !unload;
             // The pump: its flow through the craft's port, and how long what's left takes at that rate (game time).
             var kgs = FuelTransfer.PumpKgS(piece, out var through);
             double.TryParse(moving ? job.KeepMono.ToString() : _keepMonoText, out var keepMonoNow);
             FuelTransfer.Movable(craft, station, unload, out var movable, unload ? Math.Max(0, keepMonoNow) : 0);
-            GUILayout.Label("<b>Pump:</b> " + kgs.ToString("0.#") + " kg/s through " + through +
+            var made = filling ? scenario?.MadeAt(stackId) : null;
+            if (filling)
+                GUILayout.Label(moving
+                    ? "<b>Pad line:</b> " + (job.Doing.Length > 0 ? job.Doing : "starting") + (job.KgS > 0 ? ", " + job.KgS.ToString("0.##") + " kg/s; full in about " + KSPUtil.PrintTimeCompact(RefuelerScenario.RoomTons(piece) * 1000 / job.KgS, false) : "")
+                    : "<b>Pad line:</b> " + (made == null ? "what the base makes isn't measured yet" : !made.Works ? "the base isn't making fuel: only what's in its tanks" : "the drills bring up " + made.OreS.ToString("0.###") + " ore/s; it's filled as the base makes fuel, till it's full"), RichWrap());
+            else GUILayout.Label("<b>Pump:</b> " + kgs.ToString("0.#") + " kg/s through " + through +
                             (movable > 1e-6 && kgs > 0 ? "; " + (movable * 1000).ToString("N0") + " kg to " + (unload ? "unload" : "fill") + ", " +
                                                          KSPUtil.PrintTimeCompact(movable * 1000 / kgs, false) + (moving ? " left" : " at this rate") : ""), RichWrap());
             if (!moving)
@@ -149,17 +160,29 @@ namespace KspFlightPlanner.Refueler
                 }
                 if (station.Count == 0) GUILayout.Label("Tick at least one station tank above.");
                 else if (scenario == null) GUILayout.Label("The Refueler isn't running in this scene.");
+                else if (scenario.WhyNotFill(stackId, piece, _unload) is string why) GUILayout.Label(why, Wrap());
                 else if (GUILayout.Button("Start"))
                 {
                     double.TryParse(_keepText, out var keep);
                     double.TryParse(_keepMonoText, out var keepMono);
-                    scenario.Start(stackId, _stackName, name, _unload, _unload ? Math.Max(0, keep) : 0, _unload ? Math.Max(0, keepMono) : 0);
+                    scenario.Start(stackId, _stackName, name, _unload, _unload ? Math.Max(0, keep) : 0, _unload ? Math.Max(0, keepMono) : 0, piece.OnPad);
                 }
             }
             else
             {
                 GUILayout.Label(unload ? "Unloading " + name + " to the station, keeping " + job.KeepDv.ToString("0") + " m/s" +
                                          (job.KeepMono > 0 ? " and " + job.KeepMono.ToString("0") + " monopropellant" : "") + ". It carries on with this window closed, on rails too." : "Filling " + name + ". It carries on with this window closed, on rails too.", Wrap());
+                // Always one button here, so a frame's layout and repaint match while the time runs down or a warp starts.
+                var rate = filling ? job.KgS : kgs;
+                var seconds = rate > 0 ? (filling ? RefuelerScenario.RoomTons(piece) : movable) * 1000 / rate : 0;
+                var warping = TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0;
+                GUI.enabled = warping || TimeWarp.fetch != null && scenario != null && seconds > 5;
+                if (GUILayout.Button(warping ? "Stop warping" : "Warp to when it's done" + (seconds > 5 ? " (" + KSPUtil.PrintTimeCompact(seconds, false) + ")" : "")))
+                {
+                    if (warping) RefuelerScenario.StopWarp();
+                    else scenario.WarpToDone(job, seconds);
+                }
+                GUI.enabled = true;
                 if (GUILayout.Button("Stop")) scenario?.Stop(stackId, "Stopped.");
             }
             var note = moving ? null : scenario?.NoteAt(stackId);

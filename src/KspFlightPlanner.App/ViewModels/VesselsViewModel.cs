@@ -4,6 +4,7 @@ using System.Windows.Input;
 using KspFlightPlanner.App.Services;
 using KspFlightPlanner.Core;
 using KspFlightPlanner.Core.Ksp;
+using KspFlightPlanner.Core.Models;
 using KspFlightPlanner.Data;
 
 namespace KspFlightPlanner.App.ViewModels;
@@ -275,6 +276,10 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
         return new VesselDetailViewModel(vessel, _sync.Save!.Ut, _sync.Parts.Catalog, radius, FlightsOf(vessel), piece is null ? null : stack!.Name,
             _profiles, _sync.Save.Title, stationOnly)
         {
+            BuiltPads = orbited is null || vessel.DockedInId is not null ? [] : Landing.PadsOf(orbited, _sync.Save, vessel)
+                .Select(p => new BuiltPadRow(p.Name, Units.LatLon(p.LandingPad!.LatitudeDeg, p.LandingPad.LongitudeDeg),
+                    $"{Landing.SurfaceDistance(orbited.EquatorialRadiusM, p.LandingPad.LatitudeDeg, p.LandingPad.LongitudeDeg, vessel.LatitudeDeg, vessel.LongitudeDeg):#,0} m from the base · {PadState(p)}",
+                    new RelayCommand(() => SelectVessel(p.Id)))).ToList(),
             OpenLogCommand = new RelayCommand<VesselFlightRow>(row => OpenLogRequested?.Invoke(row.Id)),
             RelayGroupName = relayRow?.Title,
             RelayGroupState = relayState is null ? null : $" · {relayState.Label}",
@@ -300,7 +305,8 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
                 : null,
             CanAskGame = () => Link is { IsConnected: true },
             MakeMissionCommand = vessel.Type is "Debris" or "Flag" or "SpaceObject" ? null : new RelayCommand(() => MakeMissionRequested?.Invoke(vessel.Id)),
-            DockedNote = piece is not null
+            DockedNote = PadBaseOf(vessel) is { } home ? $"One of {home.Name}'s landing pads · {PadState(vessel)}."
+                : piece is not null
                 ? $"Docked at {stack!.Name}. Its parts, fuel and engines are shown on their own, as they'll be once it undocks."
                 : _sync.DockedIn(vessel) is { Count: > 0 } pieces
                     ? $"Docked here: {string.Join(", ", pieces.Select(p => p.Name))}. Shown as the whole stack, as KSP flies it."
@@ -421,7 +427,12 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
                 OnPropertyChanged(nameof(RoleFilter));
             }
             // A vessel is listed if it or one of the craft docked into it fits the search and role.
-            var listed = shown.Where(v => Matches(v) || _sync.DockedIn(v).Any(p => Matches(p.Craft))).ToList();
+            // A base's landing pads go under the base, not in the list on their own (docs/LANDING-PAD.md).
+            var padsOf = shown.Where(v => v.LandingPad is not null).Select(v => (Pad: v, Base: PadBaseOf(v))).Where(x => x.Base is not null)
+                .GroupBy(x => x.Base!.Id).ToDictionary(g => g.Key, g => g.Select(x => x.Pad).OrderBy(p => p.LandingPad!.Number).ToList());
+            var joined = padsOf.Values.SelectMany(p => p).Select(p => p.Id).ToHashSet();
+            var listed = shown.Where(v => !joined.Contains(v.Id) && (Matches(v) || _sync.DockedIn(v).Any(p => Matches(p.Craft))
+                || padsOf.TryGetValue(v.Id, out var own) && own.Any(Matches))).ToList();
             var byRole = _groupBy == GroupByRole;
             var stored = _relayGroups?.GetAll() ?? [];
             var groups = byRole
@@ -461,6 +472,8 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
                         var docked = piece.IsCraft(_sync.EffectiveDockedChoice(piece.Name)) ? "docked craft" : "station part";
                         item.Children.Add(new VesselTreeItem(piece.Name, $"{RoleOf(piece.Craft)} · {docked}{pieceDv}", VesselProfiles.GlyphFor(RoleOf(piece.Craft)), piece.Craft));
                     }
+                    if (padsOf.TryGetValue(v.Id, out var pads))
+                        foreach (var pad in pads) item.Children.Add(new VesselTreeItem(pad.Name, $"Landing pad · {PadState(pad)}", VesselProfiles.GlyphFor(RoleOf(pad)), pad));
                     parent.Children.Add(item);
                 }
                 inFlight.Children.Add(head);
@@ -492,6 +505,15 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
         OnPropertyChanged(nameof(Empty));
         OnPropertyChanged(nameof(PartDataSummary));
     }
+
+    private CelestialBody? BodyOf(SavedVessel v) => v.Orbit?.BodyName is { } name && _sync.StockBodies().TryGetValue(name, out var body) ? body : null;
+
+    /// <summary>The base a landing pad belongs to, or null.</summary>
+    private SavedVessel? PadBaseOf(SavedVessel pad) => _sync.Save is { } save && BodyOf(pad) is { } body ? Landing.PadBase(body, save, pad) : null;
+
+    /// <summary>"free", or who is on it, as of the last save.</summary>
+    private string PadState(SavedVessel pad) =>
+        _sync.Save is { } save && BodyOf(pad) is { } body && Landing.OnPad(body, save, pad) is { } on ? $"{on.Name} is on it" : "free";
 
     /// <summary>When a renamed relay group has taken in another (or lost one), the group now holding its relays.</summary>
     private VesselTreeItem? GroupNowHolding(IEnumerable<VesselTreeItem> leaves)

@@ -80,6 +80,9 @@ public sealed record SavedVessel(string Id, string Name, string Type, string Sit
 
     public IEnumerable<string> Crew => Parts.SelectMany(p => p.Crew);
 
+    /// <summary>The landing pad it is, unfolded; null for any other craft.</summary>
+    public SavedLandingPad? LandingPad => Parts.Select(p => p.LandingPad).FirstOrDefault(p => p is not null);
+
     /// <summary>
     /// The names of the vessels docked together into this one, as its docking ports remember them: each port keeps the name
     /// of the vessel it came with, and KSP gives that name back on undocking. Includes this vessel's own name from before
@@ -112,6 +115,24 @@ public sealed record SavedDockingPort(string State, string DockedToUid, DockedVe
     public bool IsDocked => State.StartsWith("Docked", StringComparison.Ordinal) && DockedToUid is { Length: > 0 } and not "0";
 }
 
+/// <summary>
+/// A linked end of a KAS hose on a part: the part at the other end and, on the end with the reel, the vessels it joined
+/// (persistedSrcVesselInfo its own side's, persistedTgtVesselInfo the other's).
+/// </summary>
+public sealed record SavedHose(string LinkedToUid, DockedVesselInfo? OwnVessel, DockedVesselInfo? OtherVessel);
+
+/// <summary>
+/// An unfolded landing pad (docs/LANDING-PAD.md): its number, the middle of its deck, and the deck's top above the datum.
+/// </summary>
+public sealed record SavedLandingPad(int Number, double LatitudeDeg, double LongitudeDeg, double DeckHeightM)
+{
+    /// <summary>The deck's radius, and its thickness (the add-on's PadGround): the part's own height is the deck's middle.</summary>
+    public const double RadiusM = 8, ThicknessM = 0.3;
+
+    /// <summary>The persistent id of the base it's joined to, as the pad stored it; "" for none.</summary>
+    public string BaseId { get; init; } = "";
+}
+
 /// <summary>A part of a vessel in the save. <see cref="Name"/> matches <see cref="KspPart.Name"/> in the part catalog.</summary>
 /// <param name="MassT">The part's dry mass in tonnes, as the save records it.</param>
 public sealed record SavedPart(string Name, double MassT, IReadOnlyList<PartResource> Resources, IReadOnlyList<SavedEngineState> Engines,
@@ -131,6 +152,12 @@ public sealed record SavedPart(string Name, double MassT, IReadOnlyList<PartReso
 
     /// <summary>The part's docking ports (usually none, or one).</summary>
     public IReadOnlyList<SavedDockingPort> DockingPorts { get; init; } = [];
+
+    /// <summary>The part's linked KAS hose ends (usually none).</summary>
+    public IReadOnlyList<SavedHose> Hoses { get; init; } = [];
+
+    /// <summary>The part is a landing pad, unfolded (the add-on's ModuleFoldingLandingPad); null for anything else.</summary>
+    public SavedLandingPad? LandingPad { get; init; }
 
     /// <summary>
     /// For a docking port: which route craft the planner's add-on lets dock there (ModuleTrafficPort access: Any,
@@ -391,6 +418,7 @@ public static class KspSaveReader
             Number(o.GetValue("LPE")), Number(o.GetValue("MNA")), Number(o.GetValue("EPH")),
             int.TryParse(o.GetValue("REF"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) ? index : -1,
             o.GetValue("IDENT"));
+        var parts = WithStackLinks(v.GetNodes("PART").ToList());
         return new SavedVessel(v.GetValue("pid") ?? v.GetValue("persistentId") ?? "", v.GetValue("name") ?? "(unnamed)",
             v.GetValue("type") ?? "", v.GetValue("sit") ?? "", orbit)
         {
@@ -405,11 +433,11 @@ public static class KspSaveReader
             OreAbundance = v.GetNodes("PART").SelectMany(p => p.GetNodes("MODULE"))
                 .Where(m => m.GetValue("name") == "ModuleAsteroidResource" && m.GetValue("resourceName") == "Ore")
                 .Select(m => m.GetValue("abundance") is { } a ? Number(a) : double.NaN).Where(double.IsFinite).Cast<double?>().FirstOrDefault(),
-            Parts = WithStackLinks(v.GetNodes("PART").ToList()),
+            Parts = parts,
             DockedNames = v.GetNodes("PART").SelectMany(p => p.GetNodes("MODULE"))
                 .Where(m => m.GetValue("name") == "ModuleDockingNode" && (m.GetValue("state") ?? "").StartsWith("Docked", StringComparison.Ordinal))
                 .Select(m => m.GetNode("DOCKEDVESSEL")?.GetValue("vesselName"))
-                .OfType<string>().ToHashSet(),
+                .OfType<string>().Concat(DockedCraft.HoseNames(parts)).ToHashSet(),
             RootIndex = int.TryParse(v.GetValue("root"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var root) ? root : 0,
             LaunchUt = Number(v.GetValue("lct")),
             MissionTimeS = Number(v.GetValue("met")),
@@ -458,10 +486,31 @@ public static class KspSaveReader
                         ? new DockedVesselInfo(n, d.GetValue("vesselType") ?? "", d.GetValue("rootUId") ?? "")
                         : null))
                 .ToList(),
+            Hoses = ReadHoses(modules),
+            LandingPad = modules.FirstOrDefault(m => m.GetValue("name") == "ModuleFoldingLandingPad") is { } pad && Flag(pad, "unfolded")
+                         && Number(pad.GetValue("padLat")) is var padLat && Number(pad.GetValue("padLon")) is var padLon && Number(pad.GetValue("padAlt")) is var padAlt
+                         && double.IsFinite(padLat) && double.IsFinite(padLon) && double.IsFinite(padAlt)
+                ? new SavedLandingPad(Number(pad.GetValue("padNumber")) is var n1 && double.IsFinite(n1) ? (int)Math.Round(n1) : 0, padLat, padLon, padAlt + SavedLandingPad.ThicknessM / 2)
+                {
+                    BaseId = pad.GetValue("baseId") is { Length: > 0 } home and not "0" ? home : "",
+                }
+                : null,
             ModuleNames = modules.Select(m => m.GetValue("name")).OfType<string>().ToList(),
             TrafficAccess = modules.FirstOrDefault(m => m.GetValue("name") == "ModuleTrafficPort") is { } traffic ? traffic.GetValue("access") ?? "Any" : null,
             TrafficPortName = modules.FirstOrDefault(m => m.GetValue("name") == "ModuleTrafficPort")?.GetValue("portName") ?? "",
         };
+    }
+
+    /// <summary>The KAS modules' links to other parts, with the joint module's record of the two vessels.</summary>
+    private static List<SavedHose> ReadHoses(List<ConfigNode> modules)
+    {
+        var kas = modules.Where(m => m.GetValue("name")?.StartsWith("KAS", StringComparison.Ordinal) == true).ToList();
+        if (kas.Count == 0) return [];
+        DockedVesselInfo? Vessel(string node) => kas.Select(m => m.GetNode(node)).OfType<ConfigNode>()
+            .Where(n => n.GetValue("vesselName") is { Length: > 0 })
+            .Select(n => new DockedVesselInfo(n.GetValue("vesselName")!, n.GetValue("vesselType") ?? "", n.GetValue("rootUId") ?? "")).FirstOrDefault();
+        return kas.Select(m => m.GetValue("persistedLinkPartId")).Where(id => id is { Length: > 0 } and not "0")
+            .Select(id => new SavedHose(id!, Vessel("persistedSrcVesselInfo"), Vessel("persistedTgtVesselInfo"))).ToList();
     }
 
     /// <summary>The parts, each with its stack links: the save writes "attN = bottom, 1" (the other part's index; -1 empty).</summary>

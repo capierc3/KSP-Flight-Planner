@@ -24,10 +24,11 @@ namespace KspFlightPlanner.Refueler
         /// <summary>
         /// A docked stack as the Refueler sees it. Empty when there's no such stack. Lines:
         /// STACK, name;
-        /// JOB, craft, unload (1/0), Δv to keep, kg left to move, pump kg/s (when a job runs);
+        /// JOB, craft, unload (1/0), Δv to keep, kg left to move, kg/s now, monopropellant to keep, what it's doing ("" for a plain pump);
         /// NOTE, how the last job ended (when none runs);
         /// PIECE, name, type, station tank (1/0), the player's mark (1 station, 0 craft, - none), Δv (m/s), pump kg/s,
-        ///   the port it's pumped through, then held and room for liquid fuel, oxidizer and monopropellant (units);
+        ///   the port it's pumped through, then held and room for liquid fuel, oxidizer and monopropellant (units),
+        ///   then the landing pad it's standing on ("" when it's docked);
         /// STATION, held and room for the same three fuels in the station's tanks.
         /// </summary>
         [KRPCProcedure]
@@ -46,8 +47,9 @@ namespace KspFlightPlanner.Refueler
             {
                 var piece = pieces.FirstOrDefault(p => p.Name == job.Craft && !p.IsStation);
                 double tons = 0;
-                if (piece != null) FuelTransfer.Movable(piece.Tanks(), station, job.Unload, out tons, job.KeepMono);
-                lines.Add(string.Join(Tab, new[] { "JOB", job.Craft, job.Unload ? "1" : "0", R(job.KeepDv), R(tons * 1000), R(FuelTransfer.PumpKgS(piece, out _)), R(job.KeepMono) }));
+                if (piece != null && job.OnPad && !job.Unload) tons = RefuelerScenario.RoomTons(piece);
+                else if (piece != null) FuelTransfer.Movable(piece.Tanks(), station, job.Unload, out tons, job.KeepMono);
+                lines.Add(string.Join(Tab, new[] { "JOB", job.Craft, job.Unload ? "1" : "0", R(job.KeepDv), R(tons * 1000), R(job.KgS >= 0 ? job.KgS : FuelTransfer.PumpKgS(piece, out _)), R(job.KeepMono), job.Doing }));
             }
             else if (scenario?.NoteAt(stackId) is string note) lines.Add("NOTE" + Tab + note);
             foreach (var p in pieces)
@@ -60,6 +62,7 @@ namespace KspFlightPlanner.Refueler
                     R(p.DeltaV()), R(kgs), p.IsRoot ? "" : through,
                 };
                 fields.AddRange(Fuels(p.Tanks()));
+                fields.Add(p.OnPad ? p.PadNumber.ToString(CultureInfo.InvariantCulture) : "");
                 lines.Add(string.Join(Tab, fields.ToArray()));
             }
             lines.Add("STATION" + Tab + string.Join(Tab, Fuels(station).ToArray()));
@@ -84,10 +87,11 @@ namespace KspFlightPlanner.Refueler
             var pieces = stackId == 0 ? new List<StackPiece>() : FuelTransfer.Pieces(stackId, out name);
             if (pieces.Count == 0) return "The stack isn't in the game.";
             var piece = pieces.FirstOrDefault(p => p.Name == craft);
-            if (piece == null) return craft + " isn't docked there.";
+            if (piece == null) return craft + " isn't docked there or on one of its landing pads.";
             if (piece.IsStation) return craft + " is one of the station's tanks; count it as a craft of its own first.";
             if (FuelTransfer.StationTanks(pieces).Count == 0) return "The station has no tanks of its own: count a module as the station's.";
-            scenario.Start(stackId, name, craft, unload, unload ? Math.Max(0, keepDv) : 0, unload ? Math.Max(0, keepMono) : 0);
+            if (scenario.WhyNotFill(stackId, piece, unload) is string why) return why;
+            scenario.Start(stackId, name, craft, unload, unload ? Math.Max(0, keepDv) : 0, unload ? Math.Max(0, keepMono) : 0, piece.OnPad);
             return "";
         }
 

@@ -160,6 +160,61 @@ public sealed class LandingTests : IDisposable
     }
 
     [Fact]
+    public void Landing_pads_come_first_free_ones_before_taken_at_their_decks_height()
+    {
+        static string Landed(string id, string name, string type, double lat, double alt, params string[] module) => string.Join("\n",
+            ["VESSEL", "{", $"pid = {id}", $"name = {name}", $"type = {type}", "sit = LANDED", $"lat = {lat}", "lon = 2", $"alt = {alt}",
+            "ORBIT", "{", "REF = 2", "}", "PART", "{", "name = p", "MODULE", "{", .. module, "}", "}", "}"]);
+        static string[] Pad(int number, double lat, bool unfolded = true) =>
+            ["name = ModuleFoldingLandingPad", $"unfolded = {unfolded}", $"padLat = {lat}", "padLon = 2.0001", "padAlt = 301.5", $"padNumber = {number}"];
+        var save = KspSaveReader.Parse(string.Join("\n",
+            "GAME", "{", "Title = Test", "FLIGHTSTATE", "{", "UT = 100",
+            Landed("a", "Mun Base", "Base", 1, 300, "name = ModuleCommand"),
+            Landed("b", "Mun Base Pad 1", "Base", 1.02, 301.5, Pad(1, 1.02)),
+            Landed("c", "Mun Base Pad 2", "Base", 1.04, 301.5, Pad(2, 1.04)),
+            Landed("d", "Crate", "Probe", 1.06, 300, Pad(3, 0, unfolded: false)),
+            Landed("e", "Tanker", "Probe", 1.0201, 306, "name = ModuleCommand"),
+            "}", "}"));
+        var mun = _bodies["Mun"];
+
+        var targets = Landing.Targets(mun, save);
+
+        Assert.Equal(["Mun Base Pad 2", "Mun Base Pad 1", "Mun Base", "Crate", "Tanker"], targets.Take(5).Select(t => t.Name));
+        Assert.Equal((1.02, 2.0001, 301.65), (targets[1].LatitudeDeg, targets[1].LongitudeDeg, Math.Round(targets[1].GroundHeightM!.Value, 6)));
+        Assert.Equal("Tanker", Landing.PadOccupant(mun, save, targets[1])?.Name);
+        Assert.Null(Landing.PadOccupant(mun, save, targets[0]));
+        Assert.Null(Landing.PadOccupant(mun, save, targets[2]));
+    }
+
+    [Fact]
+    public void A_landing_pad_belongs_to_the_base_it_stored_while_in_reach_else_the_nearest()
+    {
+        // On the Mun (200 km) 0.01 deg of latitude is about 35 m.
+        static string Landed(string id, string name, string type, double lat, params string[] module) => string.Join("\n",
+            ["VESSEL", "{", $"pid = {id}", $"persistentId = {id}", $"name = {name}", $"type = {type}", "sit = LANDED", $"lat = {lat}", "lon = 2", "alt = 300",
+            "ORBIT", "{", "REF = 2", "}", "PART", "{", "name = p", "MODULE", "{", .. module, "}", "}", "}"]);
+        static string[] Pad(int number, double lat, string home) =>
+            ["name = ModuleFoldingLandingPad", "unfolded = True", $"padLat = {lat}", "padLon = 2", "padAlt = 301.5", $"padNumber = {number}", $"baseId = {home}"];
+        var save = KspSaveReader.Parse(string.Join("\n",
+            "GAME", "{", "Title = Test", "FLIGHTSTATE", "{", "UT = 100",
+            Landed("11", "Near Base", "Base", 1), Landed("12", "Far Base", "Base", 1.04), Landed("13", "Lander", "Lander", 1.01),
+            Landed("22", "Pad 2", "Base", 1.01, Pad(2, 1.01, "0")),
+            Landed("21", "Pad 1", "Base", 1.01, Pad(1, 1.01, "12")),
+            Landed("23", "Pad 3", "Base", 1.01, Pad(3, 1.01, "99")),
+            Landed("24", "Lost pad", "Base", 1.2, Pad(4, 1.2, "11")),
+            "}", "}"));
+        var mun = _bodies["Mun"];
+        SavedVessel Named(string name) => save.Vessels.Single(v => v.Name == name);
+
+        Assert.Equal("Far Base", Landing.PadBase(mun, save, Named("Pad 1"))?.Name); // the one stored, though another is nearer
+        Assert.Null(Landing.PadBase(mun, save, Named("Lost pad"))); // its base is 7 km off
+        Assert.Null(Landing.PadBase(mun, save, Named("Lander")));
+        Assert.Equal(["Pad 2", "Pad 3"], Landing.PadsOf(mun, save, Named("Near Base")).Select(p => p.Name));
+        Assert.False(StationLayout.IsStationLike(Named("Pad 1")));
+        Assert.True(StationLayout.IsStationLike(Named("Near Base")));
+    }
+
+    [Fact]
     public void Surface_distance_matches_the_haversine_example()
     {
         // §1.9: Armstrong memorial → Kerbol arch on the Mun.

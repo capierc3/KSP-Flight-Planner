@@ -140,6 +140,18 @@ namespace KspFlightPlanner.Traffic
             route.Lands = true;
             route.LandLat = latitude;
             route.LandLon = longitude;
+            // A pad at the spot: its middle, and its deck's height when it gets there (docs/LANDING-PAD.md "Landing on it").
+            LandingPad.Pads.Changed();
+            var pad = LandingPad.Pads.At(body, latitude, longitude);
+            var onPad = "";
+            if (pad != null)
+            {
+                route.LandLat = pad.Lat;
+                route.LandLon = pad.Lon;
+                route.TargetName = body.bodyName + " " + pad.Name;
+                onPad = " On " + pad.Name + ", its deck " + (pad.DeckAlt - body.TerrainAltitude(pad.Lat, pad.Lon)).ToString("0.0") + " m over the ground.";
+                if (LandingPad.Pads.On(pad, ship.persistentId) is LandingPad.Grounded there) onPad += " " + there.Name + " is on it now: if it still is, this lands beside it.";
+            }
             route.BrakeUt = brakeUt;
             route.MeetUt = brakeUt;
             route.LandHeightM = SurfaceRails.RootHeight(ship);
@@ -163,8 +175,8 @@ namespace KspFlightPlanner.Traffic
                 route.FromName = station.vesselName;
             }
             AddSurfaceRoute(scenario, route, ship, "Landing at " + Coords(latitude, longitude) + ": " + route.Burns.Count + " burns down (" + route.Burns.Sum(b => b.DeltaV).ToString("0") +
-                                                   " m/s), braking about " + brakeDv.ToString("0") + " m/s, with " + engine + "; " + have.ToString("0") + " m/s in the tanks." + undocked);
-            ScreenMessages.PostScreenMessage(ship.vesselName + " will land at " + Coords(latitude, longitude) + " on its own", 8f, ScreenMessageStyle.UPPER_CENTER);
+                                                   " m/s), braking about " + brakeDv.ToString("0") + " m/s, with " + engine + "; " + have.ToString("0") + " m/s in the tanks." + onPad + undocked);
+            ScreenMessages.PostScreenMessage(ship.vesselName + " will land at " + (pad != null ? pad.Name : Coords(latitude, longitude)) + " on its own", 8f, ScreenMessageStyle.UPPER_CENTER);
             return route.Summary();
         }
 

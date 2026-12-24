@@ -63,6 +63,52 @@ public sealed class DockedCraftTests
         Assert.Empty(DockedCraft.Pieces(save.Vessels.Single(v => v.Name == "Lone Probe")));
     }
 
+    /// <summary>A KAS hose end: the reel (with the two vessels it joined) or the plain socket.</summary>
+    private static string Reel(string linkedTo, string own, string ownType, string ownRoot, string other, string otherType, string otherRoot) =>
+        $"MODULE\n{{\nname = KASLinkResourceConnector\npersistedLinkState = Linked\npersistedLinkPartId = {linkedTo}\n}}\n" +
+        $"MODULE\n{{\nname = KASJointCableBase\npersistedSrcVesselInfo\n{{\nvesselName = {own}\nvesselType = {ownType}\nrootUId = {ownRoot}\n}}\n" +
+        $"persistedTgtVesselInfo\n{{\nvesselName = {other}\nvesselType = {otherType}\nrootUId = {otherRoot}\n}}\n}}";
+    private static string Socket(string linkedTo) => $"MODULE\n{{\nname = KASLinkTargetBase\npersistedLinkPartId = {linkedTo}\n}}";
+
+    /// <summary>
+    /// Shaped like the Protogen save's Min Base (2026-12-23): a tanker on the base's reel, two modules plugged in with their
+    /// own reels (one saved with the base's own name), and a hose lying linked to another vessel, not docking it.
+    /// </summary>
+    private static readonly string Base = string.Join("\n",
+        "GAME", "{", "Title = Test", "Mode = SANDBOX", "FLIGHTSTATE", "{", "UT = 1000",
+        "VESSEL", "{", "pid = base", "name = Min Base", "type = Base", "sit = LANDED", "root = 0",
+        Part("cupola", "100", 0, Command),                                                               // 0
+        Part("KAS.RTS1", "101", 0, Reel("200", "Min Base", "Base", "100", "STOT-01", "Probe", "201")),    // 1
+        Part("KAS.JS1", "102", 0, Socket("0"), Socket("300")),                                           // 2
+        Part("KAS.JS1", "103", 0, Socket("400")),                                                        // 3
+        Part("KAS.JS1", "200", 1, Socket("101")),                                                        // 4
+        Part("probeStackSmall", "201", 4, Command),                                                      // 5
+        Part("liquidEngine", "202", 5, Engine),                                                          // 6
+        Part("KAS.RTS1", "400", 3, Reel("103", "Min Base", "Base", "401", "Min Base", "Base", "100")),    // 7
+        Part("mining", "401", 7),                                                                        // 8
+        Part("KAS.RTS1", "300", 2, Reel("102", "Min Base - electric Probe", "Probe", "301", "Min Base", "Base", "100")), // 9
+        Part("electric", "301", 9),                                                                      // 10
+        Part("KAS.RTS1", "104", 0, Reel("900", "Min Base", "Base", "100", "Bus", "Ship", "901")),         // 11
+        "}", "}", "}", "");
+
+    [Fact]
+    public void A_base_is_cut_at_each_hose_that_docks_a_vessel()
+    {
+        var vessel = KspSaveReader.Parse(Base).Vessels.Single();
+        var pieces = DockedCraft.Pieces(vessel);
+        Assert.Equal(["STOT-01", "Min Base (2)", "Min Base - electric Probe"], pieces.Select(p => p.Name));
+        Assert.All(pieces, p => Assert.True(p.ByHose));
+        Assert.Equal(["KAS.JS1", "probeStackSmall", "liquidEngine"], pieces[0].Craft.Parts.Select(p => p.Name));
+        Assert.Equal("base#201", pieces[0].Craft.Id);
+        Assert.False(pieces[0].IsCraftByDefault); // KAS has it as a probe: the player's say makes it a craft
+        Assert.Equal("Min Base (2)", pieces[1].Craft.Name);
+
+        // The core keeps the hose that only reaches another vessel.
+        Assert.Equal(5, StationLayout.Pieces(vessel)[0].Craft.Parts.Count);
+        Assert.Contains("STOT-01", vessel.DockedNames);
+        Assert.DoesNotContain("Bus", vessel.DockedNames);
+    }
+
     [Fact]
     public void Only_ships_with_a_command_part_and_an_engine_count_as_craft_of_their_own()
     {

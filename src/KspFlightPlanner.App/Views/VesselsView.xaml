@@ -426,11 +426,27 @@
                                          AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="160" VerticalScrollBarVisibility="Auto"
                                          AutomationProperties.Name="Notes" ToolTip="Your own notes: what it does, where it goes, what to remember" />
                             </Grid>
+                            <!-- The landing pad parts unfolded at the base (docs/LANDING-PAD.md) -->
+                            <StackPanel Margin="0,10,0,0" Visibility="{Binding HasBuiltPads, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Landing pads built here" Style="{StaticResource Label}" Margin="0" />
+                                <ItemsControl ItemsSource="{Binding BuiltPads}" Margin="0,2,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <WrapPanel Margin="0,3,0,0">
+                                                <Button Content="{Binding Name}" Command="{Binding OpenCommand}" Padding="8,2" ToolTip="Open this pad's own page" />
+                                                <TextBlock Text="{Binding Location}" FontFamily="Cascadia Mono, Consolas" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
+                                                <TextBlock Text="{Binding Note}" Style="{StaticResource Note}" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"
+                                                           ToolTip="As of KSP's last save" />
+                                            </WrapPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                             <!-- Editing: a base's landing pads (docs/SURFACE-TRAFFIC.md "Landing spots") -->
                             <StackPanel Margin="0,10,0,0" Style="{StaticResource EditOnly}" IsEnabled="{Binding CanEditProfile}"
-                                        Visibility="{Binding IsLanded, Converter={StaticResource BoolToVisibility}}">
+                                        Visibility="{Binding CanHavePads, Converter={StaticResource BoolToVisibility}}">
                                 <DockPanel>
-                                    <TextBlock Text="Landing pads" Style="{StaticResource Label}" Margin="0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Landing spots by hand" Style="{StaticResource Label}" Margin="0" VerticalAlignment="Center" />
                                     <Button Content="＋ Pad" Command="{Binding AddPadCommand}" Margin="10,0,0,0" Padding="8,2" HorizontalAlignment="Left"
                                             AutomationProperties.Name="Add landing pad"
                                             ToolTip="A new pad, named the next letter, starting where the base sits: nudge it off the base (on Minmus 0.03° is about 30 m). Pads are offered first in From here › Land at a spot." />
