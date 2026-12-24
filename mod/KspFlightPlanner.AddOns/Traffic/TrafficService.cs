@@ -431,7 +431,10 @@ namespace KspFlightPlanner.Traffic
             var craftCrew = dockedPort != null ? Ships.DockedCraftParts(dockedPort).SelectMany(p => p.protoModuleCrew).Select(c => c.name).ToList()
                 : railsStack != null ? RailsDocking.CraftCrew(railsStack, vessel)
                 : ship.GetVesselCrew().Select(c => c.name).ToList();
-            if (!CrewRules.CanFly(route, craftCrew, out var notAllowed))
+            var probeCore = dockedPort != null ? CrewRules.HasProbeCore(Ships.DockedCraftParts(dockedPort))
+                : railsStack != null ? RailsDocking.CraftHasProbeCore(railsStack, vessel)
+                : CrewRules.HasProbeCore(ship);
+            if (!CrewRules.CanFly(route, craftCrew, probeCore, out var notAllowed))
             {
                 // Said in game too, so it's seen from the flight scene, not only in the planner.
                 UnityEngine.Debug.Log("[KspFlightPlanner] " + vessel + ": route not started: " + notAllowed);
@@ -488,8 +491,8 @@ namespace KspFlightPlanner.Traffic
             {
                 var ports = dockedPort != null ? new List<string> { dockedPort.part.partInfo.name } : new List<string> { RailsDocking.CraftPortPart(railsStack, vessel) };
                 if (ports[0] == null || !PortBooking.Try(route, ship, meet, ports))
-                    throw new ArgumentException("No free port open to " + PortAccess.RolePlural(route.Role) + " at " + meet.vesselName + " for when it gets there (in " + KSPUtil.PrintTimeCompact(meetUt - now, false) +
-                                                "): " + vessel + " stays docked. Send it again once a port there is free.");
+                    throw new ArgumentException("No port for when it gets there (in " + KSPUtil.PrintTimeCompact(meetUt - now, false) + "): " +
+                                                (ports[0] == null ? "couldn't read which port " + vessel + " is docked by" : PortBooking.WhyNone(route, ship, meet, ports)) + ". " + vessel + " stays docked. Send it again once a port there is free.");
             }
 
             // Departure approval (stage D): a probe trip whose burns won't all have a controller (none on duty in that SOI,

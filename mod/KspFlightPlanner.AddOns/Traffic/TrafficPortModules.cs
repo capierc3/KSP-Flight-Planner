@@ -78,21 +78,36 @@ namespace KspFlightPlanner.Traffic
         /// </summary>
         internal static HashSet<uint> NotOpenTo(Vessel station, string role)
         {
-            var shut = new HashSet<uint>();
-            if (station == null) return shut;
+            return new HashSet<uint>(Settings(station).Where(p => !Allows(p.Value, role)).Select(p => p.Key));
+        }
+
+        /// <summary>
+        /// The station's docking ports kept for this role ("Tankers only" for a tanker): a route craft's first choice. Ports
+        /// open to any craft come second.
+        /// </summary>
+        internal static HashSet<uint> KeptFor(Vessel station, string role)
+        {
+            var own = role == ModuleTrafficRole.Tanker ? ModuleTrafficPort.Tankers : ModuleTrafficPort.CrewSupplies;
+            return new HashSet<uint>(Settings(station).Where(p => p.Value == own).Select(p => p.Key));
+        }
+
+        /// <summary>Each docking port's setting on a vessel, loaded or not, by part persistent id.</summary>
+        internal static Dictionary<uint, string> Settings(Vessel station)
+        {
+            var ports = new Dictionary<uint, string>();
+            if (station == null) return ports;
             if (station.loaded)
             {
-                foreach (var m in station.FindPartModulesImplementing<ModuleTrafficPort>())
-                    if (!Allows(m.access, role)) shut.Add(m.part.persistentId);
+                foreach (var m in station.FindPartModulesImplementing<ModuleTrafficPort>()) ports[m.part.persistentId] = m.access;
             }
             else if (station.protoVessel != null)
             {
                 foreach (var pp in station.protoVessel.protoPartSnapshots)
                 foreach (var m in pp.modules)
-                    if (m.moduleName == nameof(ModuleTrafficPort) && m.moduleValues != null && !Allows(m.moduleValues.GetValue("access") ?? ModuleTrafficPort.Any, role))
-                        shut.Add(pp.persistentId);
+                    if (m.moduleName == nameof(ModuleTrafficPort) && m.moduleValues != null)
+                        ports[pp.persistentId] = m.moduleValues.GetValue("access") ?? ModuleTrafficPort.Any;
             }
-            return shut;
+            return ports;
         }
 
         /// <summary>A ship's role, from its command parts, loaded or not: a tanker if any says so.</summary>

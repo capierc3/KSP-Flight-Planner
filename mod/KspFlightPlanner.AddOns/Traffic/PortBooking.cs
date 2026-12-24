@@ -31,8 +31,9 @@ namespace KspFlightPlanner.Traffic
 
         /// <summary>
         /// Books a free port on <paramref name="station"/> that one of the ship's free ports fits (or, given
-        /// <paramref name="shipPorts"/>, one of those port designs), leaving out ports other route craft have claimed. A port
-        /// already booked is kept while it's still free. True when it has one.
+        /// <paramref name="shipPorts"/>, one of those port designs), leaving out ports other route craft have claimed. Ports
+        /// kept for its role come first, then those open to any craft. A port already booked is kept while it's still free,
+        /// unless it's one for any craft and one kept for its role is free now. True when it has one.
         /// </summary>
         internal static bool Try(Route route, Vessel ship, Vessel station, IList<string> shipPorts = null)
         {
@@ -41,18 +42,41 @@ namespace KspFlightPlanner.Traffic
             if (station == null || ship == null) return false;
             var claimed = TrafficScenario.PortsNotFor(route, station);
             var free = FreePorts(station, ship);
-            if (route.BookedPortId != 0 && !claimed.Contains(route.BookedPortId) && free.Any(p => p.Key == route.BookedPortId)) return true;
-            if (route.BookedPortId != 0) TrafficScenario.Note(route, "Its booked port at " + station.vesselName + " isn't free to it any more.", false);
-            route.BookedPortId = 0;
+            var kept = PortAccess.KeptFor(station, route.Role);
             var mine = shipPorts ?? Ships.FreePortParts(ship);
-            foreach (var p in free)
+            // (OrderBy keeps the order they came in within each kind.)
+            var open = free.Where(p => !claimed.Contains(p.Key) && mine.Any(m => RailsDocking.Fits(m, p.Value))).OrderBy(p => kept.Contains(p.Key) ? 0 : 1).ToList();
+            if (route.BookedPortId != 0 && !claimed.Contains(route.BookedPortId) && free.Any(p => p.Key == route.BookedPortId))
             {
-                if (claimed.Contains(p.Key) || !mine.Any(m => RailsDocking.Fits(m, p.Value))) continue;
-                route.BookedPortId = p.Key;
-                TrafficScenario.Note(route, "Booked a port at " + station.vesselName + ".", false);
+                if (kept.Contains(route.BookedPortId) || open.Count == 0 || !kept.Contains(open[0].Key)) return true;
+                route.BookedPortId = open[0].Key;
+                TrafficScenario.Note(route, "Moved its booking at " + station.vesselName + " to a free port kept for " + PortAccess.RolePlural(route.Role) + ".", false);
                 return true;
             }
-            return false;
+            if (route.BookedPortId != 0) TrafficScenario.Note(route, "Its booked port at " + station.vesselName + " isn't free to it any more.", false);
+            route.BookedPortId = 0;
+            if (open.Count == 0) return false;
+            route.BookedPortId = open[0].Key;
+            TrafficScenario.Note(route, "Booked a port at " + station.vesselName + (kept.Contains(open[0].Key) ? ", one kept for " + PortAccess.RolePlural(route.Role) : ", one for any craft") + ".", false);
+            return true;
+        }
+
+        /// <summary>
+        /// Why it has no port at <paramref name="station"/>: the only free ones that fit it are kept for other craft (said by
+        /// kind), or there's none free at all.
+        /// </summary>
+        internal static string WhyNone(Route route, Vessel ship, Vessel station, IList<string> shipPorts = null)
+        {
+            var claimed = TrafficScenario.ClaimedPorts(route);
+            var mine = shipPorts ?? Ships.FreePortParts(ship);
+            var settings = PortAccess.Settings(station);
+            var others = FreePorts(station, ship).Where(p => !claimed.Contains(p.Key) && mine.Any(m => RailsDocking.Fits(m, p.Value)))
+                .Select(p => settings.TryGetValue(p.Key, out var access) ? access : ModuleTrafficPort.Any)
+                .Where(a => !PortAccess.Allows(a, route.Role)).Distinct().ToList();
+            if (others.Count == 0) return "no free port open to " + PortAccess.RolePlural(route.Role) + " at " + station.vesselName;
+            return "can't dock at " + station.vesselName + ": the only free ports that fit are " + string.Join(" or ", others.Select(a =>
+                a == ModuleTrafficPort.Closed ? "closed to route craft" : "for " + PortAccess.RolePlural(a == ModuleTrafficPort.Tankers ? ModuleTrafficRole.Tanker : ModuleTrafficRole.CrewSupplies)).ToArray()) +
+                ", and it's one of the " + PortAccess.RolePlural(route.Role);
         }
 
         /// <summary>
@@ -74,7 +98,7 @@ namespace KspFlightPlanner.Traffic
         /// </summary>
         internal static void Wait(Route route, Vessel ship, Vessel station, string head, string reason = null)
         {
-            reason = reason ?? "no free port open to " + PortAccess.RolePlural(route.Role) + " at " + station.vesselName;
+            reason = reason ?? WhyNone(route, ship, station);
             var to = station.orbitDriver.orbit;
             var speed = to.getOrbitalVelocityAtUT(Planetarium.GetUniversalTime()).magnitude;
             Ships.FollowOrbit(ship, to, TrailM / speed);

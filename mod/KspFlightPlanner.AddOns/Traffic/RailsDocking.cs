@@ -151,6 +151,14 @@ namespace KspFlightPlanner.Traffic
             return h < 0 ? new List<string>() : Branch(parts, h).SelectMany(i => parts[i].Node.GetValues("crew")).ToList();
         }
 
+        /// <summary>Does a craft of this name docked in an unloaded stack have a probe core among its own parts?</summary>
+        internal static bool CraftHasProbeCore(Vessel stack, string craftName)
+        {
+            var parts = Parts(Record(stack));
+            var h = parts.FindIndex(p => Docked(p) && DockedName(p) == craftName);
+            return h >= 0 && Branch(parts, h).Any(i => CrewRules.IsProbeCore(PartLoader.getPartInfoByName(parts[i].Name)?.partPrefab));
+        }
+
         /// <summary>The unloaded stack a craft of this name is docked in (as its port remembers it), or null.</summary>
         internal static Vessel FindDockedIn(string craftName)
         {
@@ -230,7 +238,7 @@ namespace KspFlightPlanner.Traffic
         /// it fits (not one in <paramref name="claimed"/>, claimed by another route craft), the ship's port turned to face the station's,
         /// its parts hung off the station's port. Returns the merged vessel; null, with <paramref name="problem"/>, when it can't.
         /// </summary>
-        internal static Vessel Dock(Vessel ship, Vessel station, out string problem, ICollection<uint> claimed = null, uint prefer = 0)
+        internal static Vessel Dock(Vessel ship, Vessel station, out string problem, ICollection<uint> claimed = null, uint prefer = 0, ICollection<uint> first = null)
         {
             problem = null;
             try
@@ -240,8 +248,8 @@ namespace KspFlightPlanner.Traffic
                 var sp = Parts(sRec);
                 var hp = Parts(hRec);
                 int s = -1, h = -1;
-                // The booked port first (docs/TRAFFIC-CONTROLLER.md, "Booking a port, and waiting for one"), then the rest in order.
-                foreach (var i in Enumerable.Range(0, sp.Count).Where(i => IsFree(sp[i]) && (claimed == null || !claimed.Contains(sp[i].Pid))).OrderBy(i => prefer != 0 && sp[i].Pid == prefer ? 0 : 1))
+                // The booked port first (docs/TRAFFIC-CONTROLLER.md, "Booking a port, and waiting for one"), then those kept for its role, then the rest in order.
+                foreach (var i in Enumerable.Range(0, sp.Count).Where(i => IsFree(sp[i]) && (claimed == null || !claimed.Contains(sp[i].Pid))).OrderBy(i => prefer != 0 && sp[i].Pid == prefer ? 0 : first != null && first.Contains(sp[i].Pid) ? 1 : 2))
                 {
                     h = Enumerable.Range(0, hp.Count).Where(j => Usable(hp[j]) && Fits(sp[i].Name, hp[j].Name)).DefaultIfEmpty(-1).First();
                     if (h >= 0) { s = i; break; }

@@ -47,7 +47,7 @@ namespace KspFlightPlanner.Traffic
                 // Docked: the ship has become part of the station (its own vessel is gone, its port is the station's).
                 if (Ships.PortDocked(route.DockingPortId))
                 {
-                    TrafficScenario.Note(route, "Docked at " + route.TargetName + "." + PhysicsFlyer.ShutDown(route.DockingPortId), true);
+                    TrafficScenario.Note(route, "Docked at " + route.TargetName + "." + PhysicsFlyer.ShutDown(route), true);
                     TrafficScenario.Docked(route);
                     return;
                 }
@@ -76,11 +76,11 @@ namespace KspFlightPlanner.Traffic
                 route.DockTried = true;
                 return;
             }
-            if (!Ships.PickPorts(ship, station, out var mine, out var theirs, TrafficScenario.PortsNotFor(route, station)))
+            if (!Ships.PickPorts(ship, station, out var mine, out var theirs, TrafficScenario.PortsNotFor(route, station), PortAccess.KeptFor(station, route.Role)))
             {
                 OpeningSince.Remove(route);
                 route.DockTried = true;
-                TrafficScenario.Note(route, "Couldn't dock: " + station.vesselName + " has no free port that fits " + ship.vesselName + "'s.", true);
+                TrafficScenario.Note(route, "Couldn't dock: " + PortBooking.WhyNone(route, ship, station) + ".", true);
                 return;
             }
             // A shielded port or inflatable airlock shut: opened first, placed for docking once it's open (a few seconds).
@@ -295,7 +295,7 @@ namespace KspFlightPlanner.Traffic
                     return;
                 }
                 var targetName = target.vesselName;
-                if (RailsDocking.Dock(ship, target, out var why, TrafficScenario.PortsNotFor(route, target), route.BookedPortId) != null)
+                if (RailsDocking.Dock(ship, target, out var why, TrafficScenario.PortsNotFor(route, target), route.BookedPortId, PortAccess.KeptFor(target, route.Role)) != null)
                 {
                     TrafficScenario.Note(route, head + "; docked at " + targetName + " on rails.", false);
                     TrafficScenario.Docked(route);
@@ -329,7 +329,7 @@ namespace KspFlightPlanner.Traffic
             route.AwayDockTry = Time.time + AwayDockRetryS;
             if (!CrewRules.MayDockOnRails(route, ship, station)) return; // a probe, and nobody aboard to fly it in: stays parked
             var stationName = station.vesselName;
-            if (RailsDocking.Dock(ship, station, out var why, TrafficScenario.PortsNotFor(route, station), route.BookedPortId) == null)
+            if (RailsDocking.Dock(ship, station, out var why, TrafficScenario.PortsNotFor(route, station), route.BookedPortId, PortAccess.KeptFor(station, route.Role)) == null)
             {
                 if (route.AwayDockNote != why) TrafficScenario.Note(route, "Couldn't dock on rails while you're away (" + why + "): it stays parked.", false);
                 route.AwayDockNote = why;
@@ -382,7 +382,7 @@ namespace KspFlightPlanner.Traffic
             // Its booked port if it's still free, else another free one that fits.
             var shut = TrafficScenario.PortsNotFor(route, target);
             var booked = Ships.FindPort(target, route.BookedPortId);
-            var port = booked != null && Ships.IsFree(booked) && !shut.Contains(route.BookedPortId) ? booked : Ships.PickStationPort(ship, target, shut);
+            var port = booked != null && Ships.IsFree(booked) && !shut.Contains(route.BookedPortId) ? booked : Ships.PickStationPort(ship, target, shut, PortAccess.KeptFor(target, route.Role));
             if (port == null) return false;
             route.BookedPortId = port.part.persistentId;
 

@@ -41,9 +41,8 @@ namespace KspFlightPlanner.Traffic
     /// <summary>
     /// A docked craft is made quiet: its engines shut down, its RCS blocks and reaction wheels switched off, so nothing on it
     /// fights the station. Reaction wheels on docked ships pulling against the station's SAS are a known way to shake a big
-    /// stack apart. It happens on every docking, by the autopilot or the player, docked on rails or in physics (the lighter
-    /// of the two craft is the one docking). Whatever was switched off is kept in the save, and turned back on when the craft
-    /// undocks, whoever undocks it. docs/TRAFFIC-CONTROLLER.md "Docked craft".
+    /// stack apart. Only when Traffic Control docks it, on rails or in physics: a craft the player docks by hand is left as it
+    /// is. Whatever was switched off is kept in the save, and turned back on when the craft undocks, whoever undocks it. docs/TRAFFIC-CONTROLLER.md "Docked craft".
     /// </summary>
     internal static class DockedQuiet
     {
@@ -131,21 +130,18 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>
-        /// After any undocking (a frame later, once KSP has split the craft): every quiet craft whose port is no longer docked
-        /// gets back what was switched off on it: engines lit at zero throttle, RCS blocks and reaction wheels on. Returns
-        /// the vessels woken.
+        /// Every quiet craft whose port is no longer docked gets back what was switched off on it: engines lit at zero
+        /// throttle, RCS blocks and reaction wheels on.
         /// </summary>
-        internal static HashSet<uint> WakeUndocked()
+        internal static void WakeUndocked()
         {
-            var woken = new HashSet<uint>();
             foreach (var q in Crafts.ToList())
             {
                 var vessel = Ships.VesselOfPart(q.PortPartId);
-                if (vessel == null || !vessel.loaded) continue;
-                var port = Ships.FindPort(vessel, q.PortPartId);
-                if (port != null && port.otherNode != null) continue; // still docked
+                // (Packed: it may still be loading, its ports not yet knowing they're docked.)
+                if (vessel == null || !vessel.loaded || vessel.packed) continue;
+                if (Ships.PortDocked(q.PortPartId)) continue;
                 Crafts.Remove(q);
-                woken.Add(vessel.persistentId);
                 int engines = 0, thrusters = 0, wheels = 0;
                 foreach (var part in vessel.parts)
                 {
@@ -176,7 +172,6 @@ namespace KspFlightPlanner.Traffic
                 Debug.Log("[KspFlightPlanner] " + line);
                 ScreenMessages.PostScreenMessage(line, 5f, ScreenMessageStyle.UPPER_CENTER);
             }
-            return woken;
         }
 
         private static string Count(int n, string what) => n + " " + what + (n == 1 ? "" : "s");

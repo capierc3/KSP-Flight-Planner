@@ -121,7 +121,7 @@ namespace KspFlightPlanner.Traffic
             if (route.State == RouteState.Arrived && route.DockingPortId != 0 && Ships.PortDocked(route.DockingPortId))
             {
                 Ships.NameDockedPort(route.DockingPortId, route.VesselName);
-                TrafficScenario.Note(route, "Docked at " + route.TargetName + "." + ShutDown(route.DockingPortId), true);
+                TrafficScenario.Note(route, "Docked at " + route.TargetName + "." + ShutDown(route), true);
                 TrafficScenario.Docked(route);
             }
             // Undocked on rails 60 m ahead of its station, and loaded there before its first burn (the player came to the
@@ -215,13 +215,13 @@ namespace KspFlightPlanner.Traffic
 
         /// <summary>
         /// Docked: the craft is made quiet (<see cref="DockedQuiet.Quiet"/>): engines shut down, RCS thrusters and reaction
-        /// wheels switched off (its own parts only, found from its docking port), turned back on when it undocks. Returns
-        /// what it did, for the log.
+        /// wheels switched off (its own parts only, found from its docking port), turned back on when it undocks. Not when the
+        /// player docked it, with the autopilot switched off. Returns what it did, for the log.
         /// </summary>
-        internal static string ShutDown(uint portPartId)
+        internal static string ShutDown(Route route)
         {
-            var stack = Ships.VesselOfPart(portPartId);
-            return DockedQuiet.Quiet(Ships.FindPort(stack, portPartId));
+            if (!route.Autopilot) return "";
+            return DockedQuiet.Quiet(Ships.FindPort(Ships.VesselOfPart(route.DockingPortId), route.DockingPortId));
         }
 
         /// <summary>Lets go of one route's ship (its route was cancelled): controls and engines handed back as they are.</summary>
@@ -387,6 +387,8 @@ namespace KspFlightPlanner.Traffic
                 Vessel = vessel;
                 Vessel.OnFlyByWire += Fly;
                 _rcsWas = Vessel.ActionGroups[KSPActionGroup.RCS];
+                var on = Ships.SteeringOn(Vessel);
+                if (on.Length > 0) TrafficScenario.Note(_route, on, false);
                 // Stock SAS on the ship being flown would fight the autopilot.
                 if (Vessel == FlightGlobals.ActiveVessel) Vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, false);
             }
@@ -395,6 +397,9 @@ namespace KspFlightPlanner.Traffic
             // the ship sideways (a ship's RCS rarely pushes through its centre of mass, so holding a heading on RCS would
             // nudge it off course over a long wait), and puts it back when it lets go.
             private readonly bool _rcsWas;
+
+            /// <summary>Why it couldn't book a port at the last try, for its status while it holds outside.</summary>
+            private string _whyNoPort;
 
             internal void Release()
             {
@@ -886,7 +891,7 @@ namespace KspFlightPlanner.Traffic
                     return;
                 }
                 // Its booked port (docs/TRAFFIC-CONTROLLER.md, "Booking a port, and waiting for one"), booked now if it has none yet; with none free, it waits out at the zone's edge.
-                if (Time.time >= _route.NextBookTry) PortBooking.Try(_route, Vessel, station);
+                if (Time.time >= _route.NextBookTry && !PortBooking.Try(_route, Vessel, station)) _whyNoPort = PortBooking.WhyNone(_route, Vessel, station);
                 var noPort = _route.BookedPortId == 0 && !_route.Sweep; // debris: the klaw takes hold anywhere
                 if (!noPort && _route.ApproachPortId != _route.BookedPortId) _route.ApproachPortId = _route.BookedPortId;
 
@@ -907,7 +912,7 @@ namespace KspFlightPlanner.Traffic
                 // Not cleared in yet (another route craft leaving, docking or ahead of it): it waits at the keep-out zone's edge
                 // in the arrival lane, each one in the queue a further 60 m down it.
                 // Then, first in line with a port, it holds at the zone's edge for the controller's docking clearance.
-                var way = _route.Sweep ? null : GiveWayTo(_route, station) ?? (noPort ? "no free port yet" : null) ?? DockingClearance(station, controlled);
+                var way = _route.Sweep ? null : GiveWayTo(_route, station) ?? (noPort ? _whyNoPort ?? "no free port yet" : null) ?? DockingClearance(station, controlled);
                 var holdM = way != null
                     ? ZoneRadius(station, Vessel) + QueueGapM * QueuePlace(_route, station)
                     : Math.Max(HoldM, Ships.Size(station) + Ships.Size(Vessel) + 15);
@@ -1503,10 +1508,13 @@ namespace KspFlightPlanner.Traffic
             private void Dock()
             {
                 var station = Ships.Find(_route.TargetId);
+                // KSP turns the station's physics on only within 200 m of the ship being flown, which may not be this one:
+                // watched from a craft held further out, this one waited at its port for good (2026-12-23).
+                if (station != null && station.loaded) Ships.RaisePhysicsRange(station, PhysicsRangeM);
                 if (station == null || !CourseCheck.OffRails(station))
                 {
                     _translating = false;
-                    Status = "waiting for the station's physics to come on";
+                    Status = "waiting for KSP to turn on " + _route.TargetName + "'s physics (it's too far from the ship you're flying, or time warp is on)";
                     return;
                 }
                 _station = station;
@@ -1525,7 +1533,7 @@ namespace KspFlightPlanner.Traffic
                 }
                 if (!PortsStillGood() && !PickDockingPorts(station))
                 {
-                    GiveUp("no free port on " + station.vesselName + " that one of its ports fits");
+                    GiveUp(PortBooking.WhyNone(_route, Vessel, station));
                     return;
                 }
                 // The magnets have it: hands off while they pull it in (reading the caught port as taken made it give up
@@ -1621,7 +1629,7 @@ namespace KspFlightPlanner.Traffic
                 var claimed = TrafficScenario.PortsNotFor(_route, station);
                 var theirs = Ships.FindPort(station, _route.ApproachPortId != 0 ? _route.ApproachPortId : _route.BookedPortId);
                 var mine = theirs != null && !claimed.Contains(theirs.part.persistentId) ? Ships.PortFor(Vessel, theirs) : null;
-                if (mine == null && !Ships.PickPorts(Vessel, station, out mine, out theirs, claimed)) return false;
+                if (mine == null && !Ships.PickPorts(Vessel, station, out mine, out theirs, claimed, PortAccess.KeptFor(station, _route.Role))) return false;
                 _myPort = mine;
                 _theirPort = theirs;
                 _route.ApproachPortId = theirs.part.persistentId; // claimed, so no other route craft heads for it
@@ -1724,7 +1732,7 @@ namespace KspFlightPlanner.Traffic
                 _route.ApproachNextCheckUt = double.NaN;
                 _route.ApproachSince = Time.time;
                 _route.QueueSince = Time.time;
-                _route.ApproachPortId = target != null && target.loaded && Ships.PickStationPort(Vessel, target, TrafficScenario.PortsNotFor(_route, target)) is ModuleDockingNode port ? port.part.persistentId : 0;
+                _route.ApproachPortId = target != null && target.loaded && Ships.PickStationPort(Vessel, target, TrafficScenario.PortsNotFor(_route, target), PortAccess.KeptFor(target, _route.Role)) is ModuleDockingNode port ? port.part.persistentId : 0;
                 SetLimiters(100f);
                 TrafficScenario.Note(_route, "Braking in to " + _route.TargetName + " instead of the match burn, " +
                                             (target != null ? ((Vessel.CoMD - target.GetWorldPos3D()).magnitude / 1000).ToString("0.0") + " km out at " +

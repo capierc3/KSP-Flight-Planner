@@ -133,68 +133,19 @@ namespace KspFlightPlanner.Traffic
             GameEvents.onVesselGoOffRails.Add(OnVesselGoOffRails);
             GameEvents.onVesselGoOnRails.Add(OnVesselGoOnRails);
             GameEvents.onVesselSOIChanged.Add(OnVesselSoiChanged);
-            GameEvents.onPartCouple.Add(OnCouple);
-            GameEvents.onVesselsUndocking.Add(OnUndocking);
         }
 
-        // Docked craft made quiet (DockedQuiet): the craft-side part of a docking seen this frame, quietened once KSP has
-        // joined the two; and an undocking, after which quiet craft that are free again are woken (both a frame later).
-        private uint _quietPart;
-        private int _quietFrame = -1;
-        private int _wakeFrame = -1;
+        private float _nextWake;
 
         /// <summary>
-        /// Any docking, the player's or the autopilot's: the lighter of the two craft is the one docking, and its side's
-        /// port part is noted, to be made quiet once KSP has joined them.
+        /// Craft Traffic Control docked and made quiet get their systems back once they're free, however they were undocked.
+        /// Looked at twice a second rather than on KSP's undocking event: the port isn't free yet just after it.
         /// </summary>
-        private void OnCouple(GameEvents.FromToAction<Part, Part> couple)
+        private void WakeUndocked()
         {
-            var a = couple.from?.vessel;
-            var b = couple.to?.vessel;
-            if (a == null || b == null || a == b) return;
-            var craftPart = a.GetTotalMass() <= b.GetTotalMass() ? couple.from : couple.to;
-            if (craftPart.FindModuleImplementing<ModuleDockingNode>() == null) return; // a claw, not a port
-            _quietPart = craftPart.persistentId;
-            _quietFrame = Time.frameCount + 2;
-        }
-
-        /// <summary>Any undocking, the player's or the autopilot's: quiet craft that are free again are woken shortly.</summary>
-        private void OnUndocking(Vessel oldVessel, Vessel newVessel)
-        {
-            _wakeFrame = Time.frameCount + 2;
-            if (oldVessel == null || newVessel == null || oldVessel == newVessel) return;
-            _undocked = (oldVessel.GetTotalMass() <= newVessel.GetTotalMass() ? oldVessel : newVessel).persistentId;
-        }
-
-        // The lighter half of the last undocking (the craft that left), for craft docked before quiet records were kept.
-        private uint _undocked;
-
-        /// <summary>The docking and undocking follow-ups, a couple of frames after KSP's event.</summary>
-        private void QuietAndWake()
-        {
-            if (_quietFrame >= 0 && Time.frameCount >= _quietFrame)
-            {
-                _quietFrame = -1;
-                var vessel = Ships.VesselOfPart(_quietPart);
-                var port = vessel?.parts.FirstOrDefault(p => p.persistentId == _quietPart)?.FindModulesImplementing<ModuleDockingNode>().FirstOrDefault(n => n.otherNode != null);
-                var did = DockedQuiet.Quiet(port);
-                if (did.Length > 0) ScreenMessages.PostScreenMessage((port.vesselInfo?.name ?? "The docked craft") + " docked:" + did, 5f, ScreenMessageStyle.UPPER_CENTER);
-            }
-            if (_wakeFrame >= 0 && Time.frameCount >= _wakeFrame)
-            {
-                _wakeFrame = -1;
-                var woken = DockedQuiet.WakeUndocked();
-                // A route craft docked before quiet records were kept (its engines and RCS shut down then, nothing noted):
-                // readied to fly whole, as the autopilot does when it undocks one.
-                var left = Ships.Find(_undocked);
-                _undocked = 0;
-                if (left != null && left.loaded && !woken.Contains(left.persistentId) &&
-                    Routes.Any(r => r.State == RouteState.Docked && r.VesselName == left.vesselName))
-                {
-                    var ready = Ships.ReadyToFly(left);
-                    if (ready.Length > 0) ScreenMessages.PostScreenMessage(left.vesselName + " undocked:" + ready, 5f, ScreenMessageStyle.UPPER_CENTER);
-                }
-            }
+            if (DockedQuiet.Crafts.Count == 0 || Time.realtimeSinceStartup < _nextWake) return;
+            _nextWake = Time.realtimeSinceStartup + 0.5f;
+            DockedQuiet.WakeUndocked();
         }
 
         /// <summary>
@@ -227,8 +178,6 @@ namespace KspFlightPlanner.Traffic
             GameEvents.onVesselGoOffRails.Remove(OnVesselGoOffRails);
             GameEvents.onVesselGoOnRails.Remove(OnVesselGoOnRails);
             GameEvents.onVesselSOIChanged.Remove(OnVesselSoiChanged);
-            GameEvents.onPartCouple.Remove(OnCouple);
-            GameEvents.onVesselsUndocking.Remove(OnUndocking);
             if (Instance == this) Instance = null;
         }
 
@@ -279,7 +228,7 @@ namespace KspFlightPlanner.Traffic
         {
             // Give the scene a moment to set up its ships' orbits before moving any.
             if (Time.timeSinceLevelLoad < 1f || FlightGlobals.fetch == null || FlightGlobals.Vessels == null) return;
-            if (HighLogic.LoadedSceneIsFlight) QuietAndWake();
+            if (HighLogic.LoadedSceneIsFlight) WakeUndocked();
             var now = Planetarium.GetUniversalTime();
             // A copy: a held departure that leaves replaces its own route in the list.
             foreach (var route in Routes.ToList())

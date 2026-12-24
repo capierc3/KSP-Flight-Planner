@@ -23,17 +23,19 @@ namespace KspFlightPlanner.Traffic
     ///
     /// Route qualification: a crewed route craft starts a route only with a pilot aboard who is cleared for that trip, in
     /// that direction. A pilot is cleared by flying it once by hand (the player flying, the pilot aboard), or by riding
-    /// along on a route flown by a pilot with enough flights on it to train others. Probe craft (no crew) aren't held by
-    /// this; the controller rules for them come later.
+    /// along on a route flown by a pilot with enough flights on it to train others. Probe craft aren't held by this: no crew,
+    /// or a probe core and no pilot in the crew (its kerbals are passengers). The controller rules apply to those
+    /// (<see cref="NeedsController(Route)"/>).
     /// </summary>
     internal static partial class CrewRules
     {
         /// <summary>
         /// May this craft start this route? Asked once, when the route starts, before anything undocks, with the craft's own
         /// crew (a docked craft's, not its station's). <paramref name="route"/> has its trip (from, to) set. A route planned
-        /// again on the way (it keeps its start time) was cleared when it started.
+        /// again on the way (it keeps its start time) was cleared when it started. <paramref name="probeCore"/>: the craft
+        /// itself has a probe core, which flies it when no pilot is aboard.
         /// </summary>
-        internal static bool CanFly(Route route, IEnumerable<string> crew, out string why)
+        internal static bool CanFly(Route route, IEnumerable<string> crew, bool probeCore, out string why)
         {
             why = "";
             if (route.StartedUt > 0) return true;
@@ -44,7 +46,8 @@ namespace KspFlightPlanner.Traffic
             var pilots = names.Where(k => CrewLog.TraitOf(k) == "Pilot").ToList();
             if (pilots.Count == 0)
             {
-                why = "a crewed craft needs a pilot aboard to fly a route, and nobody aboard is one";
+                if (probeCore) return true;
+                why = "a crewed craft needs a pilot aboard or a probe core to fly a route, and it has neither";
                 return false;
             }
             var log = KerbinResourcesScenario.Instance?.Log;
@@ -54,6 +57,21 @@ namespace KspFlightPlanner.Traffic
             why = "no pilot aboard (" + string.Join(", ", pilots) + ") has flown " + route.FromName + " → " + route.TargetName +
                   ". Fly it once by hand with a pilot aboard, or send a pilot with " + s.MentorFlights + "+ flights on it along to train one";
             return false;
+        }
+
+        /// <summary>Does this craft have a probe core (a command part that needs no crew)? Loaded or not.</summary>
+        internal static bool HasProbeCore(Vessel v) =>
+            v != null && (v.loaded ? HasProbeCore(v.parts)
+                : v.protoVessel != null && v.protoVessel.protoPartSnapshots.Any(pp => IsProbeCore(pp.partInfo?.partPrefab)));
+
+        /// <summary>The same for some of a loaded craft's parts (a docked craft's own).</summary>
+        internal static bool HasProbeCore(IEnumerable<Part> parts) => parts.Any(IsProbeCore);
+
+        /// <summary>A command part that needs no crew.</summary>
+        internal static bool IsProbeCore(Part part)
+        {
+            var command = part == null ? null : part.FindModuleImplementing<ModuleCommand>();
+            return command != null && command.minimumCrew == 0;
         }
 
         /// <summary>

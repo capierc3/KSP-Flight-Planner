@@ -123,7 +123,7 @@ The flight log the rules read is Kerbin Resources' ([KERBIN-RESOURCES.md](KERBIN
 - First flight: the player flies it by hand with a pilot aboard, and the flight log credits the pilot.
 - Training: a pilot riding along on a route craft flown by a pilot with **5+ flights** on that route is qualified after **1** ride.
 - No losing qualification over time.
-- Built 2026-11-09. Checked once, when a route starts (before undocking), with the craft's own crew, not its station's. A route planned again on the way is the same trip, cleared when it started. A crewed craft with no pilot aboard is refused. Probe craft aren't held by this.
+- Built 2026-11-09. Checked once, when a route starts (before undocking), with the craft's own crew, not its station's. A route planned again on the way is the same trip, cleared when it started. A crewed craft with no pilot aboard is refused, unless it has a probe core of its own: then it flies as a probe with its kerbals as passengers, and the controller rules below apply to it (changed 2026-12-23). Probe craft aren't held by this.
 - How a pilot's flights on a trip are counted, from the flight log in the order flights arrived:
   - **Flown by hand:** every pilot aboard gets a flight.
   - **Autopilot with a cleared pilot aboard:** each cleared pilot gets a flight. A pilot not yet cleared gets a training ride if a pilot aboard already had 5+ flights, and is cleared after enough rides.
@@ -198,12 +198,12 @@ The window reads the station once a second, loaded or not. Changes made at the s
 
 ## Docked craft
 
-Built 2026-11-09, not tried in game. A docked craft is made **quiet** so nothing on it fights the station: its engines are shut down, and its RCS blocks and reaction wheels switched off. Reaction wheels on docked ships pulling against the station's SAS are a known way to shake a big stack apart.
+Built 2026-11-09, changed 2026-12-23. A craft Traffic Control docks is made **quiet** so nothing on it fights the station: its engines are shut down, and its RCS blocks and reaction wheels switched off. Reaction wheels on docked ships pulling against the station's SAS are a known way to shake a big stack apart.
 
-- It happens on every docking: the autopilot's, the player's, and docking on rails while you're away. The lighter of the two craft is taken to be the one docking, and only its own parts are touched.
+- It happens only when Traffic Control does the docking: the autopilot, or on rails while you're away. Only the route craft's own parts are touched. **A craft you dock by hand is left exactly as it is**, and nothing is done when it undocks.
 - What was switched off is kept in the save (`QUIET` nodes in the Traffic scenario), part by part.
-- On every undocking, the autopilot's or the player's, a quiet craft whose port is free again gets exactly those back: engines lit at zero throttle, RCS blocks and reaction wheels on. A message says what was switched on.
-- Route craft that docked before this was built have no record. When one is undocked by hand, it's readied to fly whole, as the autopilot does when it undocks one.
+- Once a quiet craft's port is free again, whoever undocked it, it gets exactly those back (checked twice a second in flight, so one that was missed is put right the next time it's loaded): engines lit at zero throttle, RCS blocks and reaction wheels on. A message says what was switched on.
+- When the autopilot takes a craft whose reaction wheels are all off, it switches them on, and the same for its RCS blocks. If some are on, it leaves your choice alone.
 - The Refueler switches the station's SAS off while it pumps, and back on when pumping ends however it ends: done, stopped, or the craft gone.
 - The planner can run the same controls from a station's Vessel page through the kRPC service `PlannerRefueler` (docs/VESSELS.md, "Refuelling from the app"): the same jobs and station-tank marks, so either side shows what the other started.
 
@@ -635,11 +635,13 @@ Some ports aren't for every route craft: the port on the end of a station's fuel
 
 A route craft's role ("Traffic role") is Crew & supplies (default) or Tanker. A ship is a tanker if any of its command parts says so. A docked craft's role comes from its own parts, not its station's. The role is read when the route starts and kept with the route.
 
-Wherever a port is picked (booking [Booking a port, and waiting for one](#booking-a-port-and-waiting-for-one), lining up [The physics flyer: coming in to the station](#the-physics-flyer-coming-in-to-the-station), docking in physics [The physics flyer: docking](#the-physics-flyer-docking), on rails [Docking and undocking on rails](#docking-and-undocking-on-rails), the stand-in), the ports not open to the craft's role are left out, along with those other route craft have claimed ([Station traffic](#station-traffic)). A station with no free port open to its role is like one with no free port: a short trip stays docked ("No free port open to tankers at X"), and a long one waits 3 km behind it ([Booking a port, and waiting for one](#booking-a-port-and-waiting-for-one)). Both settings are saved with the part, so they survive docking, undocking and saves, and they're read from the save when a station isn't loaded.
+Wherever a port is picked (booking [Booking a port, and waiting for one](#booking-a-port-and-waiting-for-one), lining up [The physics flyer: coming in to the station](#the-physics-flyer-coming-in-to-the-station), docking in physics [The physics flyer: docking](#the-physics-flyer-docking), on rails [Docking and undocking on rails](#docking-and-undocking-on-rails), the stand-in), the ports not open to the craft's role are left out, along with those other route craft have claimed ([Station traffic](#station-traffic)). A station with no free port open to its role is like one with no free port: a short trip stays docked ("No free port open to tankers at X"), and a long one waits 3 km behind it ([Booking a port, and waiting for one](#booking-a-port-and-waiting-for-one)). When the only free ports that fit are for other craft, it says so ("can't dock at X: the only free ports that fit are for crew & supplies craft"). Both settings are saved with the part, so they survive docking, undocking and saves, and they're read from the save when a station isn't loaded.
+
+**First choice, second choice** (2026-12-23). Among the ports open to it, a craft takes one kept for its own role first (Tankers only for a tanker, Crew & supplies only for the rest), however near an Any port is. Only with none of those free does it take an Any port. Within each kind the choice is as before: its booked port, then the nearest or the one facing it. A craft that booked an Any port moves to one of its own kind if one is free when it arrives.
 
 Example: Kerb Station has free ports 14 and 20, and port 20 is on the end of its fuel tank, set to Tankers only. A crew shuttle books port 14. A second shuttle, with 14 booked, finds no port open to it and waits behind the station. A tanker arriving at the same time books port 20.
 
-- Code: `ModuleTrafficPort`, `ModuleTrafficRole`, `PortAccess.Allows`, `.NotOpenTo`, `.RoleOf`, `TrafficScenario.PortsNotFor`, `RailsDocking.CraftRole`, `TrafficService.StartRoute`; patch `TrafficPorts.cfg` (mod/KspFlightPlanner.AddOns)
+- Code: `ModuleTrafficPort`, `ModuleTrafficRole`, `PortAccess.Allows`, `.NotOpenTo`, `.KeptFor`, `.RoleOf`, `PortBooking.WhyNone`, `TrafficScenario.PortsNotFor`, `RailsDocking.CraftRole`, `TrafficService.StartRoute`; patch `TrafficPorts.cfg` (mod/KspFlightPlanner.AddOns)
 - Source: [Station traffic](#station-traffic), [Booking a port, and waiting for one](#booking-a-port-and-waiting-for-one)
 
 ### Controller rules: critical burns and controller time

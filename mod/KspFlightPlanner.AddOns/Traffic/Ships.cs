@@ -403,6 +403,30 @@ namespace KspFlightPlanner.Traffic
             return engines + thrusters == 0 ? "" : " Lit " + engines + " engine" + (engines == 1 ? "" : "s") + " and switched on " + thrusters + " RCS block" + (thrusters == 1 ? "" : "s") + ".";
         }
 
+        /// <summary>
+        /// The autopilot is taking this loaded ship: if every reaction wheel on it is switched off they go on, and the same
+        /// for its RCS blocks. With some on already, the player's choice of which stays. Returns what it did, for the log.
+        /// </summary>
+        internal static string SteeringOn(Vessel v)
+        {
+            var wheels = v.FindPartModulesImplementing<ModuleReactionWheel>();
+            var rcs = v.FindPartModulesImplementing<ModuleRCS>();
+            int wheelsOn = 0, rcsOn = 0;
+            if (!wheels.Any(w => w.State == ModuleReactionWheel.WheelState.Active))
+                foreach (var w in wheels.Where(w => w.State == ModuleReactionWheel.WheelState.Disabled))
+                {
+                    w.State = ModuleReactionWheel.WheelState.Active;
+                    wheelsOn++;
+                }
+            if (!rcs.Any(r => r.rcsEnabled))
+                foreach (var r in rcs)
+                {
+                    r.rcsEnabled = true;
+                    rcsOn++;
+                }
+            return wheelsOn + rcsOn == 0 ? "" : "It was switched off: turned on " + wheelsOn + " reaction wheel" + (wheelsOn == 1 ? "" : "s") + " and " + rcsOn + " RCS block" + (rcsOn == 1 ? "" : "s") + ".";
+        }
+
         /// <summary>A docking port free to dock: not docked, not shielded shut.</summary>
         internal static bool IsFree(ModuleDockingNode n) =>
             n != null && n.nodeTransform != null && n.otherNode == null && PortState(n) == "Ready" && IsOpen(n);
@@ -467,19 +491,21 @@ namespace KspFlightPlanner.Traffic
         /// (claimed by other route craft). Both ships must be loaded. False
         /// when there's no such pair.
         /// </summary>
-        public static bool PickPorts(Vessel ship, Vessel station, out ModuleDockingNode shipPort, out ModuleDockingNode stationPort, ICollection<uint> claimed = null)
+        public static bool PickPorts(Vessel ship, Vessel station, out ModuleDockingNode shipPort, out ModuleDockingNode stationPort, ICollection<uint> claimed = null, ICollection<uint> first = null)
         {
             shipPort = null;
             stationPort = null;
             var mine = ship.FindPartModulesImplementing<ModuleDockingNode>().Where(Usable).ToList();
             var best = double.MaxValue;
+            var bestFirst = false; // ports in "first" (kept for the ship's role) beat the rest, however near
             foreach (var theirs in station.FindPartModulesImplementing<ModuleDockingNode>().Where(IsFree))
             {
                 if (claimed != null && claimed.Contains(theirs.part.persistentId)) continue;
                 var match = mine.FirstOrDefault(m => Fits(m, theirs));
                 if (match == null) continue;
                 var d = (theirs.nodeTransform.position - ship.transform.position).sqrMagnitude;
-                if (d < best) { best = d; shipPort = match; stationPort = theirs; }
+                var isFirst = first != null && first.Contains(theirs.part.persistentId);
+                if (isFirst == bestFirst ? d < best : isFirst) { best = d; bestFirst = isFirst; shipPort = match; stationPort = theirs; }
             }
             return shipPort != null;
         }
@@ -495,10 +521,11 @@ namespace KspFlightPlanner.Traffic
         /// <summary>
         /// The station's free port to come in to, for a ship that may not be loaded (its ports read from the part
         /// designs): of the free ports one of the ship's fits, the one facing most towards where the ship is now, so it
-        /// arrives from its own side; ports in <paramref name="claimed"/> (claimed by other route craft) left out. Null when none fits.
+        /// arrives from its own side; ports in <paramref name="claimed"/> (claimed by other route craft) left out, and
+        /// ports in <paramref name="first"/> (kept for its role) before the rest. Null when none fits.
         /// The station must be loaded.
         /// </summary>
-        public static ModuleDockingNode PickStationPort(Vessel ship, Vessel station, ICollection<uint> claimed = null)
+        public static ModuleDockingNode PickStationPort(Vessel ship, Vessel station, ICollection<uint> claimed = null, ICollection<uint> first = null)
         {
             var mine = ship.loaded
                 ? ship.FindPartModulesImplementing<ModuleDockingNode>().Where(Usable).ToList()
@@ -507,12 +534,14 @@ namespace KspFlightPlanner.Traffic
             var toShip = (Vector3)(ship.GetWorldPos3D() - station.GetWorldPos3D()).normalized;
             ModuleDockingNode best = null;
             var bestFacing = float.MinValue;
+            var bestFirst = false;
             foreach (var theirs in station.FindPartModulesImplementing<ModuleDockingNode>().Where(IsFree))
             {
                 if (claimed != null && claimed.Contains(theirs.part.persistentId)) continue;
                 if (!mine.Any(m => Fits(m, theirs))) continue;
                 var facing = Vector3.Dot(theirs.nodeTransform.forward, toShip);
-                if (facing > bestFacing) { bestFacing = facing; best = theirs; }
+                var isFirst = first != null && first.Contains(theirs.part.persistentId);
+                if (isFirst == bestFirst ? facing > bestFacing : isFirst) { bestFacing = facing; bestFirst = isFirst; best = theirs; }
             }
             return best;
         }
