@@ -317,7 +317,7 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
             SetCountsAs = piece is null ? null : choice =>
             {
                 // The Refueler in the game keeps the same say (a station tank is part of the stack, not a craft).
-                TellRefueler(piece, choice ?? _sync.RoleChoice?.Invoke(piece.Name));
+                TellRefueler(piece, choice ?? _sync.AutomaticChoice(piece.Name));
                 System.Windows.Application.Current.Dispatcher.BeginInvoke(() => _sync.SetDockedChoice(piece.Name, choice));
             },
         };
@@ -365,10 +365,11 @@ public sealed class VesselsViewModel : ObservableObject, IReportHost
     private IReadOnlyList<CountsAsOption> CountsAs(DockedPiece piece, SavedVessel stack)
     {
         var byRole = _sync.RoleChoice?.Invoke(piece.Name);
-        var auto = piece.IsCraft(byRole) ? "its own craft" : $"part of {stack.Name}";
+        var automatic = _sync.AutomaticChoice(piece.Name);
+        var auto = piece.IsCraft(automatic) ? "its own craft" : $"part of {stack.Name}";
         return
         [
-            new($"Automatic ({(byRole is null ? "" : "by its role: ")}{auto})", null),
+            new($"Automatic ({(byRole is not null ? "by its role: " : automatic is not null ? "as ticked in the game's Refueler: " : "")}{auto})", null),
             new("Its own craft", true),
             new($"Part of {stack.Name}", false),
         ];

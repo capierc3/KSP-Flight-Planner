@@ -103,11 +103,13 @@ namespace KspFlightPlanner.Refueler
         /// <summary>The player's mark for a docked vessel, by name: true for a station part, false for a craft; null for the rule.</summary>
         internal static bool? StationMark(string name) => name != null && Marks.TryGetValue(name, out var station) ? station : (bool?)null;
 
-        /// <summary>Marks a docked vessel as a station part or a craft; a mark that agrees with the rule is dropped.</summary>
+        /// <summary>
+        /// Marks a docked vessel as a station part or a craft. Kept even when it agrees with the rule: the planner then knows it
+        /// was ticked by hand, and gives it a row of its own to untick.
+        /// </summary>
         internal static void SetStationMark(StackPiece piece, bool station)
         {
-            if (station == !piece.IsCraftByDefault) Marks.Remove(piece.Name);
-            else Marks[piece.Name] = station;
+            Marks[piece.Name] = station;
         }
 
         // ---------------- Finding a stack and its pieces ----------------

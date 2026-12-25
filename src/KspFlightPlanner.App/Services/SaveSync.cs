@@ -117,10 +117,14 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
     public Func<string, bool?>? RoleChoice { get; set; }
 
     /// <summary>
-    /// Whether a docked vessel counts as a craft: the player's "Counts as" when set, else its role, else null (the type
-    /// rule, DockedPiece.IsCraftByDefault). docs/VESSELS.md "Stations".
+    /// Whether a docked vessel counts as a craft: the player's "Counts as" when set, else <see cref="AutomaticChoice"/>, else
+    /// null (the type rule, DockedPiece.IsCraftByDefault). docs/VESSELS.md "Stations".
     /// </summary>
-    public bool? EffectiveDockedChoice(string vesselName) => DockedChoice(vesselName) ?? RoleChoice?.Invoke(vesselName);
+    public bool? EffectiveDockedChoice(string vesselName) => DockedChoice(vesselName) ?? AutomaticChoice(vesselName);
+
+    /// <summary>With no "Counts as" picked: what its role says, else its tick in the game's Refueler as of the last save, else null.</summary>
+    public bool? AutomaticChoice(string vesselName) =>
+        RoleChoice?.Invoke(vesselName) ?? (Save?.RefuelerCraft.TryGetValue(vesselName, out var isCraft) == true ? isCraft : null);
 
     /// <summary>A role changed: everything that splits docked stacks reads them again.</summary>
     public void RefreshDockedChoices()

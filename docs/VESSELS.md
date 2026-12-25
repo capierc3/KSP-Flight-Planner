@@ -220,11 +220,13 @@ not again until the page is opened again.
 1. Its **Counts as** on its own page, if you've picked one (not "Automatic").
 2. Its **role**. *Station Module* (or *Station*) makes it part of the station. Any other role you give it (Ship, Tanker,
    Probe, Relay, …) makes it a craft parked there.
-3. Otherwise, **the type rule**. A ship, lander, rover or plane with a command part and an engine is a craft, and
+3. Its **tick in the game's Refueler**, if you've changed it there: unticked is a craft, ticked is part of the station.
+   Read from the save, so it shows after KSP next saves.
+4. Otherwise, **the type rule**. A ship, lander, rover or plane with a command part and an engine is a craft, and
    anything else is part of the station. Modules that flew up on a probe core are typed Probe in KSP, so the rule keeps
    them in the station; giving them the Station Module role says so for certain.
 
-"Automatic" on a docked vessel's page shows which one applies ("by its role: …"). The planner uses the same split
+"Automatic" on a docked vessel's page shows which one applies ("by its role: …", "as ticked in the game's Refueler: …"). The planner uses the same split
 everywhere docked craft are picked out (Fly, Rendezvous, the Vessels pane). While connected, it also tells the game's
 Refueler, so the station-tank ticks follow.
 
@@ -245,9 +247,8 @@ window does, through the add-on's kRPC service `PlannerRefueler`. The pumping it
 `RefuelerScenario`, so it carries on with the app closed, on rails and through time warp, and the Station window shows it
 too.
 
-- **Tanks:** the station first, as one row: its core and its modules are one thing for fuel, so the modules' fuel is
-  added into it and they get no row of their own (unless one was marked a craft in the game). Then each docked craft,
-  with a tick for "station tank". A fill takes from every ticked tank and the station's, each giving in proportion to
+- **Tanks:** the station's core, then every docked vessel, modules included, each with a tick for "station tank", as in
+  the game's Refueler. A fill takes from every ticked tank and the station's, each giving in proportion to
   what it holds; an unload puts into them, each taking in proportion to its room. Ticking a craft tells the game's
   Refueler and sets the vessel's "Counts as" in the planner (a station tank is part of the stack); changing "Counts as"
   on a docked vessel's page tells the game's Refueler too, while connected. The station's own row is always ticked.

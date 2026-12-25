@@ -153,4 +153,14 @@ public sealed class DockedCraftTests
         Assert.Equal("shuttle2", save.FindVessel("station#301")?.Id);
         Assert.Null(save.FindVessel("station#201")); // the electrical module isn't in this save
     }
+
+    [Fact]
+    public void The_games_refueler_ticks_are_read_as_craft_or_station()
+    {
+        var save = KspSaveReader.Parse(string.Join("\n", "GAME", "{", "Title = Test",
+            "SCENARIO", "{", "name = RefuelerScenario", "STATIONMARK", "{", "vessel = STOT-01", "station = False", "}",
+            "STATIONMARK", "{", "vessel = Old Shuttle", "station = True", "}", "}", "FLIGHTSTATE", "{", "UT = 1", "}", "}"));
+        Assert.True(save.RefuelerCraft["STOT-01"]);
+        Assert.False(save.RefuelerCraft["Old Shuttle"]);
+    }
 }

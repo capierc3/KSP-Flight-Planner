@@ -157,9 +157,9 @@ public sealed class RefuelPieceRow(StationViewModel owner, RefuelPiece piece, st
     public bool CanTick => !owner.IsPumping && piece.PadNumber is null && piece.Through.Length > 0; // the core is always the station's
 
     /// <summary>What the tick means for this row.</summary>
-    public string TickNote => piece.Through.Length == 0 ? "The station's own tanks, its modules' included: always used."
+    public string TickNote => piece.Through.Length == 0 ? "The station's own tanks: always used."
         : piece.PadNumber is not null ? "Standing on one of its landing pads: a craft of its own, to fill or unload through the pad's fuel line."
-        : IsStationTank ? "Ticked: this craft's tanks count as the station's, so a fill can take from them. Untick to fill or unload it instead."
+        : IsStationTank ? "Ticked: its tanks count as the station's, so a fill can take from them. Untick to fill or unload it instead."
         : "Unticked: a craft of its own, to fill or unload. Tick to use its tanks as the station's.";
 }
 
@@ -527,25 +527,11 @@ public sealed class StationViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The rows of the tanks list: the station as one row, its modules' fuel added in (station and modules are one thing
-    /// for fuel), then each docked craft, ticked when its tanks count as the station's too. A module only gets a row of
-    /// its own if it was marked a craft in the game.
+    /// The rows of the tanks list, as the in-game Refueler has them: the station's core, then every docked vessel, modules
+    /// included, each with its own tick.
     /// </summary>
-    private static List<RefuelPiece> Shown(RefuelStack? live)
-    {
-        if (live is null || live.Pieces.Count == 0) return [];
-        var core = live.Pieces[0];
-        var modules = live.Pieces.Skip(1).Where(p => p.IsStation && p.Mark is null).ToList();
-        var fuel = modules.Aggregate(core.Fuel, (sum, m) => new FuelLevels(
-            sum.LiquidFuel + m.Fuel.LiquidFuel, sum.LiquidFuelMax + m.Fuel.LiquidFuelMax, sum.Oxidizer + m.Fuel.Oxidizer,
-            sum.OxidizerMax + m.Fuel.OxidizerMax, sum.Mono + m.Fuel.Mono, sum.MonoMax + m.Fuel.MonoMax));
-        var station = core with
-        {
-            Fuel = fuel,
-            Type = modules.Count == 0 ? "Station" : $"Station and {modules.Count} module{(modules.Count == 1 ? "" : "s")}",
-        };
-        return [station, .. live.Pieces.Skip(1).Where(p => !modules.Contains(p))];
-    }
+    private static IReadOnlyList<RefuelPiece> Shown(RefuelStack? live) =>
+        live is null || live.Pieces.Count == 0 ? [] : [live.Pieces[0] with { Type = "Station" }, .. live.Pieces.Skip(1)];
 
     private async Task StartAsync()
     {

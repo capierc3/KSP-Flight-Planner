@@ -197,6 +197,12 @@ public sealed record KspSave(string Title, string Mode, double Ut, IReadOnlyList
     /// </summary>
     public IReadOnlyList<RelaySpacingJob> SpacingJobs { get; init; } = [];
 
+    /// <summary>
+    /// The ticks in the game's Refueler that differ from the type rule, by docked vessel's name: true for a craft of its own
+    /// (unticked there), false for a station tank (RefuelerScenario's STATIONMARK nodes).
+    /// </summary>
+    public IReadOnlyDictionary<string, bool> RefuelerCraft { get; init; } = new Dictionary<string, bool>();
+
     /// <summary>Waypoints the player placed (KerbNet or the map), from the ScenarioCustomWaypoints scenario.</summary>
     public IReadOnlyList<SavedWaypoint> Waypoints { get; init; } = [];
 
@@ -327,6 +333,14 @@ public static class KspSaveReader
         }
     }
 
+    private static IReadOnlyDictionary<string, bool> ReadRefuelerCraft(ConfigNode game)
+    {
+        var marks = new Dictionary<string, bool>();
+        foreach (var mark in game.GetNodes("SCENARIO").Where(n => n.GetValue("name") == "RefuelerScenario").SelectMany(n => n.GetNodes("STATIONMARK")))
+            if (mark.GetValue("vessel") is { Length: > 0 } name && bool.TryParse(mark.GetValue("station"), out var station)) marks[name] = !station;
+        return marks;
+    }
+
     private static IReadOnlyList<RelaySpacingJob> ReadSpacingJobs(ConfigNode game) =>
         game.GetNodes("SCENARIO").Where(n => n.GetValue("name") == "TrafficScenario").SelectMany(n => n.GetNodes("SPACING_JOB"))
             .Select(j =>
@@ -361,6 +375,7 @@ public static class KspSaveReader
         {
             Waypoints = waypoints, Research = research, CommNet = ReadCommNet(game),
             SpacingJobs = ReadSpacingJobs(game),
+            RefuelerCraft = ReadRefuelerCraft(game),
             SurveyWorkers = roles.Workers, SurveyReportJobs = roles.Reports, AnomalyVisits = roles.Visits,
             Roles = RolesReader.Rules(game.GetNode("PARAMETERS")?.GetNode("RolesSettings")),
             ScienceSubjects = (rdNode?.GetNodes("Science") ?? [])

@@ -51,7 +51,7 @@ namespace KspFlightPlanner.LandingPad
         private Transform _crate;
         private GameObject _pad, _deckGroup, _legGroup, _rampGroup;
         private Material _paint, _lamp;
-        private Texture2D _painted;
+        private Texture2D _painted, _lampPaint;
         private float _unfoldingFor = -1, _riseFrom, _nextLook;
         private float _holdUntil = -1;
         private bool _tipLogged;
@@ -85,6 +85,7 @@ namespace KspFlightPlanner.LandingPad
             GameEvents.onVesselGoOffRails.Remove(OffRails);
             CloseNaming();
             if (_painted != null) Destroy(_painted);
+            if (_lampPaint != null) Destroy(_lampPaint);
             if (_paint != null) Destroy(_paint);
             if (_lamp != null) Destroy(_lamp);
             foreach (var m in _made) Destroy(m);
@@ -432,7 +433,11 @@ namespace KspFlightPlanner.LandingPad
             const float r = PadGround.Radius, bottom = -PadGround.Thickness / 2;
             var steel = PadArt.Steel;
             if (_paint == null) _paint = new Material(Shader.Find("KSP/Diffuse"));
-            if (_lamp == null) _lamp = new Material(Shader.Find("KSP/Unlit"));
+            if (_lamp == null)
+            {
+                _lampPaint = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                _lamp = new Material(Shader.Find("KSP/Unlit")) { mainTexture = _lampPaint };
+            }
 
             _deckGroup = Group("deck", _pad.transform, Vector3.zero);
             Shape("top", _deckGroup.transform, new PadShape().Disc(Vector3.up * DeckTopY, r, true, 72, NorthIn(part.transform.rotation, FlightGlobals.getUpAxis(vessel.mainBody, part.transform.position))), _paint);
@@ -556,7 +561,12 @@ namespace KspFlightPlanner.LandingPad
                 if (d.y > 0 && d.y < 80 && d.x * d.x + d.z * d.z < PadGround.Radius * PadGround.Radius) on = v;
             }
             occupant = on == null ? "Free" : NameOf(on);
-            _lamp.mainTexture = on == null ? PadArt.Green : PadArt.Red;
+            // The picture is recoloured, not swapped: the lamps can end up with a copy of the material (they stayed green under a
+            // landed craft, 2026-12-24), and a copy still shows the same picture.
+            var colour = on == null ? PadArt.Green : PadArt.Red;
+            if (_lampPaint == null || _lampPaint.GetPixels32()[0].Equals(colour)) return;
+            _lampPaint.SetPixels32(new[] { colour, colour, colour, colour });
+            _lampPaint.Apply();
         }
 
         // ---- names ----

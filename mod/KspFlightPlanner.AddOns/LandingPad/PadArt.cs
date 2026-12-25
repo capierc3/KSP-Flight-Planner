@@ -10,7 +10,6 @@ namespace KspFlightPlanner.LandingPad
 
         private static PadPaint _painter;
         private static Material _steel, _ramp;
-        private static Texture2D _green, _red;
 
         internal static int Size { get; private set; } = 2048;
 
@@ -30,8 +29,8 @@ namespace KspFlightPlanner.LandingPad
 
         internal static Material Steel => _steel != null ? _steel : _steel = Plain("steel.png");
         internal static Material Ramp => _ramp != null ? _ramp : _ramp = Plain("ramp.png");
-        internal static Texture2D Green => _green != null ? _green : _green = Flat(new Color(0.35f, 1f, 0.6f));
-        internal static Texture2D Red => _red != null ? _red : _red = Flat(new Color(1f, 0.25f, 0.2f));
+        internal static readonly Color32 Green = new Color(0.35f, 1f, 0.6f);
+        internal static readonly Color32 Red = new Color(1f, 0.25f, 0.2f);
 
         private static Material Plain(string file) => new Material(Shader.Find("KSP/Diffuse")) { mainTexture = Load(file, true) };
 
@@ -39,14 +38,6 @@ namespace KspFlightPlanner.LandingPad
         {
             var t = new Texture2D(2, 2, TextureFormat.RGBA32, mips) { wrapMode = TextureWrapMode.Repeat, anisoLevel = 4 };
             t.LoadImage(File.ReadAllBytes(Path.Combine(Folder, file)));
-            return t;
-        }
-
-        private static Texture2D Flat(Color colour)
-        {
-            var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            t.SetPixels(new[] { colour, colour, colour, colour });
-            t.Apply();
             return t;
         }
     }
