@@ -80,11 +80,11 @@ namespace KspFlightPlanner.Dispatcher
         public override void OnSave(ConfigNode node)
         {
             node.AddValue("stamp", Book.Stamp);
-            // A line's fields are values of their own: KSP trims a value, and tabs in one don't survive.
+            // A line's fields are values of their own, each after a "|": KSP trims a value, and an empty one may not come back.
             foreach (var line in Book.Lines)
             {
                 var n = node.AddNode("LINE");
-                foreach (var f in line.Split('\t')) n.AddValue("f", f);
+                foreach (var f in line.Split('\t')) n.AddValue("f", "|" + f);
             }
             foreach (var r in Runs)
             {
@@ -115,7 +115,7 @@ namespace KspFlightPlanner.Dispatcher
 
         public override void OnLoad(ConfigNode node)
         {
-            Book = AutoBook.Parse(node.GetValue("stamp"), node.GetNodes("LINE").Select(n => string.Join("\t", n.GetValues("f")))) ?? new AutoBook();
+            Book = AutoBook.Parse(node.GetValue("stamp"), node.GetNodes("LINE").Select(n => string.Join("\t", n.GetValues("f").Select(f => f.Substring(Math.Min(1, f.Length))).ToArray()))) ?? new AutoBook();
             Runs.Clear();
             _now.Clear();
             double D(ConfigNode n, string key, double otherwise) => double.TryParse(n.GetValue(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : otherwise;

@@ -1,6 +1,6 @@
 # Dispatcher: automations
 
-**Status (2026-12-25):** stage D-1 (Jobs) is built on branch `dispatcher` (0.3.28), not tried in game yet. The Dispatcher itself, D-2 on, is still a plan. First goal: STOT-01 hauling fuel from Min Base to Min Station and back, over and over, by itself.
+**Status (2026-12-26):** stages D-1 (Jobs), D-2 (runner) and D-3 (trips) are built on branch `dispatcher` (0.3.28), so the whole fuel run can be run. None of it has been tried in game yet. D-4 on is still a plan. First goal: STOT-01 hauling fuel from Min Base to Min Station and back, over and over, by itself.
 
 The Dispatcher runs routine work. You build an **automation** from steps, tell it which step you're at, and press Run. It does each step, moves on when the step is done, and raises an **alert** when it can't.
 
@@ -149,11 +149,11 @@ Found in the current code. The loop would go wrong without these:
 1. **One pump per station.** Starting a second one silently replaces the first (`RefuelerScenario.Start`). **Fixed in D-1.** STSF-01 is filling at Min Station now, and STOT's unload would cancel it. → One per craft.
 2. **How pumping ended is only a sentence.** "Done: empty or the station's tanks are full" is one message for a finished step and a blocked one. → A proper result: *full*, *kept level reached*, *station full*, *nothing left to give*, *craft gone*. **Done in D-1:** `PumpResult`, kept in the save per craft.
 3. **Unloading can go past 400 m/s under time warp.** It checks Δv once per 60 s of pumping. At 5 kg/s that's 300 kg, about 80 m/s for a nearly empty STOT. That could leave it unable to land. → Work out the last slice exactly. **Done in D-1:** `PumpMath.Unload`.
-4. **Trip planning lives inside the From here pane.** → Move lift-off-and-meet and landing plans to a service that both use.
+4. **Trip planning lives inside the From here pane.** → Move lift-off-and-meet and landing plans to a service that both use. **Done in D-3:** `LiftOffs` (both use it) and `TripDesk`.
 5. **A base only reports "works" or not.** → The reason: no drill on, no ore here, converters off, no power. **Done in D-1:** `BaseHealth`, as last seen with the base loaded.
-6. **A taken pad isn't a failure today.** The craft lands 35 m beside it, where the fuel line can't reach. → Check the pad before leaving the station. *Landed* only counts on that pad.
-7. **Docking changes a craft's id.** → Follow STOT by one of its own parts, not by name or id.
-8. **Departure approval can only be answered in KSP.** → Show and answer it in the Dispatcher.
+6. **A taken pad isn't a failure today.** The craft lands 35 m beside it, where the fuel line can't reach. → Check the pad before leaving the station. *Landed* only counts on a pad. **Done in D-3:** any free pad of the base will do; one another craft is coming in to counts as taken.
+7. **Docking changes a craft's id.** → Follow STOT by one of its own parts, not by name or id. **Done in D-2.**
+8. **Departure approval can only be answered in KSP.** → Show and answer it in the Dispatcher. **Done in D-3.**
 
 ## Build stages
 
@@ -196,3 +196,26 @@ Each is tried in game before the next. Own branch `dispatcher` off `release/0.4.
 - **Before the planner has connected once** the game has no copy, so no Job has a rule.
 
 The runner's step logic and the unload sums work from plain numbers, so they're also built into the test project, as `PadFill` is.
+
+### Built in D-2 and D-3
+
+| Where | What |
+|---|---|
+| `mod/…/Dispatcher/RunLogic.cs` | What a step needs next, from what's seen in the game. Free of KSP, so it's tested (`DispatcherTests`) |
+| `mod/…/Dispatcher/DispatcherScenario.cs` | Looks at each running automation every second, starts and stops the pump, keeps the run in the save, tells the alerts |
+| `mod/…/Dispatcher/DispatcherService.cs` | kRPC `PlannerDispatcher`: status, buttons, trip requests |
+| `Core/Dispatch/TripDesk.cs`, `Core/LiftOffs.cs` | The cheapest trip that fits the fuel (`TripDeskTests`) |
+| `App/Services/DispatchWatch.cs` | Reads the status every 2 s, plans the trips asked for and hands them to Traffic Control |
+| `App/…/DispatcherViewModel.cs`, `DispatcherView.xaml` | The pane in Mission Control |
+
+How it behaves:
+
+- **A step is judged by what's there,** not by what was started. A trip or fill done by hand counts, and *We're here* on a step that can't be right shows as Blocked with where the craft is.
+- **Trips.** Time warp stops when a trip step begins, so its window isn't missed. With *Ask me before each trip* on, the planner's trip is shown and waits for **Go**, which plans it again from then. The planner has to be open and connected for a trip to be planned, and for the meeting after a lift-off.
+- **Cheapest.** A lift-off up to 10 m/s dearer is taken if it's sooner. Trips must fit the fuel with the margins From here uses; a climb counts 15% over the map's figure.
+- **Retries.** A pump that ended short (station full, base empty) is tried again every 10 minutes of game time. A trip that couldn't be planned or started is tried again every minute of real time. A pump stopped by hand, a stopped trip and a landing off the pad wait for you.
+- **An alert that comes and goes** within a day (6 h) is told once.
+- **No fuel for an hour** of game time while filling is Blocked, whatever the base says.
+- **Same body only:** the base and the station have to be round the same body for now.
+
+Left for later: the step editor and extra conditions (D-4), and a setting for stopping time warp.
