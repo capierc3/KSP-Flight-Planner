@@ -1083,7 +1083,7 @@ namespace KspFlightPlanner.Traffic
 
         private static string R(double x) => x.ToString("R", CultureInfo.InvariantCulture);
 
-        private static string Elements(Orbit o) =>
+        internal static string Elements(Orbit o) =>
             string.Join(Tab, new[] { o.referenceBody.bodyName, R(o.semiMajorAxis), R(o.eccentricity), R(o.inclination), R(o.LAN), R(o.argumentOfPeriapsis),
                 R(o.meanAnomalyAtEpoch), R(o.epoch) });
 

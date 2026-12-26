@@ -326,6 +326,17 @@ namespace KspFlightPlanner.Traffic
             }
         }
 
+        internal const string ApprovalDialog = "KspFlightPlannerApproval";
+
+        /// <summary>The player's yes to flying it with burns uncontrolled, from the question in KSP or the Dispatcher's pane.</summary>
+        internal static void Approve(Route route)
+        {
+            route.AwaitingApproval = false;
+            route.ApprovalNote = "";
+            route.NextHeldTry = 0;
+            Note(route, "You approved it to fly with burns uncontrolled.", false);
+        }
+
         /// <summary>
         /// Departure approval (docs/TRAFFIC-CONTROLLER.md "Controllers", stage D): some of a probe trip's burns won't have a
         /// Traffic Controller. The player is asked whether to fly it uncontrolled (those burns will be missed and the trip
@@ -338,14 +349,8 @@ namespace KspFlightPlanner.Traffic
             var msg = route.VesselName + " to " + route.TargetName + " is a probe flight, and these burns won't have a Traffic Controller:\n\n" +
                       route.ApprovalNote + "\n\nA burn without a controller is missed: the probe coasts past it, and the trip is planned again once a controller covers where it is. Fly it uncontrolled?";
             PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new MultiOptionDialog("KspFlightPlannerApproval", msg, "Departure approval: " + route.VesselName, HighLogic.UISkin,
-                    new DialogGUIButton("Fly it uncontrolled", () =>
-                    {
-                        route.AwaitingApproval = false;
-                        route.ApprovalNote = "";
-                        route.NextHeldTry = 0;
-                        Note(route, "You approved it to fly with burns uncontrolled.", false);
-                    }),
+                new MultiOptionDialog(ApprovalDialog, msg, "Departure approval: " + route.VesselName, HighLogic.UISkin,
+                    new DialogGUIButton("Fly it uncontrolled", () => Approve(route)),
                     new DialogGUIButton(docked ? "Stay docked" : "Don't start", () =>
                         Stop(route, docked ? "stays docked: you chose not to fly it uncontrolled." : "not started: you chose not to fly it uncontrolled."))),
                 false, HighLogic.UISkin);
