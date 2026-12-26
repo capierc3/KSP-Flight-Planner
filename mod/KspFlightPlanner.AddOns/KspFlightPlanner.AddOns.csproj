@@ -4,8 +4,9 @@
     The planner's in-game add-ons, one DLL, a folder each:
       Surveys/             stations map the ore below them (kRPC "PlannerSurvey")
       Traffic/             Traffic Controller: flies routes and directs station traffic (kRPC "PlannerTraffic")
-      Refueler/            moves fuel between a docked craft and the station's tanks
+      Refueler/            moves fuel between a docked craft and the station's tanks (kRPC "PlannerRefueler")
       KerbinResources/     Kerbin Resources: every kerbal's flights, the player's and the routes' (kRPC "PlannerCrew")
+      Jobs/                the planner's Jobs and who they need, kept in the save (kRPC "PlannerJobs")
       LandingPad/          a landing pad part: a crate that unfolds level on its legs and paints its own markings
       PowerHeat/           power through the night and core heat: the editor's Power & Heat window, the Station window's sections
       (Dispatch, an idea)  will run routes by itself: loops, triggers, crew rotation

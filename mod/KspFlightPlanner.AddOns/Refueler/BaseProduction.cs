@@ -37,13 +37,22 @@ namespace KspFlightPlanner.Refueler
 
         internal double OreS => _units.Values.Where(u => u.Drill).Sum(u => u.Ore * u.Factor) * PowerShare;
 
-        internal List<FuelMaker> Makers()
+        /// <summary>What stops or slows it making fuel, in words (none: it runs flat out).</summary>
+        internal List<string> Problems() => BaseHealth.Problems(
+            _units.Values.Where(u => u.Drill).Select(u => new KeyValuePair<double, bool>(u.Ore, u.On)).ToList(),
+            _units.Values.Count(u => !u.Drill), _units.Values.Count(u => !u.Drill && u.On), PowerShare);
+
+        /// <summary>When it was last read, with the base loaded (game time; 0 in a save from before this was kept).</summary>
+        internal double SeenUt;
+
+        /// <param name="part">The share of each converter to count: two craft filling at once have half each.</param>
+        internal List<FuelMaker> Makers(double part = 1)
         {
             var list = new List<FuelMaker>();
             foreach (var u in _units.Values)
             {
                 if (u.Drill || u.Factor <= 0) continue;
-                var by = u.Factor * PowerShare;
+                var by = u.Factor * PowerShare * part;
                 list.Add(new FuelMaker { Ore = u.Ore * by, Makes = u.Makes.Select(x => x * by).ToArray() });
             }
             return list;
@@ -110,6 +119,7 @@ namespace KspFlightPlanner.Refueler
                     seen.Add(key);
                 }
             }
+            SeenUt = Planetarium.GetUniversalTime();
             foreach (var gone in _units.Keys.Where(k => !seen.Contains(k)).ToList()) _units.Remove(gone);
             try { PowerShare = ShareOfPower(home, seen); }
             catch (Exception e)
@@ -142,6 +152,7 @@ namespace KspFlightPlanner.Refueler
         internal void Save(ConfigNode node)
         {
             node.AddValue("power", R(PowerShare));
+            node.AddValue("seenUt", R(SeenUt));
             foreach (var u in _units)
             {
                 var n = node.AddNode("UNIT");
@@ -158,7 +169,7 @@ namespace KspFlightPlanner.Refueler
 
         internal static BaseProduction Load(ConfigNode node)
         {
-            var p = new BaseProduction { PowerShare = D(node.GetValue("power"), 1) };
+            var p = new BaseProduction { PowerShare = D(node.GetValue("power"), 1), SeenUt = D(node.GetValue("seenUt"), 0) };
             foreach (var n in node.GetNodes("UNIT"))
             {
                 if (!(n.GetValue("key") is string key)) continue;

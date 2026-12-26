@@ -781,7 +781,7 @@
                                     <StackPanel Visibility="{Binding HasCrafts, Converter={StaticResource BoolToVisibility}}">
                                         <DockPanel>
                                             <TextBlock Text="Craft" Style="{StaticResource Label}" Width="60" Margin="0" />
-                                            <ComboBox ItemsSource="{Binding Crafts}" SelectedItem="{Binding Craft}" IsEnabled="{Binding CanStart}" AutomationProperties.Name="Craft to refuel" />
+                                            <ComboBox ItemsSource="{Binding Crafts}" SelectedItem="{Binding Craft}" AutomationProperties.Name="Craft to refuel" />
                                         </DockPanel>
                                         <StackPanel Orientation="Horizontal" Margin="60,8,0,0" IsEnabled="{Binding CanStart}">
                                             <RadioButton Content="Fill it" IsChecked="{Binding Fill}" GroupName="RefuelWay" MinWidth="0" Margin="0,0,16,0" />
@@ -816,6 +816,28 @@
                                             <Button Content="Stop" Command="{Binding StopCommand}" Padding="16,2" />
                                         </StackPanel>
                                         <TextBlock Text="{Binding JobText}" Style="{StaticResource Note}" Margin="60,8,0,0" />
+                                        <TextBlock Text="{Binding OthersText}" Margin="60,4,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                                    <Style.Triggers>
+                                                        <Trigger Property="Text" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding BaseText}" Margin="60,4,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                                    <Style.Triggers>
+                                                        <Trigger Property="Text" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>

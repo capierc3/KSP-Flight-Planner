@@ -154,7 +154,7 @@ public sealed class RefuelPieceRow(StationViewModel owner, RefuelPiece piece, st
         set { if (value != piece.IsStation) owner.SetStationTank(piece.Name, value); }
     }
 
-    public bool CanTick => !owner.IsPumping && piece.PadNumber is null && piece.Through.Length > 0; // the core is always the station's
+    public bool CanTick => !owner.AnyPumping && piece.PadNumber is null && piece.Through.Length > 0; // the core is always the station's
 
     /// <summary>What the tick means for this row.</summary>
     public string TickNote => piece.Through.Length == 0 ? "The station's own tanks: always used."
@@ -304,7 +304,13 @@ public sealed class StationViewModel : ObservableObject
     public string? Craft
     {
         get => _craft;
-        set { if (SetProperty(ref _craft, value)) OnPropertyChanged(nameof(CraftFuel)); }
+        set
+        {
+            if (!SetProperty(ref _craft, value)) return;
+            foreach (var name in new[] { nameof(CraftFuel), nameof(IsPumping), nameof(CanStart), nameof(JobText), nameof(OthersText) }) OnPropertyChanged(name);
+            if (_live is not null) Status = NoteText;
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     public IReadOnlyList<FuelGaugeRow> CraftFuel =>
@@ -328,13 +334,27 @@ public sealed class StationViewModel : ObservableObject
     /// <summary>Unloading: the monopropellant left in the craft for its RCS (units); a docking trip needs some.</summary>
     public string KeepMonoText { get => _keepMonoText; set => SetProperty(ref _keepMonoText, value); }
 
-    public bool IsPumping => _live?.Job is not null;
+    /// <summary>The picked craft is being filled or unloaded. Others there can be at the same time (<see cref="AnyPumping"/>).</summary>
+    public bool IsPumping => Job is not null;
+    public bool AnyPumping => _live?.Jobs.Count > 0;
+    private RefuelJob? Job => _live?.JobOf(_craft);
+    private string NoteText => Job is not null ? "" : _live?.NoteOf(_craft) ?? "";
     public bool CanStart => IsLive && !IsPumping && HasCrafts && _craft is not null && !_busy;
 
     /// <summary>What the pump is doing or last did, or why it can't.</summary>
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
 
-    public string JobText => _live?.Job is not { } job ? "" :
+    /// <summary>The other craft being pumped here; "" when there's none.</summary>
+    public string OthersText => _live is null ? "" : string.Join(" ", _live.Jobs.Where(j => j.Craft != _craft)
+        .Select(j => $"{j.Craft} is {(j.Waiting ? "waiting to be " + (j.Unload ? "unloaded" : "filled") : j.Unload ? "being unloaded" : "being filled")} too, {j.KgLeft:N0} kg to go."));
+
+    /// <summary>At a base: whether it makes fuel, and what stops or slows it.</summary>
+    public string BaseText => _live?.Base is not { } b ? "" :
+        (b.MakesFuel ? $"The base makes fuel from {b.OrePerS:0.##} ore/s" + (b.Problems.Length > 0 ? $"; {b.Problems}" : "") : "The base isn't making fuel" + (b.Problems.Length > 0 ? $": {b.Problems}" : "")) +
+        (b.IsNow ? "." : ", when you were last there.");
+
+    public string JobText => Job is not { } job ? "" :
+        job.Waiting ? $"{(job.Unload ? "Unloading" : "Filling")} {job.Craft} is {job.Doing} It carries on by itself once that's put right; {job.KgLeft:N0} kg to go." :
         $"{(job.Unload ? $"Unloading {job.Craft} into the station, keeping {job.KeepDv:N0} m/s" + (job.KeepMono > 0 ? $" and {job.KeepMono:N0} monopropellant" : "") : job.Doing.Length > 0 ? $"Filling {job.Craft} on its pad, {job.Doing}" : $"Filling {job.Craft} from the station")}: " +
         $"{job.KgLeft:N0} kg to go" + (job.SecondsLeft is { } s ? $", about {Units.Duration(s)} at {job.PumpKgS:0.##} kg/s (game time)" : "") +
         ". It carries on with the app closed, on rails and through time warp.";
@@ -392,7 +412,7 @@ public sealed class StationViewModel : ObservableObject
         finally
         {
             _polling = false;
-            _timer.Interval = IsPumping ? PumpingEvery : IdleEvery;
+            _timer.Interval = AnyPumping ? PumpingEvery : IdleEvery;
         }
     }
 
@@ -466,7 +486,7 @@ public sealed class StationViewModel : ObservableObject
             var live = await _link.RefuelStackAsync(_stack.Id);
             SetLive(live);
             Status = live is null ? "The station isn't in the game right now (another save loaded?)."
-                : live.Job is not null ? "" : live.Note ?? "";
+                : NoteText;
         }
         catch (Exception ex) when (ex is KRPC.Client.RPCException or InvalidOperationException or System.IO.IOException)
         {
@@ -479,7 +499,7 @@ public sealed class StationViewModel : ObservableObject
     private void SetLive(RefuelStack? live)
     {
         // Read every 5 s: raise only what changed, and keep the rows, so nothing on screen blinks.
-        var before = (IsLive, HasCrafts, Craft: _craft, CraftFuel, IsPumping, CanStart, JobText, CanSetAccess, ShowAccessPicker);
+        var before = (IsLive, HasCrafts, Craft: _craft, CraftFuel, IsPumping, AnyPumping, CanStart, JobText, OthersText, BaseText, CanSetAccess, ShowAccessPicker);
         _live = live;
 
         var pieces = Shown(live);
@@ -497,8 +517,7 @@ public sealed class StationViewModel : ObservableObject
             Crafts = crafts;
             OnPropertyChanged(nameof(Crafts));
         }
-        if (live?.Job is { } job) _craft = job.Craft;
-        else if (!Crafts.Contains(_craft)) _craft = Crafts.FirstOrDefault();
+        if (!Crafts.Contains(_craft)) _craft = live?.Jobs.Select(j => j.Craft).FirstOrDefault(Crafts.Contains) ?? Crafts.FirstOrDefault();
 
         if (live is not null)
         {
@@ -514,13 +533,16 @@ public sealed class StationViewModel : ObservableObject
         if (before.HasCrafts != HasCrafts) OnPropertyChanged(nameof(HasCrafts));
         if (before.Craft != _craft) OnPropertyChanged(nameof(Craft));
         if (!before.CraftFuel.SequenceEqual(CraftFuel)) OnPropertyChanged(nameof(CraftFuel));
-        if (before.IsPumping != IsPumping)
+        if (before.IsPumping != IsPumping) OnPropertyChanged(nameof(IsPumping));
+        if (before.AnyPumping != AnyPumping)
         {
-            OnPropertyChanged(nameof(IsPumping));
+            OnPropertyChanged(nameof(AnyPumping));
             foreach (var row in RefuelPieces) row.PumpingChanged();
         }
         if (before.CanStart != CanStart) OnPropertyChanged(nameof(CanStart));
         if (before.JobText != JobText) OnPropertyChanged(nameof(JobText));
+        if (before.OthersText != OthersText) OnPropertyChanged(nameof(OthersText));
+        if (before.BaseText != BaseText) OnPropertyChanged(nameof(BaseText));
         if (before.CanSetAccess != CanSetAccess) OnPropertyChanged(nameof(CanSetAccess));
         if (before.ShowAccessPicker != ShowAccessPicker) OnPropertyChanged(nameof(ShowAccessPicker));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
@@ -555,7 +577,7 @@ public sealed class StationViewModel : ObservableObject
         });
     }
 
-    private Task StopAsync() => _link is null ? Task.CompletedTask : Busy(async () => await _link.StopRefuelAsync(_stack.Id));
+    private Task StopAsync() => _link is null || _craft is not { } craft ? Task.CompletedTask : Busy(async () => await _link.StopRefuelAsync(_stack.Id, craft));
 
     /// <summary>Ticks or unticks a piece as one of the station's tanks: in the game for the Refueler, and as its "counts as" in the planner.</summary>
     internal async void SetStationTank(string name, bool station)

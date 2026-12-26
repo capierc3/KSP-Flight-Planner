@@ -19,7 +19,8 @@ public sealed partial class KspLink
     public Task<string> StartRefuelAsync(string stackId, string craft, bool unload, double keepDv, double keepMono) =>
         CallAsync(c => Refueler<string>(c, "StartKeeping", stackId, craft, unload, keepDv, keepMono));
 
-    public Task<bool> StopRefuelAsync(string stackId) => CallAsync(c => Refueler<bool>(c, "Stop", stackId));
+    /// <summary>Stops one craft's fill or unload at the stack; others there carry on.</summary>
+    public Task<bool> StopRefuelAsync(string stackId, string craft) => CallAsync(c => Refueler<bool>(c, "StopCraft", stackId, craft));
 
     /// <summary>The player's say on a docked vessel for the Refueler: true station tank, false craft, null the rule.</summary>
     public Task SetRefuelMarkAsync(string name, bool? station) =>

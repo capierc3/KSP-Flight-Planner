@@ -62,7 +62,7 @@ public class PadFillTests
             "PIECE\tSTOT-01\tProbe\t0\t-\t1200\t5\tpad 1's fuel line\t1\t2\t3\t4\t5\t6\t1",
             "PIECE\tOld\tShip\t0\t-\t1200\t5\tport\t1\t2\t3\t4\t5\t6",
         ])!;
-        Assert.Equal("taking what the base makes", stack.Job!.Doing);
+        Assert.Equal("taking what the base makes", stack.JobOf("STOT-01")!.Doing);
         Assert.Equal([null, 1, null], stack.Pieces.Select(p => p.PadNumber));
     }
 }

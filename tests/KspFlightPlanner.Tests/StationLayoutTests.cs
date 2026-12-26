@@ -84,8 +84,8 @@ public sealed class RefuelStackTests
         Assert.Equal(812.4, stack.Pieces[1].DeltaV);
         Assert.Equal(360, stack.Pieces[1].Fuel.LiquidFuelMax);
         Assert.Equal(2400, stack.Station.OxidizerMax);
-        Assert.Equal(("Homeward Bound 4", false), (stack.Job!.Craft, stack.Job.Unload));
-        Assert.Equal(1250.5 / 20, stack.Job.SecondsLeft);
+        Assert.Equal(("Homeward Bound 4", false), (stack.Jobs[0].Craft, stack.Jobs[0].Unload));
+        Assert.Equal(1250.5 / 20, stack.Jobs[0].SecondsLeft);
         Assert.Null(RefuelStack.Parse([]));
     }
 }

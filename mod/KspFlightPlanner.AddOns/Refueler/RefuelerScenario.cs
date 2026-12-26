@@ -28,12 +28,30 @@ namespace KspFlightPlanner.Refueler
         /// </summary>
         internal bool OnPad;
 
+        /// <summary>The Job it's done as (docs/DISPATCHER.md): its rules say who has to be on duty.</summary>
+        internal string JobId => Unload ? "unload" : "fill";
+
+        /// <summary>Why nobody may do it now, so the pump waits; null while it runs. When that was last asked (real time). Not saved.</summary>
+        internal string Waiting;
+        internal float NextAsk;
+
         /// <summary>Fuel reaching the craft now (kg/s), and what the line is doing. Not saved.</summary>
         internal double KgS = -1;
         internal string Doing = "";
 
         /// <summary>Steps in a row the craft hasn't been found: it can be out of the list for a moment while its stack or a scene loads. Not saved.</summary>
         internal int Missed;
+    }
+
+    /// <summary>How the last pumping of a craft at a stack ended, kept in the save till it's pumped there again.</summary>
+    internal sealed class PumpEnd
+    {
+        internal uint StackId;
+        internal string Craft = "";
+        internal bool Unload;
+        internal PumpResult Result;
+        internal string Note = "";
+        internal double Ut;
     }
 
     /// <summary>
@@ -65,14 +83,14 @@ namespace KspFlightPlanner.Refueler
         /// <summary>Stacks whose SAS the pump switched off and that weren't loaded when it ended: SAS goes back on when they next are.</summary>
         private readonly HashSet<uint> _sasToRestore = new HashSet<uint>();
 
-        /// <summary>How each stack's last pumping ended ("Done: …", "Stopped: …"), for the windows. Not saved.</summary>
-        private readonly Dictionary<uint, string> _notes = new Dictionary<uint, string>();
+        /// <summary>How each craft's last pumping ended, the newest last.</summary>
+        private readonly List<PumpEnd> _ended = new List<PumpEnd>();
 
         /// <summary>The pump runs this often (real seconds); it moves fuel by game time, so how often doesn't change how much.</summary>
         private const float StepS = 0.25f;
 
-        /// <summary>Unloading moves at most this much game time per check of the Δv to keep, so it can't run far past it.</summary>
-        private const double UnloadSliceS = 60;
+        /// <summary>How often a running job asks whether it may go on (real seconds).</summary>
+        private const float AskS = 2;
 
         private float _nextStep;
 
@@ -85,16 +103,24 @@ namespace KspFlightPlanner.Refueler
 
         // ---------------- Jobs ----------------
 
-        internal PumpJob JobAt(uint stackId) => Jobs.FirstOrDefault(j => j.StackId == stackId);
+        internal IEnumerable<PumpJob> JobsAt(uint stackId) => Jobs.Where(j => j.StackId == stackId);
 
-        internal string NoteAt(uint stackId) => _notes.TryGetValue(stackId, out var note) ? note : null;
+        internal PumpJob JobAt(uint stackId, string craft) => Jobs.FirstOrDefault(j => j.StackId == stackId && j.Craft == craft);
 
-        /// <summary>Starts filling or unloading a craft docked at a stack (one job per stack: a running one is replaced).</summary>
+        internal IEnumerable<PumpEnd> EndedAt(uint stackId) => _ended.Where(e => e.StackId == stackId);
+
+        internal string NoteAt(uint stackId, string craft) => _ended.LastOrDefault(e => e.StackId == stackId && e.Craft == craft)?.Note;
+
+        /// <summary>
+        /// Starts filling or unloading a craft docked at a stack. Several craft can be pumped at a stack at once, each through
+        /// its own port; one already running for this craft is replaced. Ask <see cref="WhyNot"/> first.
+        /// </summary>
         internal void Start(uint stackId, string stackName, string craft, bool unload, double keepDv, double keepMono = 0, bool onPad = false)
         {
-            Jobs.RemoveAll(j => j.StackId == stackId);
-            _notes.Remove(stackId);
-            Jobs.Add(new PumpJob { StackId = stackId, StackName = stackName ?? "", Craft = craft, Unload = unload, KeepDv = keepDv, KeepMono = Math.Max(0, keepMono), LastUt = Planetarium.GetUniversalTime(), OnPad = onPad });
+            var was = JobAt(stackId, craft);
+            if (was != null) Jobs.Remove(was);
+            _ended.RemoveAll(e => e.StackId == stackId && e.Craft == craft);
+            Jobs.Add(new PumpJob { StackId = stackId, StackName = stackName ?? "", Craft = craft, Unload = unload, KeepDv = keepDv, KeepMono = Math.Max(0, keepMono), LastUt = Planetarium.GetUniversalTime(), OnPad = onPad, SasOff = was != null && was.SasOff });
             _nextStep = 0;
         }
 
@@ -111,15 +137,22 @@ namespace KspFlightPlanner.Refueler
             return tons;
         }
 
-        /// <summary>Why a craft on a pad can't be filled now, or null: with nobody at a base never seen working, there's no rate to go by.</summary>
-        internal string WhyNotFill(uint stackId, StackPiece piece, bool unload) =>
-            piece.OnPad && !unload && MadeAt(stackId) == null && Loaded(stackId) == null
-                ? "What this base makes hasn't been measured yet: go to it once with the pad set up, then this works from anywhere." : null;
-
-        internal void Stop(uint stackId, string note)
+        /// <summary>
+        /// Why a craft can't be filled or unloaded now, or null: a rule of Kerbal Resources isn't met (docs/DISPATCHER.md "KR
+        /// rules"), or nobody is at a base never seen working, so there's no rate to go by.
+        /// </summary>
+        internal string WhyNot(uint stackId, StackPiece piece, bool unload)
         {
-            var job = JobAt(stackId);
-            if (job != null) End(job, note, false);
+            if (piece.OnPad && !unload && MadeAt(stackId) == null && Loaded(stackId) == null)
+                return "What this base makes hasn't been measured yet: go to it once with the pad set up, then this works from anywhere.";
+            return KerbinResources.JobDesk.WhyNot(unload ? "unload" : "fill", stackId, piece.Name, true);
+        }
+
+        internal bool Stop(uint stackId, string craft, string note)
+        {
+            var job = JobAt(stackId, craft);
+            if (job != null) End(job, PumpResult.Stopped, note, false);
+            return job != null;
         }
 
         /// <summary>The job being warped to the end of: when it ends sooner than reckoned (the Δv to keep, full tanks), so does the warp.</summary>
@@ -140,14 +173,21 @@ namespace KspFlightPlanner.Refueler
             if (TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true);
         }
 
-        private void End(PumpJob job, string note, bool tell)
+        private void End(PumpJob job, PumpResult result, string note, bool tell)
         {
             Jobs.Remove(job);
             // Only a warp-to still under way: one the player has since cancelled or changed is theirs.
             if (_warpFor == job && TimeWarp.fetch != null && TimeWarp.fetch.CancelAutoWarp() && TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true);
             if (_warpFor == job) _warpFor = null;
-            _notes[job.StackId] = note;
-            if (job.SasOff) RestoreSas(job.StackId);
+            _ended.RemoveAll(e => e.StackId == job.StackId && e.Craft == job.Craft);
+            _ended.Add(new PumpEnd { StackId = job.StackId, Craft = job.Craft, Unload = job.Unload, Result = result, Note = note, Ut = Planetarium.GetUniversalTime() });
+            if (job.SasOff)
+            {
+                // Another craft still being pumped here keeps SAS off, and puts it back when it ends.
+                var other = JobsAt(job.StackId).FirstOrDefault(j => !j.OnPad);
+                if (other != null) other.SasOff = true;
+                else RestoreSas(job.StackId);
+            }
             if (tell) ScreenMessages.PostScreenMessage("Refueler, " + job.StackName + ": " + note, 6f, ScreenMessageStyle.UPPER_CENTER);
         }
 
@@ -164,7 +204,7 @@ namespace KspFlightPlanner.Refueler
                 catch (Exception e)
                 {
                     Debug.LogWarning("[KspFlightPlanner] Refueler: " + e);
-                    End(job, "Stopped: something went wrong (see the log).", true);
+                    End(job, PumpResult.Failed, "Stopped: something went wrong (see the log).", true);
                 }
             }
             if (_sasToRestore.Count > 0)
@@ -208,6 +248,9 @@ namespace KspFlightPlanner.Refueler
                 FuelTransfer.Totals(craft, r, out var a, out var max);
                 return max - a;
             }).ToArray();
+            // Two craft on a base's pads share what it makes.
+            var sharing = Math.Max(1, JobsAt(job.StackId).Count(j => j.OnPad && !j.Unload && j.Waiting == null));
+            double[] Making() => PadFill.Rates(made.OreS / sharing, made.Makers(1.0 / sharing), Room());
             double KgOf(double[] units) => units.Select((u, i) => u * FuelTransfer.Density(FuelTransfer.Resources[i]) * 1000).Sum();
 
             if (here || !works)
@@ -216,10 +259,10 @@ namespace KspFlightPlanner.Refueler
                 var kg = FuelTransfer.Pump(craft, station, false, kgs / 1000 * dt) * 1000;
                 job.LastUt = now;
                 FuelTransfer.Movable(craft, station, false, out var left);
-                var making = works ? KgOf(PadFill.Rates(made.OreS, made.Makers(), Room())) : 0;
+                var making = works ? KgOf(Making()) : 0;
                 if (left <= 1e-6 && making <= 0)
                 {
-                    End(job, "Done: " + job.Craft + " is full, or the base has no more to give it.", true);
+                    EndFill(job, craft, "the base");
                     return;
                 }
                 // Drained as fast as it's made: say the rate it's made at, not the pump's.
@@ -229,12 +272,12 @@ namespace KspFlightPlanner.Refueler
                 if (dry && kg <= 0 && making <= 0) job.Doing = "waiting for the base to make more";
                 return;
             }
-            var fuel = PadFill.Make(dt, made.OreS, made.Makers(), Room());
+            var fuel = PadFill.Make(dt, made.OreS / sharing, made.Makers(1.0 / sharing), Room());
             for (var i = 0; i < fuel.Length; i++) FuelTransfer.Put(craft, FuelTransfer.Resources[i], fuel[i]);
             job.LastUt = now;
-            job.KgS = KgOf(PadFill.Rates(made.OreS, made.Makers(), Room()));
+            job.KgS = KgOf(Making());
             job.Doing = "taking what the base makes" + (made.PowerShare < 0.995 ? " (its power runs the drills and converters " + (made.PowerShare * 100).ToString("0") + "% of the time)" : "");
-            if (job.KgS <= 0) End(job, "Done: " + job.Craft + " is full of what the base makes.", true);
+            if (job.KgS <= 0) EndFill(job, craft, "the base");
         }
 
         /// <summary>
@@ -254,7 +297,7 @@ namespace KspFlightPlanner.Refueler
                 if (job.Missed <= MissedSteps) return;
                 if (piece == null)
                 {
-                    End(job, pieces.Count == 0 && !job.OnPad ? "Stopped: the stack is gone."
+                    End(job, PumpResult.CraftGone, pieces.Count == 0 && !job.OnPad ? "Stopped: the stack is gone."
                         : "Stopped: " + job.Craft + (job.OnPad ? " has left the pad." : " isn't docked there any more."), true);
                     Debug.Log("[KspFlightPlanner] Refueler: " + job.Craft + " not found at " + job.StackName + "; there: " + string.Join(", ", pieces.Select(p => p.Name + (p.IsStation ? " (station)" : ""))));
                     return;
@@ -265,8 +308,26 @@ namespace KspFlightPlanner.Refueler
             var station = FuelTransfer.StationTanks(pieces);
             if (station.Count == 0)
             {
-                End(job, "Stopped: no station tanks are ticked.", true);
+                End(job, PumpResult.NoTanks, "Stopped: no station tanks are ticked.", true);
                 return;
+            }
+            // Nobody allowed to do it any more (the engineer off duty): it waits, its time standing still, and carries on after.
+            if (Time.realtimeSinceStartup >= job.NextAsk)
+            {
+                job.NextAsk = Time.realtimeSinceStartup + AskS;
+                job.Waiting = KerbinResources.JobDesk.WhyNot(job.JobId, job.StackId, job.Craft, false);
+            }
+            if (job.Waiting != null)
+            {
+                job.LastUt = Planetarium.GetUniversalTime();
+                job.KgS = 0;
+                job.Doing = "waiting: " + job.Waiting;
+                return;
+            }
+            if (!job.OnPad || job.Unload)
+            {
+                job.KgS = -1;
+                job.Doing = "";
             }
             // SAS on while fuel moves shakes a big stack: off whenever the stack is loaded, back on when the pumping ends.
             if (!job.OnPad && Loaded(job.StackId) is Vessel live && live.ActionGroups[KSPActionGroup.SAS])
@@ -289,32 +350,78 @@ namespace KspFlightPlanner.Refueler
             }
             var kgs = FuelTransfer.PumpKgS(piece, out _);
             var craft = piece.Tanks();
-            if (!job.Unload)
+            job.LastUt = now;
+            if (job.Unload)
             {
-                FuelTransfer.Pump(craft, station, false, kgs / 1000 * dt);
-                job.LastUt = now;
+                UnloadStep(job, piece, craft, station, kgs / 1000 * dt);
+                return;
             }
-            else
+            FuelTransfer.Pump(craft, station, false, kgs / 1000 * dt);
+            FuelTransfer.Movable(craft, station, false, out var left);
+            if (left <= 1e-6) EndFill(job, craft, "the station");
+        }
+
+        /// <summary>Unloads up to <paramref name="tons"/>, stopping at exactly what the craft keeps, and ends the job when nothing more can go.</summary>
+        private void UnloadStep(PumpJob job, StackPiece piece, List<FuelTank> craft, List<FuelTank> station, double tons)
+        {
+            var n = FuelTransfer.Resources.Length;
+            var was = new double[n];
+            var room = new double[n];
+            var density = FuelTransfer.Resources.Select(FuelTransfer.Density).ToArray();
+            for (var i = 0; i < n; i++)
             {
-                // A slice at a time, the Δv checked before each; in a big time-warp step it catches up over the next steps.
-                for (var i = 0; i < 50 && job.LastUt < now; i++)
+                FuelTransfer.Totals(craft, FuelTransfer.Resources[i], out was[i], out _);
+                FuelTransfer.Totals(station, FuelTransfer.Resources[i], out var b, out var bm);
+                room[i] = Math.Max(0, bm - b);
+            }
+            // The craft's Δv with other amounts aboard: its tanks set to them, read, and put back.
+            var amounts = craft.Select(t => t.Amount).ToArray();
+            double DeltaV(double[] units)
+            {
+                try
                 {
-                    if (piece.DeltaV() <= job.KeepDv)
+                    for (var t = 0; t < craft.Count; t++)
                     {
-                        End(job, "Stopped: " + job.Craft + " keeps " + job.KeepDv.ToString("0") + " m/s.", true);
-                        return;
+                        var i = Array.IndexOf(FuelTransfer.Resources, craft[t].Name);
+                        if (i >= 0) craft[t].Amount = was[i] > 0 ? amounts[t] * units[i] / was[i] : 0;
                     }
-                    var slice = Math.Min(UnloadSliceS, now - job.LastUt);
-                    FuelTransfer.Pump(craft, station, true, kgs / 1000 * slice, job.KeepMono);
-                    job.LastUt += slice;
-                    FuelTransfer.Movable(craft, station, true, out var still, job.KeepMono);
-                    if (still <= 1e-6) break;
+                    return piece.DeltaV();
+                }
+                finally
+                {
+                    for (var t = 0; t < craft.Count; t++) craft[t].Amount = amounts[t];
                 }
             }
-            FuelTransfer.Movable(craft, station, job.Unload, out var left, job.KeepMono);
-            if (left <= 1e-6)
-                End(job, job.Unload ? "Done: " + job.Craft + " is empty" + (job.KeepMono > 0 ? " (keeping " + job.KeepMono.ToString("0") + " monopropellant)" : "") + " or the station's tanks are full." : "Done: " + job.Craft + " is full or the station's tanks are empty.", true);
+            var held = was.ToArray();
+            var moved = PumpMath.Unload(held, room, density, tons, job.KeepDv, job.KeepMono, DeltaV);
+            var noRoom = moved > PumpMath.NothingT ? null : PumpMath.NoRoomFor(held, room, density, job.KeepDv, job.KeepMono, DeltaV);
+            for (var i = 0; i < n; i++)
+                if (was[i] > held[i]) FuelTransfer.Move(craft, station, FuelTransfer.Resources[i], was[i] - held[i]);
+            // A step too short to move anything much isn't the end.
+            if (noRoom == null || tons <= PumpMath.NothingT) return;
+            if (noRoom.Count > 0)
+                End(job, PumpResult.StationFull, "Stopped: " + job.StackName + " has no room for more " + Names(noRoom) + ".", true);
+            else
+                End(job, PumpResult.KeptReached, "Done: " + job.Craft + " is unloaded" + (job.KeepDv > 0 || job.KeepMono > 0
+                    ? ", keeping " + piece.DeltaV().ToString("0") + " m/s" + (job.KeepMono > 0 ? " and " + held[2].ToString("0") + " monopropellant" : "") : "") + ".", true);
         }
+
+        /// <summary>A fill that can't go on: full, or short of something the station or base has no more of.</summary>
+        private void EndFill(PumpJob job, List<FuelTank> craft, string from)
+        {
+            var missing = new List<int>();
+            for (var i = 0; i < FuelTransfer.Resources.Length; i++)
+            {
+                FuelTransfer.Totals(craft, FuelTransfer.Resources[i], out var a, out var max);
+                if (max > 0 && a < max * 0.99) missing.Add(i);
+            }
+            if (missing.Count == 0) End(job, PumpResult.Full, "Done: " + job.Craft + " is full.", true);
+            else End(job, PumpResult.NothingLeft, "Stopped: " + from + " has no more " + Names(missing) + " for " + job.Craft + ".", true);
+        }
+
+        /// <summary>"oxidizer", "liquid fuel or oxidizer".</summary>
+        private static string Names(IEnumerable<int> fuels) =>
+            string.Join(" or ", fuels.Select(i => i == 0 ? "liquid fuel" : i == 1 ? "oxidizer" : "monopropellant").ToArray());
 
         private static Vessel Loaded(uint id) => FlightGlobals.Vessels?.FirstOrDefault(v => v != null && v.persistentId == id && v.loaded);
 
@@ -355,6 +462,16 @@ namespace KspFlightPlanner.Refueler
                 n.AddValue("sasOff", job.SasOff);
                 n.AddValue("onPad", job.OnPad);
             }
+            foreach (var end in _ended)
+            {
+                var n = node.AddNode("ENDED");
+                n.AddValue("stack", end.StackId);
+                n.AddValue("craft", end.Craft);
+                n.AddValue("unload", end.Unload);
+                n.AddValue("result", end.Result);
+                n.AddValue("note", end.Note);
+                n.AddValue("ut", end.Ut.ToString("R", CultureInfo.InvariantCulture));
+            }
             foreach (var made in _made)
             {
                 var n = node.AddNode("MADE");
@@ -381,6 +498,14 @@ namespace KspFlightPlanner.Refueler
                 if (!double.TryParse(n.GetValue("lastUt"), NumberStyles.Float, CultureInfo.InvariantCulture, out var lastUt)) lastUt = Planetarium.GetUniversalTime();
                 Jobs.Add(new PumpJob { StackId = id, StackName = n.GetValue("stackName") ?? "", Craft = n.GetValue("craft"), Unload = unload, KeepDv = keep, KeepMono = keepMono, LastUt = lastUt, SasOff = sasOff, OnPad = onPad });
             }
+            _ended.Clear();
+            foreach (var n in node.GetNodes("ENDED"))
+                if (uint.TryParse(n.GetValue("stack"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) && Enum.TryParse(n.GetValue("result"), out PumpResult result))
+                    _ended.Add(new PumpEnd
+                    {
+                        StackId = at, Craft = n.GetValue("craft") ?? "", Unload = n.GetValue("unload") == "True", Result = result, Note = n.GetValue("note") ?? "",
+                        Ut = double.TryParse(n.GetValue("ut"), NumberStyles.Float, CultureInfo.InvariantCulture, out var ut) ? ut : 0,
+                    });
             _made.Clear();
             foreach (var n in node.GetNodes("MADE"))
                 if (uint.TryParse(n.GetValue("base"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var home)) _made[home] = BaseProduction.Load(n);

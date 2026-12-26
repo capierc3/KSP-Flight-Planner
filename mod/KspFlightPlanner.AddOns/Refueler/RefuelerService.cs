@@ -24,8 +24,11 @@ namespace KspFlightPlanner.Refueler
         /// <summary>
         /// A docked stack as the Refueler sees it. Empty when there's no such stack. Lines:
         /// STACK, name;
-        /// JOB, craft, unload (1/0), Δv to keep, kg left to move, kg/s now, monopropellant to keep, what it's doing ("" for a plain pump);
-        /// NOTE, how the last job ended (when none runs);
+        /// JOB, one for each craft being pumped: craft, unload (1/0), Δv to keep, kg left to move, kg/s now, monopropellant to keep,
+        ///   what it's doing ("" for a plain pump), waiting for someone on duty (1/0);
+        /// NOTE, how a craft's last job ended: the sentence, craft, unload (1/0), result (<see cref="PumpResult"/>), game time;
+        /// BASE, with a landing pad there and once it has been read: makes fuel (1/0), ore/s, share of the time it has power, game time
+        ///   it was last read, now (1/0), then what stops or slows it, joined by "; ";
         /// PIECE, name, type, station tank (1/0), the player's mark (1 station, 0 craft, - none), Δv (m/s), pump kg/s,
         ///   the port it's pumped through, then held and room for liquid fuel, oxidizer and monopropellant (units),
         ///   then the landing pad it's standing on ("" when it's docked);
@@ -42,16 +45,22 @@ namespace KspFlightPlanner.Refueler
             lines.Add("STACK" + Tab + (name ?? ""));
             var station = FuelTransfer.StationTanks(pieces);
             var scenario = RefuelerScenario.Instance;
-            var job = scenario?.JobAt(stackId);
-            if (job != null)
+            foreach (var job in scenario?.JobsAt(stackId).ToList() ?? new List<PumpJob>())
             {
                 var piece = pieces.FirstOrDefault(p => p.Name == job.Craft && !p.IsStation);
                 double tons = 0;
                 if (piece != null && job.OnPad && !job.Unload) tons = RefuelerScenario.RoomTons(piece);
                 else if (piece != null) FuelTransfer.Movable(piece.Tanks(), station, job.Unload, out tons, job.KeepMono);
-                lines.Add(string.Join(Tab, new[] { "JOB", job.Craft, job.Unload ? "1" : "0", R(job.KeepDv), R(tons * 1000), R(job.KgS >= 0 ? job.KgS : FuelTransfer.PumpKgS(piece, out _)), R(job.KeepMono), job.Doing }));
+                lines.Add(string.Join(Tab, new[] { "JOB", job.Craft, job.Unload ? "1" : "0", R(job.KeepDv), R(tons * 1000), R(job.KgS >= 0 ? job.KgS : FuelTransfer.PumpKgS(piece, out _)), R(job.KeepMono), job.Doing, job.Waiting != null ? "1" : "0" }));
             }
-            else if (scenario?.NoteAt(stackId) is string note) lines.Add("NOTE" + Tab + note);
+            foreach (var end in scenario?.EndedAt(stackId).ToList() ?? new List<PumpEnd>())
+                lines.Add(string.Join(Tab, new[] { "NOTE", end.Note, end.Craft, end.Unload ? "1" : "0", end.Result.ToString(), R(end.Ut) }));
+            if (scenario?.MadeAt(stackId) is BaseProduction made)
+                lines.Add(string.Join(Tab, new[]
+                {
+                    "BASE", made.Works ? "1" : "0", R(made.OreS), R(made.PowerShare), R(made.SeenUt), Planetarium.GetUniversalTime() - made.SeenUt < 10 ? "1" : "0",
+                    string.Join("; ", made.Problems().ToArray()),
+                }));
             foreach (var p in pieces)
             {
                 var mark = FuelTransfer.StationMark(p.Name);
@@ -71,7 +80,7 @@ namespace KspFlightPlanner.Refueler
 
         /// <summary>
         /// Starts filling a craft docked at a stack from the station's tanks, or unloading it into them down to
-        /// <paramref name="keepDv"/> m/s. Replaces a job already running there. Returns "" when started, else why not.
+        /// <paramref name="keepDv"/> m/s. Replaces a job already running for that craft; others there carry on. Returns "" when started, else why not.
         /// </summary>
         [KRPCProcedure]
         public static string Start(string vesselId, string craft, bool unload, double keepDv) => StartKeeping(vesselId, craft, unload, keepDv, 0);
@@ -90,20 +99,27 @@ namespace KspFlightPlanner.Refueler
             if (piece == null) return craft + " isn't docked there or on one of its landing pads.";
             if (piece.IsStation) return craft + " is one of the station's tanks; count it as a craft of its own first.";
             if (FuelTransfer.StationTanks(pieces).Count == 0) return "The station has no tanks of its own: count a module as the station's.";
-            if (scenario.WhyNotFill(stackId, piece, unload) is string why) return why;
+            if (scenario.WhyNot(stackId, piece, unload) is string why) return why;
             scenario.Start(stackId, name, craft, unload, unload ? Math.Max(0, keepDv) : 0, unload ? Math.Max(0, keepMono) : 0, piece.OnPad);
             return "";
         }
 
-        /// <summary>Stops the job at a stack. False if none was running.</summary>
+        /// <summary>Stops every job at a stack. False if none was running.</summary>
         [KRPCProcedure]
         public static bool Stop(string vesselId)
         {
             var scenario = RefuelerScenario.Instance;
             var stackId = PersistentId(vesselId);
-            if (scenario == null || stackId == 0 || scenario.JobAt(stackId) == null) return false;
-            scenario.Stop(stackId, "Stopped from the planner.");
-            return true;
+            if (scenario == null || stackId == 0) return false;
+            return scenario.JobsAt(stackId).ToList().Count(j => scenario.Stop(stackId, j.Craft, "Stopped from the planner.")) > 0;
+        }
+
+        /// <summary>Stops one craft's job at a stack. False if it had none.</summary>
+        [KRPCProcedure]
+        public static bool StopCraft(string vesselId, string craft)
+        {
+            var stackId = PersistentId(vesselId);
+            return stackId != 0 && RefuelerScenario.Instance?.Stop(stackId, craft, "Stopped from the planner.") == true;
         }
 
         /// <summary>

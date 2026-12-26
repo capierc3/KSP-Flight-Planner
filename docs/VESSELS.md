@@ -256,6 +256,9 @@ too.
 - **The pump:** pick a craft, then *Fill it* (from the station) or *Unload to the station*, keeping at least so much Δv
   in the craft. The panel shows the craft's fuel and, while pumping, the kg left and the time to go at the port's flow
   (game time). *Start* and *Stop* work as in the game. When a job ends, how it ended is shown.
+  Several craft can be pumped at once: the panel shows the picked one, with a line for the others, and *Stop* stops only
+  the picked one. If a Job rule isn't met (docs/DISPATCHER.md), it says who is needed.
+- **At a base with landing pads:** a line says whether it makes fuel, and what stops or slows it.
 - The panel reads the game every 5 s (2 s while pumping) while the page is open, redrawing only what changed. Without the link it says so, and the figures above stay
   as the save has them.
 - **Not in the report image:** the panel is left out when the report is copied or saved as a picture.
@@ -263,10 +266,12 @@ too.
 The calls (`mod/…/Refueler/RefuelerService.cs`):
 
 ```
-Stack(vesselId)            STACK name · JOB craft unload keep kg-left kg/s · NOTE text ·
+Stack(vesselId)            STACK name · JOB craft unload keep kg-left kg/s mono-kept doing waiting (one a craft) ·
+                           NOTE text craft unload result ut (one a craft) · BASE works ore/s power seen-ut now problems ·
                            PIECE name type station mark dv kg/s through LF LFmax Ox Oxmax Mono Monomax · STATION LF … Monomax
 Start(vesselId, craft, unload, keepDv)   "" when started, else why not
-Stop(vesselId)             false if nothing was running
+Stop(vesselId)             stops every job there; false if nothing was running
+StopCraft(vesselId, craft) stops one craft's
 SetMark(name, mark)        1 station tank, 0 craft, -1 back to the rule
 ```
 

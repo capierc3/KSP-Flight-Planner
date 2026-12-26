@@ -27,6 +27,9 @@
   <ItemGroup>
     <Compile Include="..\..\mod\KspFlightPlanner.AddOns\LandingPad\PadGround.cs" Link="AddOns\PadGround.cs" />
     <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Refueler\PadFill.cs" Link="AddOns\PadFill.cs" />
+    <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Refueler\PumpMath.cs" Link="AddOns\PumpMath.cs" />
+    <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Jobs\JobBook.cs" Link="AddOns\JobBook.cs" />
+    <Compile Include="..\..\mod\KspFlightPlanner.AddOns\KerbinResources\JobRules.cs" Link="AddOns\JobRules.cs" />
     <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Traffic\EngineChoice.cs" Link="AddOns\EngineChoice.cs" />
   </ItemGroup>
 
