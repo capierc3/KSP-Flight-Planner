@@ -175,6 +175,9 @@ public sealed class MissionControlViewModel : ObservableObject
     public ObservableCollection<string> Alerts { get; } = [];
 
     public bool HasAlerts => Alerts.Count > 0;
+
+    /// <summary>Alerts from elsewhere, shown first: automations that need the player (docs/DISPATCHER.md).</summary>
+    public Func<IReadOnlyList<string>> MoreAlerts { get; set; } = () => [];
     public bool HasNoMissions => Missions.Count == 0;
     public bool HasNoPrograms => Programs.Count == 0;
 
@@ -237,7 +240,7 @@ public sealed class MissionControlViewModel : ObservableObject
             m.Definition.AllVessels.Select(v => v.SaveVesselId).OfType<string>().ToList(),
             MissionNeeds.Unmet(m.Info.Needs, infos), flying.Contains(m.Id)));
         Alerts.Clear();
-        foreach (var a in MissionControlBoard.Alerts(alertMissions, inSave)) Alerts.Add(a);
+        foreach (var a in MoreAlerts().Concat(MissionControlBoard.Alerts(alertMissions, inSave))) Alerts.Add(a);
 
         RefreshUpcoming();
         foreach (var name in new[] { nameof(HasAlerts), nameof(HasNoPrograms), nameof(HasNoMissions) }) OnPropertyChanged(name);

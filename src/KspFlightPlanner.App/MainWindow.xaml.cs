@@ -100,6 +100,9 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>The Kerbin Resources window: posts by SOI and their shift rotas.</summary>
     public required KerbinResourcesViewModel KerbinResources { get; init; }
+
+    /// <summary>The Dispatcher: automations, their steps and alerts.</summary>
+    public required DispatcherViewModel Dispatcher { get; init; }
     public required DesignsViewModel Designs { get; init; }
     public required ScienceViewModel Science { get; init; }
 

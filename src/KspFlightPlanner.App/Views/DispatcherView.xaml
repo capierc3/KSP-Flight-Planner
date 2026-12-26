@@ -1,0 +1,197 @@
+<UserControl x:Class="KspFlightPlanner.App.Views.DispatcherView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- The Dispatcher (DispatcherViewModel, docs/DISPATCHER.md): automations at the left, the picked one's steps and alerts at the right. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Label}">
+            <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Style="{StaticResource PaneToolbar}">
+            <WrapPanel>
+                <Button Content="New fuel run…" Command="{Binding NewCommand}" Style="{StaticResource ToolButton}"
+                        ToolTip="A tanker hauling fuel from a base's landing pad to a station and back, over and over" />
+                <Button Content="Settings…" Command="{Binding EditCommand}" Style="{StaticResource ToolButton}" />
+                <Button Content="Delete" Command="{Binding DeleteCommand}" Style="{StaticResource ToolButton}" />
+            </WrapPanel>
+        </Border>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230" MinWidth="140" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ListBox ItemsSource="{Binding Automations}" SelectedItem="{Binding Selected}" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                     AutomationProperties.Name="Automations">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="0,2">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding State}" FontSize="11">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource StatusGoodBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsBlocked}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource StatusWarnBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="12,10">
+                    <TextBlock Style="{StaticResource Note}" Visibility="{Binding HasNone, Converter={StaticResource BoolToVisibility}}"
+                               Text="No automations yet. New fuel run… sets up a tanker that fills on a base's landing pad, flies up, unloads at a station and flies back, by itself." />
+
+                    <!-- The fuel run's settings -->
+                    <StackPanel Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}" MaxWidth="560" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding EditTitle}" Style="{StaticResource SectionHeader}" Margin="0,0,0,8" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="340" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="32" />
+                                <RowDefinition Height="32" />
+                                <RowDefinition Height="32" />
+                                <RowDefinition Height="32" />
+                                <RowDefinition Height="32" />
+                                <RowDefinition Height="32" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Name" Style="{StaticResource Field}" />
+                            <TextBox Grid.Column="1" Text="{Binding EditName}" VerticalAlignment="Center" AutomationProperties.Name="Name" />
+                            <TextBlock Grid.Row="1" Text="Craft" Style="{StaticResource Field}" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding CraftChoices}" SelectedItem="{Binding EditCraft}" HorizontalAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.Name="Craft" />
+                            <TextBlock Grid.Row="2" Text="Fills at" Style="{StaticResource Field}" />
+                            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding BaseChoices}" SelectedItem="{Binding EditBase}" HorizontalAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.Name="Fills at"
+                                      ToolTip="Bases with an unfolded landing pad" />
+                            <TextBlock Grid.Row="3" Text="Unloads at" Style="{StaticResource Field}" />
+                            <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding StationChoices}" SelectedItem="{Binding EditStation}" HorizontalAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.Name="Unloads at" />
+                            <TextBlock Grid.Row="4" Text="Keeps for the way back" Style="{StaticResource Field}" />
+                            <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox Text="{Binding KeepDvText}" Width="64" AutomationProperties.Name="Δv kept" FontFamily="{StaticResource MonoFont}" />
+                                <TextBlock Text="m/s and" Margin="6,0" VerticalAlignment="Center" />
+                                <TextBox Text="{Binding KeepMonoText}" Width="64" AutomationProperties.Name="Monopropellant kept" FontFamily="{StaticResource MonoFont}" />
+                                <TextBlock Text="monopropellant" Margin="6,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <CheckBox Grid.Row="5" Grid.Column="1" Content="Ask me before each trip" IsChecked="{Binding AskBeforeTrips}" VerticalAlignment="Center"
+                                      ToolTip="Shows the trip it would fly and waits for Go. Off: it leaves by itself at the cheapest window." />
+                        </Grid>
+                        <TextBlock Text="{Binding EditProblem}" Foreground="{StaticResource StatusWarnBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="Save" Command="{Binding SaveCommand}" Style="{StaticResource AccentButtonStyle}" Padding="16,3" Margin="0,0,6,0" />
+                            <Button Content="Cancel" Command="{Binding CancelCommand}" Padding="12,3" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Visibility="{Binding HasSelected, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding Selected.Name}" Style="{StaticResource SectionHeader}" Margin="0,0,0,2" />
+                        <TextBlock Text="{Binding Headline}" Style="{StaticResource Note}" Margin="0,0,0,8" />
+                        <WrapPanel Margin="0,0,0,8">
+                            <Button Content="Run" Command="{Binding PressCommand}" CommandParameter="run" Style="{StaticResource AccentButtonStyle}" Padding="16,3" Margin="0,0,6,4" />
+                            <Button Content="Pause" Command="{Binding PressCommand}" CommandParameter="pause" Padding="12,3" Margin="0,0,6,4"
+                                    ToolTip="Stops the pump and starts nothing new. A craft in flight flies on to its end." />
+                            <Button Content="{Binding StopAfterText}" Command="{Binding PressCommand}" CommandParameter="stopafter" Padding="12,3" Margin="0,0,6,4" />
+                            <Button Content="Find it" Command="{Binding PressCommand}" CommandParameter="find" Padding="12,3" Margin="0,0,6,4"
+                                    ToolTip="Picks the step by where the craft is now" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Foreground="{StaticResource StatusWarnBrush}" Margin="0,0,0,8"
+                                   Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}" />
+
+                        <!-- Alerts -->
+                        <ItemsControl ItemsSource="{Binding Alerts}" Visibility="{Binding HasAlerts, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderThickness="3,0,0,0" Padding="8,4" Margin="0,0,0,4">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="{StaticResource StatusIdleBrush}" />
+                                                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Level}" Value="Warning">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource StatusWarnBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Level}" Value="Blocked">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource StatusBadBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                <Button Content="{Binding ButtonText}" Command="{Binding DataContext.PressCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Button}"
+                                                        Padding="12,3" Visibility="{Binding HasButton, Converter={StaticResource BoolToVisibility}}" />
+                                                <Button Content="Don't fly it" Command="{Binding DataContext.PressCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="refuse"
+                                                        Padding="12,3" Margin="6,0,0,0" Visibility="{Binding CanRefuse, Converter={StaticResource BoolToVisibility}}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                                <TextBlock Style="{StaticResource Note}"><Run Text="{Binding Fix, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Since, Mode=OneWay}" /></TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- Steps -->
+                        <ItemsControl ItemsSource="{Binding Steps}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderThickness="3,0,0,1" Padding="8,5">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource StatusGoodBrush}" />
+                                                        <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <DockPanel>
+                                            <TextBlock Text="{Binding Number}" FontFamily="{StaticResource MonoFont}" Width="22" VerticalAlignment="Top" />
+                                            <Button DockPanel.Dock="Right" Content="We're here" Style="{StaticResource ToolButton}" VerticalAlignment="Center"
+                                                    Command="{Binding DataContext.HereCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                                    ToolTip="Makes this the step the automation is at" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" />
+                                                <TextBlock Text="{Binding State}" FontSize="12" TextWrapping="Wrap" FontFamily="{StaticResource MonoFont}" Margin="0,2,0,0">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding State}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Level}" Value="Working"><Setter Property="Foreground" Value="{StaticResource StatusGoodBrush}" /></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Level}" Value="You"><Setter Property="Foreground" Value="{StaticResource StatusWarnBrush}" /></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Level}" Value="Blocked"><Setter Property="Foreground" Value="{StaticResource StatusBadBrush}" /></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

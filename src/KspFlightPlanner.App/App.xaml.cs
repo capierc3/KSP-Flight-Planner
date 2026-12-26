@@ -130,10 +130,14 @@ public partial class App : Application
                 Asteroids = new AsteroidsViewModel(sync, designs, () => mission.LaunchToLowOrbitDv),
                 Crew = crew,
                 KerbinResources = new KerbinResourcesViewModel(sync, crew),
+                Dispatcher = new DispatcherViewModel(automations, new JobRepository(database), sync, link, dispatch, jobSync),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link, events, rotation.Bake) { Map = () => mission.Map },
                 Aerobraking = new AerobrakingViewModel(bodies, sync),
                 NewSurfaceBake = () => new SurfaceBakeViewModel(link, bakes, events, stockBodies),
             };
+            // A blocked automation shows in the Overview's alerts too.
+            viewModel.Control.MoreAlerts = () => viewModel.Dispatcher.Urgent;
+            viewModel.Dispatcher.UrgentChanged += viewModel.Control.Refresh;
             // An analysed biome's best spots are spots to land at ("Ore survey").
             mission.SurveySpots = survey.Spots;
             viewModel.FromHere.SurveySpots = survey.Spots;

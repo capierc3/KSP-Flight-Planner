@@ -94,6 +94,7 @@ public static class Panes
     public const string Programs = "programs";
     public const string Astronaut = "astronaut";
     public const string KerbinResources = "kerbinresources";
+    public const string Dispatcher = "dispatcher";
 
     private const Workspace Control = Workspace.MissionControl;
     private const Workspace Build = Workspace.Engineering;
@@ -120,6 +121,8 @@ public static class Panes
         new(Location, "Location", true, Control, vm => new LocationsView { DataContext = vm.Locations }) { Shared = true },
         new(KerbinResources, "Kerbin Resources", true, Control, vm => new KerbinResourcesView { DataContext = vm.KerbinResources })
             { Shared = true, Hint = "The manager's window: posts (KSC, stations, bases) by SOI, who's at each, and their shift rotas" },
+        new(Dispatcher, "Dispatcher", true, Control, vm => new DispatcherView { DataContext = vm.Dispatcher })
+            { Shared = true, Hint = "Automations: routine runs the game does by itself, step by step, with alerts when one is blocked" },
         new(Astronaut, "Astronaut", true, Control, vm => new AstronautView { DataContext = vm.Crew })
             { Shared = true, TitlePath = nameof(ViewModels.CrewViewModel.ReportTitle), Hint = "The file of the kerbal picked in Crew: record, this week, routes and controller experience, flights" },
         new(FlightReport, "Flight report", true, Control, vm => new FlightReportView { DataContext = vm.FlightLog.Report })
