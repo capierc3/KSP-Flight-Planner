@@ -1,0 +1,198 @@
+# Dispatcher: automations
+
+**Status (2026-12-25):** stage D-1 (Jobs) is built on branch `dispatcher` (0.3.28), not tried in game yet. The Dispatcher itself, D-2 on, is still a plan. First goal: STOT-01 hauling fuel from Min Base to Min Station and back, over and over, by itself.
+
+The Dispatcher runs routine work. You build an **automation** from steps, tell it which step you're at, and press Run. It does each step, moves on when the step is done, and raises an **alert** when it can't.
+
+## The three layers
+
+| Layer | Question it answers | Example |
+|---|---|---|
+| **Dispatcher** | What's next? | "STOT-01 is full, so fly to Min Station" |
+| **Job** | How is it done, and when is it finished? | *Dock*, *Unload fuel* |
+| **Kerbal Resources** | Is someone here allowed to do it? | "*Unload fuel* needs an engineer on duty at Min Station" (a later rule) |
+
+The Dispatcher doesn't know any crew rules. It asks for a Job, and Kerbal Resources (KR) says yes, or no with the reason. A new KR rule blocks an automation without the Dispatcher being changed.
+
+**KR is asked inside the Job, not by the Dispatcher.** Pressing Fill in the Refueler by hand goes through the same check, so a rule can't be dodged by doing the work by hand.
+
+**Words:** a **Job** is a piece of work (*Dock*). What KR calls a job today ("Traffic Controller") is a kerbal's **title**. The KR screens change to say "title" when the rules screen is built.
+
+## Jobs
+
+Jobs are rows in the planner's database, read by both the Dispatcher and KR (decided 2026-12-25). Automations and KR rules refer to a Job by its id.
+
+| Table | A row is | Main columns |
+|---|---|---|
+| `jobs` | one Job | id, name, **action**, its settings, what it alerts on, built in or yours |
+| `job_needs` | one KR rule for a Job | job, how many, trait or title, where (the place, the craft, the SOI), when (at the start, throughout), on or off |
+| `automations` | one automation | name, repeats, asks before trips |
+| `automation_steps` | one step | automation, order, job, craft, place, settings, conditions |
+
+- **The action is the only part that's code.** It names the function that does the work: `fill`, `unload`, `dock`, `land`… *Refuel STOT* and *Refuel crew bus* can be two rows with the same action and different settings and needs.
+- **A new Job that uses an existing action is a new row, with no code.** Only a new kind of action needs code: one function in the add-on, registered under its name.
+- **The Jobs below are built in,** added when the database is made. Your own Jobs, rules and automations belong to a KSP save, like the rest of the planner's data, and are kept when the database is rebuilt.
+
+**The game gets a copy.** The add-on does the work and enforces the rules, but it runs inside KSP and doesn't open the planner's database. The app sends it the Jobs, rules and automations on connecting and after every change. The add-on keeps that copy in the KSP save, so the rules still hold with the planner closed. The database is the original: after a quickload brings back an older copy, the app sends the current one again. Only the **run state** (current step, trips done, alerts) belongs to the save alone.
+
+The built-in Jobs:
+
+| Job | You choose | Done when | Blocked when | KR rule |
+|---|---|---|---|---|
+| **Make fuel** (runs alongside a step) | base | never: it's watched | no drill running, no ore, converters off, too little power | none yet |
+| **Fill** | craft, place | the craft is at the level you set | no fuel arriving, craft not on the pad | none for now (later: engineer on duty at the place) |
+| **Unload** | craft, place, Δv and mono to keep | only what it keeps is left | the place is full, craft not docked | none for now (later: engineer on duty at the place) |
+| **Lift off** | craft, orbit | in orbit | too heavy, too little fuel | none yet (surface legs skip controllers today) |
+| **Make a burn** | — | burn made | nobody to upload it | Traffic Controller or pilot (*today's rule*) |
+| **Dock** | craft, station | docked | no free port, too little mono | Traffic Controller or pilot (*today's rule*) |
+| **Undock** | craft | clear of the station | no clearance | Traffic Controller (*today's rule*) |
+| **Land** | craft, pad | standing on that pad | pad taken, too little fuel | none yet (as Lift off) |
+
+A step can use several Jobs. *Fly to Min Station* is Lift off, burns, then Dock, and each is checked by its own rule.
+
+### KR rules
+
+Rules are optional. A rule is a row in `job_needs`: **Job → who, where, when**. For example, once refueling has one:
+
+```
+Unload   →  1 × Engineer, on duty, at the place        through the whole Job
+Dock     →  Traffic Controller at the station, or a pilot aboard        at clearance
+```
+
+- The answer is *yes, and who*, or *no, why, and what would fix it*: "Unload needs an engineer on duty at Min Station. Kabart Jetson is an engineer aboard, off duty."
+- **Through the whole Job:** if the engineer goes off duty halfway, pumping pauses. It carries on when one is back.
+- Today's traffic rules (`CrewRules`) stay as they are. The Dock, Undock and burn rules call them.
+- **A Job with no rows in `job_needs` has no rule: anyone, or nobody, can do it.** Fill and Unload start that way, so the first fuel run needs no engineer. Adding the row later turns the rule on for every automation using the Job.
+
+## The fuel run
+
+Your seven points become four steps in a loop, since drilling and refining run alongside the fill:
+
+| # | Step | Done when | Alerts |
+|---|---|---|---|
+| 1 | **Fill** STOT-01 on Min Base Pad 1. Alongside: **Make fuel** at Min Base | LF and Ox ≥ 99%, mono ≥ 70 | can't drill, no ore, no fuel flowing, short of power |
+| 2 | **Fly** to Min Station and dock, *cheapest window* | docked | too little fuel, no free port, nobody to upload a burn |
+| 3 | **Unload** to Min Station, keeping 400 m/s and 70 mono | down to what it keeps | Min Station full (says which fuel) |
+| 4 | **Fly** back and land on Min Base Pad 1, *cheapest window* | standing on Pad 1 | pad taken, 400 m/s not enough |
+| ↺ | Back to step 1 | | |
+
+Checked against the Protogen save (2026-12-25), read only:
+
+- **STOT-01 is a probe on Pad 1 and filling now**, so it would start at step 1. It holds 4,590 LF, 5,610 Ox and 640 mono when full.
+- **400 m/s looks like enough to get back.** From Min Station's 29.5 km orbit a landing is roughly 205 m/s, and Traffic Control wants about 290 m/s with its margins. That's an estimate: step 4 is planned for real before STOT undocks.
+- **A full fill takes about 5 hours** at the base's measured rate (0.28 ore/s, about 0.55 units of fuel/s). Its power runs the drills 82% of the time.
+- **Min Station fills up on oxidizer first**, after about 3 trips. It has room for 16,500 Ox and 23,300 LF, and a trip brings roughly 5,000 and 4,100.
+- **Neither engineer is on duty**: Stabur Gantry at Min Base, Kabart Jetson at Min Station. That doesn't matter for the first fuel run, which has no engineer rule.
+
+## Building one without code
+
+A step is: **Start when** (optional) · **Do** a Job · **Done when** · **Alert when**. Conditions come from a list and are joined with *all of* or *any of*:
+
+- a craft is on a pad, docked at a place, or in orbit round a body
+- a craft's fuel, mono or Δv is above or below a level
+- a place's fuel, or its room for fuel, is above or below a level
+- a base is making at least so much fuel
+- a trip costs at most so much Δv
+- some time has passed, or a time has come
+
+Every Job comes with its own Done and Alert conditions, so the fuel run only needs ships, places and numbers. Extra ones are optional, such as "Start when Min Station is under 60% oxidizer".
+
+**Where are we?** Each step has a **We're here** button. **Find it** looks at the craft and suggests the step. A step that can't be right is refused with the reason ("STOT-01 isn't docked at Min Station").
+
+```
+┌ AUTOMATIONS ───────────┬ MIN FUEL RUN ────────────── [Pause] [Stop after this step] ┐
+│ ● Min fuel run   1/4   │ ▶ 1  Fill STOT-01 · Min Base Pad 1       62%   1h 48m left │
+│ ○ Kerb crew bus  off   │      ├ Make fuel · Min Base        0.55 u/s   power 82%  ⚠ │
+│                        │   2  Fly to Min Station, dock           cheapest           │
+│ [＋ New] [Copy]        │   3  Unload · Min Station               keep 400 m/s, 70   │
+│                        │   4  Land · Min Base Pad 1              cheapest           │
+│                        │   ↺  back to 1                          trips done: 0      │
+├ ALERTS ────────────────┴────────────────────────────────────────────────────────────┤
+│ ⚠ Min Base has power for 82% of its drilling                              since 3:10 │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+A **Dispatcher** document in Mission Control, beside Kerbin Resources.
+
+## Alerts
+
+| Level | Meaning | What happens |
+|---|---|---|
+| **Note** | worth knowing | logged |
+| **Warning** | working, but slowly or not for long | shown in the app |
+| **Blocked** | it can't go on | shown in the app and in KSP, stops time warp (a setting) |
+
+An alert says what's wrong, what would fix it, and since when. It's raised once and clears itself when the cause goes, and the automation then carries on. If retrying could be unsafe (a craft lost, a landing off the pad), it waits for you to press **Carry on**.
+
+KSP doesn't run a base nobody is near. Drill and ore alerts then go by the last visit, and say so.
+
+## Who does what
+
+| App | Add-on |
+|---|---|
+| The Jobs, rules and automations (database), and editing them | Keeps a copy to run from, and the current step, **in the KSP save**, so a quickload goes back to the right step |
+| Planning trips (cheapest window) | Works out when a step is done or blocked, loaded or not |
+| Showing steps, alerts and the log | Asks KR, starts and stops pumping, flies the trips |
+
+At a trip step the add-on asks the app for a plan, as off-course trips do today (`ReplanRequests`). With the app closed, pumping still finishes. The next trip waits, with an alert to open the planner.
+
+Each request carries the automation, the step and a run number. A plan that arrives after a quickload, or twice, is refused instead of flown.
+
+### A step's states
+
+`Waiting` (for its start condition) → `Needs a plan` (trips) → `Working` → `Done`. `Blocked` and `Paused` can happen at any point and go back to where they were. **Pause** never stops a craft in flight: the trip finishes, and the next step isn't started.
+
+## What has to be fixed first
+
+Found in the current code. The loop would go wrong without these:
+
+1. **One pump per station.** Starting a second one silently replaces the first (`RefuelerScenario.Start`). **Fixed in D-1.** STSF-01 is filling at Min Station now, and STOT's unload would cancel it. → One per craft.
+2. **How pumping ended is only a sentence.** "Done: empty or the station's tanks are full" is one message for a finished step and a blocked one. → A proper result: *full*, *kept level reached*, *station full*, *nothing left to give*, *craft gone*. **Done in D-1:** `PumpResult`, kept in the save per craft.
+3. **Unloading can go past 400 m/s under time warp.** It checks Δv once per 60 s of pumping. At 5 kg/s that's 300 kg, about 80 m/s for a nearly empty STOT. That could leave it unable to land. → Work out the last slice exactly. **Done in D-1:** `PumpMath.Unload`.
+4. **Trip planning lives inside the From here pane.** → Move lift-off-and-meet and landing plans to a service that both use.
+5. **A base only reports "works" or not.** → The reason: no drill on, no ore here, converters off, no power. **Done in D-1:** `BaseHealth`, as last seen with the base loaded.
+6. **A taken pad isn't a failure today.** The craft lands 35 m beside it, where the fuel line can't reach. → Check the pad before leaving the station. *Landed* only counts on that pad.
+7. **Docking changes a craft's id.** → Follow STOT by one of its own parts, not by name or id.
+8. **Departure approval can only be answered in KSP.** → Show and answer it in the Dispatcher.
+
+## Build stages
+
+Each is tried in game before the next. Own branch `dispatcher` off `release/0.4.0`, starting at 0.3.28.
+
+| Stage | What | You can then |
+|---|---|---|
+| **D-1 Jobs** | The four tables with the built-in Jobs, sending them to the game, the KR check (no rule for refueling), fixes 1, 2, 3 and 5 | Pump two craft at one station, with nobody on duty |
+| **D-2 Runner** | Steps, current step and alerts in the add-on. A simple Dispatcher pane with the fuel run ready made: pick the ships, *We're here*, Run, Pause | Run the Fill and Unload steps, with alerts. Trips are started by hand, and it notices when they're done |
+| **D-3 Trips** | Fixes 4, 6, 7 and 8, plans on request, and *Ask me before each trip* (on at first) | **Run the whole loop** |
+| **D-4 Editor** | Add, remove and reorder steps, conditions, copy an automation | Build a different run, such as a crew bus, without code |
+| **D-5 Log and more Jobs** | Traffic log, debris sweeps and station shuttles as Jobs | Move the rest of the daily work over |
+| **D-6 Jobs and rules in the UI** | Screens over `jobs` and `job_needs`: editing rules, and making your own Jobs | Say who a Job needs, and automations follow |
+
+**D-6 is only screens.** The tables and the checks are there from D-1, so a Job or rule made in the UI works in automations straight away. Later, a Job could also chain several actions: "Tanker turnaround" as Unload, then Fill mono.
+
+## Decisions to confirm
+
+- **400 m/s and 70 mono are what STOT keeps**, not what it hands over.
+- **Station full:** STOT stays docked, alerts, and carries on unloading as room appears. The other way is to fly back with what's left.
+- **One engineer can cover any number of pumps** at their post until KR has workloads.
+
+## Code
+
+| Where | What |
+|---|---|
+| `src/KspFlightPlanner.Data` | The four tables, the built-in rows (`JobSeeder`), `JobRepository`, `AutomationRepository`; yours added to the tables a rebuild keeps |
+| `mod/…/Jobs/` (new) | The copy of the Jobs, the actions by name, requests and results |
+| `mod/…/KerbinResources/JobRules.cs` (new) | Checks a Job's needs, and says yes or no |
+| `mod/…/Dispatcher/` (new) | `DispatcherScenario` (state in the save), the runner, conditions, `PlannerDispatcher` for kRPC |
+| `src/KspFlightPlanner.Core/Dispatch/` (new) | Automations, steps, conditions and their checks |
+| `src/KspFlightPlanner.App` | `TripDesk` (planning, out of From here), `DispatchWatch` (answers plan requests), the Dispatcher pane |
+
+### Built in D-1
+
+- **Tables:** `jobs`, `job_needs`, `automations`, `automation_steps`. The built-in rows (`BuiltInJobs`) carry no save. Dock, Undock and Make a burn have a row marked *checked by traffic*: it's there to be read, and `CrewRules` still does the checking.
+- **Sending (`JobSync`):** every 5 s while connected the app asks the game for its copy's stamp (a hash of the lines), and sends the Jobs when it differs from its own. That covers connecting, a change in the app and a quickload. Nothing is sent until the game is known to be playing the chosen save. Automations are sent from D-2, when something runs them.
+- **In the game (`JobsScenario`):** the copy is kept in the save. kRPC `PlannerJobs`: `Stamp()`, `SetJobs(stamp, lines)`, `WhyNot(job, vesselId, craft)`.
+- **The check (`JobDesk`, `JobRules`):** a pump asks before it starts and every 2 s while it runs. If a *throughout* rule stops being met it waits, no fuel moves for that time, and it carries on when someone is back on duty.
+- **Before the planner has connected once** the game has no copy, so no Job has a rule.
+
+The runner's step logic and the unload sums work from plain numbers, so they're also built into the test project, as `PadFill` is.
