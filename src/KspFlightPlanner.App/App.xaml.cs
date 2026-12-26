@@ -56,6 +56,8 @@ public partial class App : Application
             var survey = new SurveyTracker(sync, new SurveyRepository(database), link, events);
             // Background trips the game finds off course are planned again from where the ship is (kept alive by the link's event).
             _ = new RouteWatch(sync, link);
+            // The game's copy of the Jobs and who they need (docs/DISPATCHER.md).
+            _ = new JobSync(new JobRepository(database), sync, link);
             var mission = new MissionBuilderViewModel(maps, locations, events, designs, bodies, missions, settings, sync, bakes, flights);
             var engineering = new EngineeringViewModel(designs, sync, availability, mission);
             var flight = new FlightViewModel(flights, sync, events, rotation, missions);

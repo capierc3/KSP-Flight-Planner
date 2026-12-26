@@ -205,6 +205,10 @@ Built 2026-11-10, not tried in game. A kerbal can be moved to another part of th
 
 On a station, the seats are counted apart: the station's own (core and modules) first, then each docked ship under its own heading, set in with an accent bar. The station's seat count never includes a parked ship's. The Move to list still offers every free seat in the stack, the ship's named first (`Homeward Bound 4 › Mk1-3 Command Pod`), so a kerbal can move from the station into a ship or back.
 
+## Job rules
+
+Kerbin Resources says whether a piece of work (a **Job**, such as *Unload*) may be done, from the planner's `job_needs` table: how many kerbals, of which trait or title, on duty where. A Job with no rule needs nobody, and refuelling has none for now. The add-on that does the work asks `JobDesk.WhyNot`; the rules are `JobRules.cs`. See [DISPATCHER.md](DISPATCHER.md#kr-rules).
+
 ## Controller log
 
 Every burn and hand-off a controller oversaw, kept as events, not a score. Traffic Controller writes the entries when the controller rules are built, and its capacity rules count them. Because the events are kept, changing the experience tiers in the settings recounts everyone.

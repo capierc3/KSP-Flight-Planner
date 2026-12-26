@@ -529,6 +529,52 @@ internal static class Migrations
             created_utc  TEXT NOT NULL,
             UNIQUE (ksp_save, body_name, biome, level)
         );
+
+        -- The Dispatcher (docs/DISPATCHER.md). A Job is a piece of work: its action names the add-on's function that does it.
+        -- No save: built in (JobSeeder). Kerbal Resources reads the same rows.
+        CREATE TABLE jobs (
+            id        TEXT PRIMARY KEY,
+            ksp_save  TEXT,
+            name      TEXT NOT NULL,
+            action    TEXT NOT NULL,
+            settings  TEXT NOT NULL DEFAULT '{}',   -- JSON, text to text
+            built_in  INTEGER NOT NULL DEFAULT 0
+        );
+
+        -- Who a Job needs: Kerbal Resources' rules. A Job with no rows needs nobody.
+        CREATE TABLE job_needs (
+            id            TEXT PRIMARY KEY,
+            job_id        TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+            ksp_save      TEXT,
+            count         INTEGER NOT NULL DEFAULT 1,
+            trait         TEXT NOT NULL DEFAULT '',   -- Engineer, Pilot, Scientist; '' any
+            title         TEXT NOT NULL DEFAULT '',   -- the end of their title on duty; '' any
+            place         TEXT NOT NULL,              -- JobPlace
+            checked_when  TEXT NOT NULL,              -- JobWhen
+            enabled       INTEGER NOT NULL DEFAULT 1,
+            checked_by    TEXT NOT NULL DEFAULT ''    -- '' Kerbal Resources, 'traffic' Traffic Controller's own rules
+        );
+
+        CREATE TABLE automations (
+            id                INTEGER PRIMARY KEY,
+            ksp_save          TEXT NOT NULL,
+            name              TEXT NOT NULL,
+            repeats           INTEGER NOT NULL DEFAULT 1,
+            ask_before_trips  INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE TABLE automation_steps (
+            automation_id  INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+            position       INTEGER NOT NULL,
+            job_id         TEXT NOT NULL REFERENCES jobs(id),
+            craft_id       TEXT NOT NULL,
+            craft_name     TEXT NOT NULL,
+            place_id       TEXT NOT NULL,
+            place_name     TEXT NOT NULL,
+            settings       TEXT NOT NULL DEFAULT '{}',
+            conditions     TEXT NOT NULL DEFAULT '[]',
+            PRIMARY KEY (automation_id, position)
+        );
         """,
     ];
 

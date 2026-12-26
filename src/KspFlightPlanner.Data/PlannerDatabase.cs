@@ -96,6 +96,11 @@ public sealed class PlannerDatabase
         "science_biome_maps",
         "vessel_profiles",
         "kerbal_profiles",
+        // Jobs before what refers to them. The built-in ones aren't carried over: they come from the seeder.
+        "jobs",
+        "job_needs",
+        "automations",
+        "automation_steps",
         // Read from the KSP install rather than typed in, but kept so a rebuild doesn't need KSP to be there.
         "ksp_resources",
         "ksp_parts",
@@ -113,7 +118,7 @@ public sealed class PlannerDatabase
 
     public void Initialize()
     {
-        var fingerprint = Migrations.Fingerprint + BodySeeder.Fingerprint + DvMapSeeder.Fingerprint;
+        var fingerprint = Migrations.Fingerprint + BodySeeder.Fingerprint + DvMapSeeder.Fingerprint + JobSeeder.Fingerprint;
         if (ResetOnSchemaChange && File.Exists(DatabasePath) && (ReadFingerprint() != fingerprint || DiffersFromSchema()))
         {
             RebuildKeepingUserData(fingerprint);
@@ -176,7 +181,7 @@ public sealed class PlannerDatabase
 
         using var cmd = connection.CreateCommand();
         cmd.CommandText = $"INSERT OR IGNORE INTO main.{table} ({string.Join(", ", columns)}) " +
-                          $"SELECT {string.Join(", ", columns)} FROM old.{table};";
+                          $"SELECT {string.Join(", ", columns)} FROM old.{table}{(table is "jobs" or "job_needs" ? " WHERE ksp_save IS NOT NULL" : "")};";
         try { cmd.ExecuteNonQuery(); }
         catch (SqliteException) { /* e.g. a foreign key no longer satisfied; skip this table */ }
     }
@@ -200,6 +205,7 @@ public sealed class PlannerDatabase
         Migrations.Apply(connection);
         BodySeeder.SeedIfEmpty(connection);
         DvMapSeeder.SeedIfEmpty(connection);
+        JobSeeder.SeedIfEmpty(connection);
         WriteFingerprint(connection, fingerprint);
     }
 

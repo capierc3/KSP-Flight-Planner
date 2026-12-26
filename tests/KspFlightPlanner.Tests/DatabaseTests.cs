@@ -441,7 +441,7 @@ public sealed class DatabaseTests : IDisposable
                     INSERT INTO app_meta VALUES ('fingerprint', $fp);
                     PRAGMA user_version = 1;
                     """;
-                cmd.Parameters.AddWithValue("$fp", Migrations.Fingerprint + BodySeeder.Fingerprint + DvMapSeeder.Fingerprint);
+                cmd.Parameters.AddWithValue("$fp", Migrations.Fingerprint + BodySeeder.Fingerprint + DvMapSeeder.Fingerprint + JobSeeder.Fingerprint);
                 cmd.ExecuteNonQuery();
             }
             TestDb.Release(path);
