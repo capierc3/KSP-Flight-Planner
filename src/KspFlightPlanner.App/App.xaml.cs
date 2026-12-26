@@ -57,7 +57,10 @@ public partial class App : Application
             // Background trips the game finds off course are planned again from where the ship is (kept alive by the link's event).
             _ = new RouteWatch(sync, link);
             // The game's copy of the Jobs and who they need (docs/DISPATCHER.md).
-            _ = new JobSync(new JobRepository(database), sync, link);
+            var automations = new AutomationRepository(database);
+            var jobSync = new JobSync(new JobRepository(database), automations, sync, link);
+            // Running automations: how they're going, and the trips they ask for.
+            var dispatch = new DispatchWatch(sync, link, rotation);
             var mission = new MissionBuilderViewModel(maps, locations, events, designs, bodies, missions, settings, sync, bakes, flights);
             var engineering = new EngineeringViewModel(designs, sync, availability, mission);
             var flight = new FlightViewModel(flights, sync, events, rotation, missions);

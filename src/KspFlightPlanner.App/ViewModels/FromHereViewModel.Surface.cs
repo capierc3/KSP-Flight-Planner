@@ -135,41 +135,18 @@ public sealed partial class FromHereViewModel
                 Status = BodyRotation.Missing(body);
                 return;
             }
-            var ascent = AscentProfile.Typical(body);
-            // Parked below the target, so it catches up from underneath.
-            var targetLow = targetOrbit.SemiMajorAxisM * (1 - targetOrbit.Eccentricity) - body.EquatorialRadiusM;
-            if (ascent.ParkingAltitudeM > targetLow - LiftBelowTargetM)
-                ascent = ascent with { ParkingAltitudeM = Math.Max(body.HighestElevationM ?? 0, 0) + LiftClearM < targetLow - LiftBelowTargetM ? targetLow - LiftBelowTargetM : ascent.ParkingAltitudeM };
-            var site = new LaunchSite(ShipName() ?? here.Name, body.Name, here.LatitudeDeg, here.LongitudeDeg, theta0);
-            var options = Rendezvous.LaunchOptions(site, body, ascent, targetOrbit, now + LeadS);
-            _plannedLift = options.FirstOrDefault();
-            _liftMeet = (targetName, ascent.ParkingAltitudeM);
-            // What each costs: the climb to orbit (the Δv map's surface-to-low-orbit), and the meeting from the orbit it
-            // reaches, planned as the planner will plan it once it's there.
-            var climb = body.SurfaceToLowOrbitDv ?? Math.Sqrt(body.Mu / (body.EquatorialRadiusM + ascent.ParkingAltitudeM));
-            var chaser = ShipName() ?? here.Name;
-            var costs = await Task.Run(() => options.Select(o =>
-            {
-                try
-                {
-                    var meet = Rendezvous.Plan(new RendezvousRequest(body, [new RendezvousTarget(targetName, targetOrbit)], o.InsertionUt, 0, new RendezvousTarget(chaser, o.ParkingOrbit)));
-                    return (Dv: (double?)meet.OrbitalDv, Docked: (double?)meet.Legs[^1].ArrivalUt);
-                }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-                {
-                    return (Dv: (double?)null, Docked: (double?)null);
-                }
-            }).ToList());
+            var name = ShipName() ?? here.Name;
+            var options = await Task.Run(() => LiftOffs.ToMeet(body, name, here.LatitudeDeg, here.LongitudeDeg, theta0, new RendezvousTarget(targetName, targetOrbit), now + LeadS));
+            _plannedLift = options.FirstOrDefault()?.Launch;
+            _liftMeet = (targetName, options.FirstOrDefault()?.ApoapsisM ?? 0);
             _liftCosts.Clear();
             Status = null;
-            for (var i = 0; i < options.Count; i++)
+            foreach (var o in options)
             {
-                var o = options[i];
-                var (meetDv, docked) = costs[i];
-                _liftCosts[o] = (climb, meetDv, docked);
-                var cost = meetDv is { } m ? $" · {Format.Speed0(climb + m)} (climb {Format.Speed0(climb)}, meet {Format.Speed0(m)})" : "";
-                var there = docked is { } d ? $" · meets in {Duration(d - now)}" : "";
-                TripOptions.Add(new TripOptionRow(LaunchLabel(o.Kind), $"lifts off in {Duration(o.LiftoffUt - now)} · heading {o.HeadingDeg:0}°{cost}{there}", Launch: o));
+                _liftCosts[o.Launch] = (o.ClimbDv, o.MeetDv, o.MeetUt);
+                var cost = o.MeetDv is { } m ? $" · {Format.Speed0(o.ClimbDv + m)} (climb {Format.Speed0(o.ClimbDv)}, meet {Format.Speed0(m)})" : "";
+                var there = o.MeetUt is { } d ? $" · meets in {Duration(d - now)}" : "";
+                TripOptions.Add(new TripOptionRow(LaunchLabel(o.Launch.Kind), $"lifts off in {Duration(o.Launch.LiftoffUt - now)} · heading {o.Launch.HeadingDeg:0}°{cost}{there}", Launch: o.Launch));
             }
             OnPropertyChanged(nameof(HasTripOptions));
             if (TripOptions.Count > 0) SelectedTrip = TripOptions[0];
@@ -237,9 +214,6 @@ public sealed partial class FromHereViewModel
             CommandManager.InvalidateRequerySuggested();
         }
     }
-
-    /// <summary>The lift-off's orbit sits this far under the target's low point (m), and over the highest ground by <see cref="LiftClearM"/>.</summary>
-    private const double LiftBelowTargetM = 3_000, LiftClearM = 1_000;
 
     /// <summary>A landing is on show (Land at a spot, a way picked): it can be handed to Traffic Control.</summary>
     private bool LandingPicked => _plannedLanding is not null && SelectedTrip?.Landing is not null;
