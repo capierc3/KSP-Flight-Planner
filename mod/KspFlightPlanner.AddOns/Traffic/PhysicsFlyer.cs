@@ -289,7 +289,7 @@ namespace KspFlightPlanner.Traffic
         {
             double thrust = 0, flow = 0;
             foreach (var part in v.parts)
-            foreach (var e in part.FindModulesImplementing<ModuleEngines>())
+            foreach (var e in Ships.RunningEngines(part))
             {
                 if (!e.EngineIgnited || e.flameout) continue;
                 var f = e.maxThrust * (fullLimiter ? 1.0 : e.thrustPercentage / 100.0);
@@ -1871,7 +1871,7 @@ namespace KspFlightPlanner.Traffic
                 foreach (var part in Vessel.parts)
                 {
                     if (part.partInfo == null || part.partInfo.title != main.Part) continue;
-                    foreach (var e in part.FindModulesImplementing<ModuleEngines>())
+                    foreach (var e in Ships.RunningEngines(part))
                         if (!e.EngineIgnited) e.Activate();
                 }
                 TrafficScenario.Note(_route, "Lit the " + main.Part + ".", false);

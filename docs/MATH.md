@@ -2088,7 +2088,7 @@ Example: Kerb Station (a = 700,611 m, |v| = 2,245 m/s, T = 1,960.7 s, so n = 0.0
 
 ### 10.2 The fuel a background burn uses
 
-The add-on burns with one engine kind: of the craft's engines that have fuel on board (air-breathers left out), the kind with the most thrust in all, at its vacuum Isp. The rocket equation turned round (§7.1) gives the propellant mass; the engine's propellant ratio (in units, as its config gives it) times each resource's density splits it:
+The add-on burns with one engine kind: of the craft's engines that have fuel on board (air-breathers left out), a kind that is lit before one that isn't, then the kind with the most thrust in all, at its vacuum Isp. An engine with two modes counts in the mode it's in, or in the other when it has no fuel for that one. The rocket equation turned round (§7.1) gives the propellant mass; the engine's propellant ratio (in units, as its config gives it) times each resource's density splits it:
 
 ```
 m_fuel  = m₀ · (1 − e^(−Δv / (Isp · g₀)))                  g₀ = 9.80665 m/s²
@@ -2110,7 +2110,7 @@ start only if  Δv_left ≥ 1.05 · Σ Δv_burns + 30 m/s
 
 Example: the shuttle as it sits docked in Protogen (18.17 t, 518.6 LiquidFuel, 633.8 Oxidizer, a Skipper at 320 s): sets = min(518.6 / 0.9, 633.8 / 1.1) = 576.2, m_fuel = 576.2 × 2 × 0.005 = 5.762 t, Δv_left = 3,138.1 × ln(18.17 / 12.41) = **1,197 m/s**. The trip of 2026-11-06 came to about 1,300 m/s after its replans, so 1.05 × 1,300 + 30 = 1,395 m/s: it would have been refused, not run dry at its fourth burn.
 
-- Code: `Ships.MainEngine`, `.Burn`, `.Mass`, `.DeltaVLeft`, `.DockedCraftParts`, `TrafficService.StartRoute` (mod/KspFlightPlanner.AddOns)
+- Code: `Ships.MainEngine`, `.RunningEngines`, `EngineChoice`, `Ships.Burn`, `.Mass`, `.DeltaVLeft`, `.DockedCraftParts`, `TrafficService.StartRoute` (mod/KspFlightPlanner.AddOns)
 - Source: §7.1; engine and resource values from the game's own part configs
 
 ### 10.3 Staying on course, and planning again

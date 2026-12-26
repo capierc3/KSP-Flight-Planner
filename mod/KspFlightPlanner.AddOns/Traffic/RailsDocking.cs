@@ -397,23 +397,38 @@ namespace KspFlightPlanner.Traffic
         private static void ReadyToFly(ConfigNode vessel)
         {
             foreach (var part in vessel.GetNodes("PART"))
-            foreach (var m in part.GetNodes("MODULE"))
             {
-                var name = m.GetValue("name") ?? "";
-                if (name == "ModuleEngines" || name == "ModuleEnginesFX")
+                // An engine with two modes has a module for each, in its config's order: only the one it's in is lit.
+                var prefab = PartLoader.getPartInfoByName(part.GetValue("name") ?? "")?.partPrefab;
+                var modes = prefab != null ? prefab.FindModuleImplementing<MultiModeEngine>() : null;
+                var configured = modes != null ? prefab.FindModulesImplementing<ModuleEngines>() : null;
+                var primary = part.GetNodes("MODULE").All(m => m.GetValue("name") != "MultiModeEngine" || m.GetValue("runningPrimary") != "False");
+                var engine = 0;
+                foreach (var m in part.GetNodes("MODULE"))
                 {
-                    m.SetValue("staged", "True", true);
-                    m.SetValue("EngineIgnited", "True", true);
-                    m.SetValue("engineShutdown", "False", true);
-                    m.SetValue("flameout", "False", true);
-                    m.SetValue("currentThrottle", "0", true);
-                }
-                else if (name == "ModuleRCS" || name == "ModuleRCSFX")
-                    m.SetValue("rcsEnabled", "True", true);
-                else if (name == "ModuleReactionWheel" && m.GetValue("WheelState") == "Disabled")
-                {
-                    m.SetValue("WheelState", "Active");
-                    m.SetValue("stateString", "Running", true);
+                    var name = m.GetValue("name") ?? "";
+                    if (name == "ModuleEngines" || name == "ModuleEnginesFX")
+                    {
+                        var config = configured != null && engine < configured.Count ? configured[engine] : null;
+                        engine++;
+                        if (config != null && !EngineChoice.InMode(config.engineID, modes.primaryEngineID, modes.secondaryEngineID, primary))
+                        {
+                            m.SetValue("EngineIgnited", "False", true);
+                            continue;
+                        }
+                        m.SetValue("staged", "True", true);
+                        m.SetValue("EngineIgnited", "True", true);
+                        m.SetValue("engineShutdown", "False", true);
+                        m.SetValue("flameout", "False", true);
+                        m.SetValue("currentThrottle", "0", true);
+                    }
+                    else if (name == "ModuleRCS" || name == "ModuleRCSFX")
+                        m.SetValue("rcsEnabled", "True", true);
+                    else if (name == "ModuleReactionWheel" && m.GetValue("WheelState") == "Disabled")
+                    {
+                        m.SetValue("WheelState", "Active");
+                        m.SetValue("stateString", "Running", true);
+                    }
                 }
             }
             vessel.GetNode("CTRLSTATE")?.SetValue("mainThrottle", "0", true);

@@ -373,7 +373,7 @@ The plan was made from the station's orbit, and backing off moves the craft off 
 
 Example: the shuttle, about 10 m long, backs off to max(30, 10 + 20) = **30 m**: 1 m/s until 25 m (5 s × 1 m/s from the end), then slowing (the gap left halves every 3.5 s) to the 0.2 m/s floor at 29 m, and 0.2 m/s for the last metre: 25 + 5 × ln 5 + 5 = **38 s** in all.
 
-Undocked, on rails or loaded, the craft is made ready to fly: every engine lit at zero throttle, its RCS thrusters and RCS switched on (docking shut them down, [The physics flyer: docking](#the-physics-flyer-docking)). The thrust limiters are left as they are. A player who switches to it mid-trip finds it ready to take over.
+Undocked, on rails or loaded, the craft is made ready to fly: every engine lit at zero throttle (an engine with two modes only in the mode it's in; a loaded ship already flying on lit engines keeps just those, so a docked lander's stay off), its RCS thrusters and RCS switched on (docking shut them down, [The physics flyer: docking](#the-physics-flyer-docking)). The thrust limiters are left as they are. A player who switches to it mid-trip finds it ready to take over.
 
 - Code: `TrafficService.StartRoute`, `Ships.FindDockedCraftPort`, `.VesselOfPart`, `.ReadyToFly`, `RailsDocking.ReadyToFly`, `PhysicsFlyer.Pilot.BackOff` (mod/KspFlightPlanner.AddOns); `FromHereViewModel.FlyInBackgroundAsync` (App)
 - Source: [MATH.md §10.3](MATH.md#103-staying-on-course-and-planning-again), [The physics flyer: docking](#the-physics-flyer-docking)

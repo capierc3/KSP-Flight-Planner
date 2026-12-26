@@ -374,17 +374,23 @@ namespace KspFlightPlanner.Traffic
         // ---------------- Docking ----------------
 
         /// <summary>
-        /// Just undocked for a trip: every engine on it lit (at zero throttle) and its RCS thrusters and RCS switched on,
+        /// Setting off on a trip: every engine on it lit (at zero throttle; when it's already flying on some, only those stay
+        /// lit, so a docked lander's don't join in) and its RCS thrusters and RCS switched on,
         /// so the autopilot, or a player who takes over mid-trip, finds it ready to fly. Docking shut them down. The
         /// thrust limiters are left as they are. Returns what it did, for the log. docs/TRAFFIC-CONTROLLER.md, "The physics flyer: leaving a station".
         /// </summary>
         public static string ReadyToFly(Vessel v)
         {
             int engines = 0, thrusters = 0;
+            var flying = MainEngine(v)?.Lit == true;
             foreach (var part in v.parts)
             {
+                var running = RunningEngines(part);
+                // (An engine's other mode was lit along with the one it's in until 2026-12-25.)
                 foreach (var e in part.FindModulesImplementing<ModuleEngines>())
-                    if (!e.EngineIgnited)
+                    if (e.EngineIgnited && !running.Contains(e)) e.Shutdown();
+                foreach (var e in running)
+                    if (!flying && !e.EngineIgnited)
                     {
                         e.Activate();
                         engines++;
@@ -764,6 +770,10 @@ namespace KspFlightPlanner.Traffic
             public string Part;
             public int Count;
             public double ThrustKn;
+
+            /// <summary>At least one of them is lit.</summary>
+            public bool Lit;
+
             public double IspVacuum;
             public List<KeyValuePair<string, double>> Propellants = new List<KeyValuePair<string, double>>(); // name → ratio (units)
 
@@ -783,15 +793,16 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>
-        /// The engine the ship burns with: of its engine parts that have fuel on board (air-breathers left out), the kind
-        /// with the most thrust in all. Null when it has none. One kind only, so a mixed stack burns at that engine's Isp.
+        /// The engine the ship burns with: of its engine parts that have fuel on board (air-breathers left out), a kind that's
+        /// lit before one that isn't, then the kind with the most thrust in all. An engine with two modes counts in the mode
+        /// it's in. Null when it has none. One kind only, so a mixed stack burns at that engine's Isp.
         /// </summary>
         public static Engine MainEngine(Vessel v)
         {
             var tanks = Tanks(v);
             var parts = v.loaded
-                ? v.parts.Select(p => new KeyValuePair<string, Part>(p.partInfo.name, p))
-                : v.protoVessel.protoPartSnapshots.Where(p => p.partInfo != null).Select(p => new KeyValuePair<string, Part>(p.partInfo.name, p.partInfo.partPrefab));
+                ? v.parts.Where(p => p.partInfo != null).Select(p => EnginePart.Of(p))
+                : v.protoVessel.protoPartSnapshots.Where(p => p.partInfo != null).Select(p => EnginePart.Of(p));
             return PickEngine(parts, name => tanks.TryGetValue(name, out var list) ? list.Sum(t => t.Amount) : 0);
         }
 
@@ -834,33 +845,79 @@ namespace KspFlightPlanner.Traffic
             return main ?? rcs;
         }
 
-        /// <summary>The main engine kind among these parts (by name), counting only fuel the amounts say is there.</summary>
-        private static Engine PickEngine(IEnumerable<KeyValuePair<string, Part>> parts, Func<string, double> amount)
+        /// <summary>
+        /// The part's engine modules that run: all of them, or on an engine that switches between two modes (a module each) only
+        /// the mode it's in. Lighting or counting both would fly it on two engines it doesn't have.
+        /// </summary>
+        internal static List<ModuleEngines> RunningEngines(Part part) =>
+            RunningEngines(part, part.FindModuleImplementing<MultiModeEngine>() is { } modes ? modes.runningPrimary : true);
+
+        private static List<ModuleEngines> RunningEngines(Part part, bool runningPrimary)
+        {
+            var engines = part.FindModulesImplementing<ModuleEngines>();
+            var modes = part.FindModuleImplementing<MultiModeEngine>();
+            return modes == null ? engines
+                : engines.Where(e => EngineChoice.InMode(e.engineID, modes.primaryEngineID, modes.secondaryEngineID, runningPrimary)).ToList();
+        }
+
+        /// <summary>One part to look for engines on: its config (the prefab's, for a saved part), the mode it's in and whether it's lit.</summary>
+        private struct EnginePart
+        {
+            public string Name;
+            public Part Part;
+            public bool RunningPrimary;
+            public bool Lit;
+
+            public static EnginePart Of(Part p) => new EnginePart
+            {
+                Name = p.partInfo.name,
+                Part = p,
+                RunningPrimary = !(p.FindModuleImplementing<MultiModeEngine>() is { } modes) || modes.runningPrimary,
+                Lit = p.FindModulesImplementing<ModuleEngines>().Any(e => e.EngineIgnited),
+            };
+
+            public static EnginePart Of(ProtoPartSnapshot p) => new EnginePart
+            {
+                Name = p.partInfo.name,
+                Part = p.partInfo.partPrefab,
+                RunningPrimary = p.modules.All(m => m.moduleName != "MultiModeEngine" || m.moduleValues.GetValue("runningPrimary") != "False"),
+                Lit = p.modules.Any(m => m.moduleName.StartsWith("ModuleEngines", StringComparison.Ordinal) && m.moduleValues.GetValue("EngineIgnited") == "True"),
+            };
+        }
+
+        /// <summary>The main engine kind among these parts (by name), counting only fuel the amounts say is there: see <see cref="MainEngine"/>.</summary>
+        private static Engine PickEngine(IEnumerable<EnginePart> parts, Func<string, double> amount)
         {
             var kinds = new Dictionary<string, Engine>();
-            foreach (var kv in parts)
+            bool HasFuel(ModuleEngines e)
             {
-                if (kv.Value == null) continue;
-                foreach (var e in kv.Value.FindModulesImplementing<ModuleEngines>())
+                var burned = e.propellants.Where(p => !p.ignoreForIsp).ToList();
+                return burned.Count > 0 && burned.All(p => p.name != "IntakeAir" && p.name != "IntakeAtm" && amount(p.name) > 0);
+            }
+            foreach (var ep in parts)
+            {
+                if (ep.Part == null) continue;
+                var engines = RunningEngines(ep.Part, ep.RunningPrimary).Where(HasFuel).ToList();
+                // Out of what this mode burns: the other mode, if there's fuel for that (one-mode engines give the same none again).
+                if (engines.Count == 0) engines = RunningEngines(ep.Part, !ep.RunningPrimary).Where(HasFuel).ToList();
+                foreach (var e in engines)
                 {
-                    var burned = e.propellants.Where(p => !p.ignoreForIsp).ToList();
-                    if (burned.Count == 0 || burned.Any(p => p.name == "IntakeAir" || p.name == "IntakeAtm")) continue;
-                    if (burned.Any(p => amount(p.name) <= 0)) continue;
-                    var key = kv.Key + "/" + e.engineID;
+                    var key = ep.Name + "/" + e.engineID;
                     if (!kinds.TryGetValue(key, out var kind))
                     {
                         kinds[key] = kind = new Engine
                         {
-                            Part = kv.Value.partInfo != null ? kv.Value.partInfo.title : kv.Key,
+                            Part = ep.Part.partInfo != null ? ep.Part.partInfo.title : ep.Name,
                             IspVacuum = e.atmosphereCurve.Evaluate(0f),
-                            Propellants = burned.Select(p => new KeyValuePair<string, double>(p.name, p.ratio)).ToList(),
+                            Propellants = e.propellants.Where(p => !p.ignoreForIsp).Select(p => new KeyValuePair<string, double>(p.name, p.ratio)).ToList(),
                         };
                     }
                     kind.Count++;
                     kind.ThrustKn += e.maxThrust;
+                    kind.Lit |= ep.Lit;
                 }
             }
-            return kinds.Values.Where(k => k.IspVacuum > 0).OrderByDescending(k => k.ThrustKn).FirstOrDefault();
+            return EngineChoice.Best(kinds.Values.Where(k => k.IspVacuum > 0), k => k.Lit, k => k.ThrustKn);
         }
 
         /// <summary>
@@ -888,7 +945,7 @@ namespace KspFlightPlanner.Traffic
                     if (r.flowState) amounts[r.resourceName] = (amounts.TryGetValue(r.resourceName, out var a) ? a : 0) + r.amount;
             }
             double Amount(string name) => amounts.TryGetValue(name, out var a) ? a : 0;
-            engine = PickEngine(parts.Where(p => p.partInfo != null).Select(p => new KeyValuePair<string, Part>(p.partInfo.name, p)), Amount);
+            engine = PickEngine(parts.Where(p => p.partInfo != null).Select(p => EnginePart.Of(p)), Amount);
             return engine == null ? 0 : DeltaVLeft(engine, Amount, mass);
         }
 
@@ -907,7 +964,7 @@ namespace KspFlightPlanner.Traffic
                 }
             }
             double Amount(string name) => amounts.TryGetValue(name, out var a) ? a : 0;
-            engine = PickEngine(parts.Where(p => p.partInfo != null).Select(p => new KeyValuePair<string, Part>(p.partInfo.name, p.partInfo.partPrefab)), Amount);
+            engine = PickEngine(parts.Where(p => p.partInfo != null).Select(p => EnginePart.Of(p)), Amount);
             return engine == null ? 0 : DeltaVLeft(engine, Amount, mass);
         }
 

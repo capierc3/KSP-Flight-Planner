@@ -400,7 +400,8 @@ namespace KspFlightPlanner.Traffic
                 foreach (var e in p.FindModulesImplementing<ModuleEngines>())
                 {
                     var isDebris = debrisIds.Contains(p.persistentId);
-                    var wanted = isDebris == _debrisBurns && p.partInfo != null && p.partInfo.title == (_debrisBurns ? debrisEngine.Part : ownEngine.Part);
+                    var wanted = isDebris == _debrisBurns && p.partInfo != null && p.partInfo.title == (_debrisBurns ? debrisEngine.Part : ownEngine.Part) &&
+                                 Ships.RunningEngines(p).Contains(e);
                     if (wanted && !e.EngineIgnited) e.Activate();
                     else if (!wanted && e.EngineIgnited) e.Shutdown();
                 }
@@ -468,7 +469,7 @@ namespace KspFlightPlanner.Traffic
                             if (e.EngineIgnited) e.Shutdown();
                         var mine = new HashSet<Part>(Vessel.parts.Except(theirs));
                         foreach (var p in mine)
-                        foreach (var e in p.FindModulesImplementing<ModuleEngines>())
+                        foreach (var e in Ships.RunningEngines(p))
                             if (!e.EngineIgnited) e.Activate();
                     }
                     if (Time.time - _stageSince > 10 && LitThrust(Vessel, out _) <= 0)

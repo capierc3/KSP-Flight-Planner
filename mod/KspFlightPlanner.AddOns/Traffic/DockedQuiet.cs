@@ -146,7 +146,7 @@ namespace KspFlightPlanner.Traffic
                 foreach (var part in vessel.parts)
                 {
                     if (q.Engines.Contains(part.persistentId))
-                        foreach (var e in part.FindModulesImplementing<ModuleEngines>())
+                        foreach (var e in Ships.RunningEngines(part))
                             if (!e.EngineIgnited)
                             {
                                 e.Activate();
