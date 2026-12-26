@@ -24,8 +24,8 @@ public sealed record JobSheet(string Stamp, IReadOnlyList<string> Lines)
     }
 
     /// <summary>Without what a line or KSP's save format can't hold: tabs, new lines, braces and "//" (a comment there).</summary>
-    private static string Clean(string text) =>
+    internal static string Clean(string text) =>
         text.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Replace('{', '(').Replace('}', ')').Replace("//", "/ /").Trim();
 
-    private static string Setting(string text) => Clean(text).Replace(';', ',').Replace('=', '-');
+    internal static string Setting(string text) => Clean(text).Replace(';', ',').Replace('=', '-');
 }
