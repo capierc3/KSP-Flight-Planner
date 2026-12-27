@@ -39,6 +39,20 @@ namespace KspFlightPlanner.Refueler
         internal double KgS = -1;
         internal string Doing = "";
 
+        /// <summary>
+        /// Game time left till it's done (s; NaN when that can't be said), and what that goes by, for the player. Reckoned every
+        /// second or so (<see cref="NextReckon"/>, real time). Not saved.
+        /// </summary>
+        internal double LeftS = double.NaN;
+        internal string LeftNote = "";
+        internal float NextReckon;
+
+        /// <summary>Filling for an automation: it goes on at 99% and this much monopropellant; NaN otherwise (till it's full). Not saved.</summary>
+        internal double NeedMono = double.NaN;
+
+        /// <summary>What really reaches the craft on the pad while the base is loaded. Not saved.</summary>
+        internal readonly FlowMeter Flow = new FlowMeter();
+
         /// <summary>Steps in a row the craft hasn't been found: it can be out of the list for a moment while its stack or a scene loads. Not saved.</summary>
         internal int Missed;
     }
@@ -91,6 +105,9 @@ namespace KspFlightPlanner.Refueler
 
         /// <summary>How often a running job asks whether it may go on (real seconds).</summary>
         private const float AskS = 2;
+
+        /// <summary>How often the time a job has left is reckoned (real seconds).</summary>
+        private const float ReckonS = 1;
 
         private float _nextStep;
 
@@ -200,7 +217,15 @@ namespace KspFlightPlanner.Refueler
             Measure();
             foreach (var job in Jobs.ToList())
             {
-                try { Step(job); }
+                try
+                {
+                    Step(job);
+                    if (Time.realtimeSinceStartup >= job.NextReckon && Jobs.Contains(job))
+                    {
+                        job.NextReckon = Time.realtimeSinceStartup + ReckonS;
+                        Reckon(job);
+                    }
+                }
                 catch (Exception e)
                 {
                     Debug.LogWarning("[KspFlightPlanner] Refueler: " + e);
@@ -267,11 +292,14 @@ namespace KspFlightPlanner.Refueler
                 }
                 // Drained as fast as it's made: say the rate it's made at, not the pump's.
                 var dry = left * 1000 < kgs;
-                job.KgS = dry ? Math.Min(making, kgs) : kgs;
+                if (dry) job.Flow.Add(now, kg);
+                else job.Flow.Reset();
+                job.KgS = !dry ? kgs : double.IsNaN(job.Flow.KgS) ? Math.Min(making, kgs) : job.Flow.KgS;
                 job.Doing = dry ? "taking fuel as the base makes it" : "pumping from the base's tanks";
                 if (dry && kg <= 0 && making <= 0) job.Doing = "waiting for the base to make more";
                 return;
             }
+            job.Flow.Reset();
             var fuel = PadFill.Make(dt, made.OreS / sharing, made.Makers(1.0 / sharing), Room());
             for (var i = 0; i < fuel.Length; i++) FuelTransfer.Put(craft, FuelTransfer.Resources[i], fuel[i]);
             job.LastUt = now;
@@ -374,24 +402,7 @@ namespace KspFlightPlanner.Refueler
                 FuelTransfer.Totals(station, FuelTransfer.Resources[i], out var b, out var bm);
                 room[i] = Math.Max(0, bm - b);
             }
-            // The craft's Δv with other amounts aboard: its tanks set to them, read, and put back.
-            var amounts = craft.Select(t => t.Amount).ToArray();
-            double DeltaV(double[] units)
-            {
-                try
-                {
-                    for (var t = 0; t < craft.Count; t++)
-                    {
-                        var i = Array.IndexOf(FuelTransfer.Resources, craft[t].Name);
-                        if (i >= 0) craft[t].Amount = was[i] > 0 ? amounts[t] * units[i] / was[i] : 0;
-                    }
-                    return piece.DeltaV();
-                }
-                finally
-                {
-                    for (var t = 0; t < craft.Count; t++) craft[t].Amount = amounts[t];
-                }
-            }
+            var DeltaV = DeltaVHolding(piece, craft, craft.Select(t => t.Amount).ToArray());
             var held = was.ToArray();
             var moved = PumpMath.Unload(held, room, density, tons, job.KeepDv, job.KeepMono, DeltaV);
             var noRoom = moved > PumpMath.NothingT ? null : PumpMath.NoRoomFor(held, room, density, job.KeepDv, job.KeepMono, DeltaV);
@@ -404,6 +415,138 @@ namespace KspFlightPlanner.Refueler
             else
                 End(job, PumpResult.KeptReached, "Done: " + job.Craft + " is unloaded" + (job.KeepDv > 0 || job.KeepMono > 0
                     ? ", keeping " + piece.DeltaV().ToString("0") + " m/s" + (job.KeepMono > 0 ? " and " + held[2].ToString("0") + " monopropellant" : "") : "") + ".", true);
+        }
+
+        /// <summary>
+        /// The craft's Δv with other amounts of each fuel aboard, shared over its tanks as <paramref name="spread"/> is (units a
+        /// tank): its tanks are set to them, read, and put back.
+        /// </summary>
+        private static Func<double[], double> DeltaVHolding(StackPiece piece, List<FuelTank> craft, double[] spread)
+        {
+            var amounts = craft.Select(t => t.Amount).ToArray();
+            var which = craft.Select(t => Array.IndexOf(FuelTransfer.Resources, t.Name)).ToArray();
+            var sums = new double[FuelTransfer.Resources.Length];
+            for (var t = 0; t < craft.Count; t++)
+                if (which[t] >= 0) sums[which[t]] += spread[t];
+            return units =>
+            {
+                try
+                {
+                    for (var t = 0; t < craft.Count; t++)
+                        if (which[t] >= 0) craft[t].Amount = sums[which[t]] > 0 ? spread[t] * units[which[t]] / sums[which[t]] : 0;
+                    return piece.DeltaV();
+                }
+                finally
+                {
+                    for (var t = 0; t < craft.Count; t++) craft[t].Amount = amounts[t];
+                }
+            };
+        }
+
+        // ---------------- How long it takes ----------------
+
+        private static double KgOfUnits(double[] units) => units.Select((u, i) => u * FuelTransfer.Density(FuelTransfer.Resources[i]) * 1000).Sum();
+
+        /// <summary>The time a job has left (docs/DISPATCHER.md "How long it takes").</summary>
+        private void Reckon(PumpJob job)
+        {
+            job.LeftS = double.NaN;
+            job.LeftNote = "";
+            if (job.Waiting != null) return;
+            var pieces = FuelTransfer.Pieces(job.StackId, out _);
+            var piece = pieces.FirstOrDefault(p => p.Name == job.Craft && !p.IsStation && p.OnPad == job.OnPad);
+            if (piece == null) return;
+            var craft = piece.Tanks();
+            var station = FuelTransfer.StationTanks(pieces);
+            var kgs = FuelTransfer.PumpKgS(piece, out _);
+            if (kgs <= 0) return;
+            if (job.Unload)
+            {
+                var held = new double[3];
+                var room = new double[3];
+                for (var i = 0; i < 3; i++)
+                {
+                    FuelTransfer.Totals(craft, FuelTransfer.Resources[i], out held[i], out _);
+                    FuelTransfer.Totals(station, FuelTransfer.Resources[i], out var b, out var bm);
+                    room[i] = Math.Max(0, bm - b);
+                }
+                job.LeftS = PumpMath.Unload(held, room, FuelTransfer.Resources.Select(FuelTransfer.Density).ToArray(), double.MaxValue, job.KeepDv, job.KeepMono,
+                    DeltaVHolding(piece, craft, craft.Select(t => t.Amount).ToArray())) * 1000 / kgs;
+                return;
+            }
+            var units = FuelTransfer.Movable(craft, station, false, out var tons);
+            var stock = tons * 1000 / kgs;
+            if (!job.OnPad)
+            {
+                job.LeftS = stock;
+                return;
+            }
+
+            // On a pad: with the base loaded, what's in its tanks first, then as fast as fuel has really been coming; with nobody
+            // there, what it makes on average.
+            var made = MadeAt(job.StackId);
+            var here = Loaded(job.StackId) != null;
+            if (made == null || !made.Works)
+            {
+                job.LeftS = stock;
+                return;
+            }
+            var left = new double[3];
+            var enough = new double[3];
+            for (var i = 0; i < 3; i++)
+            {
+                FuelTransfer.Totals(craft, FuelTransfer.Resources[i], out var a, out var max);
+                left[i] = max - a;
+                if (!double.IsNaN(job.NeedMono)) enough[i] = i < 2 ? 0.01 * max : Math.Max(0, max - job.NeedMono);
+            }
+            var sharing = Math.Max(1, JobsAt(job.StackId).Count(j => j.OnPad && !j.Unload && j.Waiting == null));
+            var ore = made.OreS / sharing;
+            var makers = made.Makers(1.0 / sharing);
+            var away = PadFill.Seconds(ore, makers, left, enough);
+            if (!here)
+            {
+                job.LeftS = away;
+                job.LeftNote = "with nobody at the base";
+                return;
+            }
+            var after = left.Select((r, i) => Math.Max(0, r - units[i])).ToArray();
+            var making = PadFill.Seconds(ore, makers, after, enough);
+            var measured = job.Flow.KgS;
+            if (!double.IsNaN(measured) && making > 0)
+            {
+                if (measured < 1e-3)
+                {
+                    job.LeftNote = "no fuel is coming in now; about " + Span(away) + " if you leave the base";
+                    return;
+                }
+                making *= KgOfUnits(PadFill.Rates(ore, makers, after)) / measured;
+            }
+            job.LeftS = stock + making;
+            job.LeftNote = making <= 0 ? "" : (double.IsNaN(measured) ? "by what its drills and power should give" : "at the rate it's really coming in while you're here")
+                                              + (away < 0.9 * job.LeftS ? "; about " + Span(away) + " if you leave the base" : "");
+        }
+
+        /// <summary>A length of game time, for the player.</summary>
+        internal static string Span(double seconds) => KSPUtil.PrintTimeCompact(Math.Max(0, seconds), false);
+
+        /// <summary>
+        /// How long a fill or unload that's still to come should take (s; NaN when it can't be said): the craft full before it
+        /// unloads, and empty before it fills, on a pad with nobody at the base.
+        /// </summary>
+        internal double Forecast(uint stackId, StackPiece piece, bool unload, double keepDv, double keepMono, bool onPad)
+        {
+            var craft = piece.Tanks();
+            var full = new double[3];
+            for (var i = 0; i < 3; i++) FuelTransfer.Totals(craft, FuelTransfer.Resources[i], out _, out full[i]);
+            var kgs = onPad ? RefuelerSettings.Current.StandardKgS : FuelTransfer.PumpKgSDocked(piece);
+            if (kgs <= 0) return double.NaN;
+            if (unload)
+                return PumpMath.Unload(full, full.ToArray(), FuelTransfer.Resources.Select(FuelTransfer.Density).ToArray(), double.MaxValue, keepDv, keepMono,
+                    DeltaVHolding(piece, craft, craft.Select(t => t.Max).ToArray())) * 1000 / kgs;
+            if (!onPad) return KgOfUnits(full) / kgs;
+            var made = MadeAt(stackId);
+            if (made == null || !made.Works) return double.NaN;
+            return PadFill.Seconds(made.OreS, made.Makers(), full, new[] { 0.01 * full[0], 0.01 * full[1], full[2] });
         }
 
         /// <summary>A fill that can't go on: full, or short of something the station or base has no more of.</summary>

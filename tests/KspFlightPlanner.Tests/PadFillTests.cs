@@ -65,4 +65,40 @@ public class PadFillTests
         Assert.Equal("taking what the base makes", stack.JobOf("STOT-01")!.Doing);
         Assert.Equal([null, 1, null], stack.Pieces.Select(p => p.PadNumber));
     }
+
+    [Fact]
+    public void How_long_a_fill_takes_matches_what_is_made()
+    {
+        double[] room = [36, 100, 800], none = [0, 0, 0];
+        // 200 s till LF is full, then 720 units of monopropellant at 0.8 a second.
+        Assert.Equal(200 + 720 / 0.8, PadFill.Seconds(0.4, [LfOx, Mono], room, none), 3);
+        // Enough monopropellant already: only the liquid fuel counts, and oxidizer's last 56 can never come.
+        Assert.Equal(200, PadFill.Seconds(0.4, [LfOx, Mono], room, [0, 56, 800]), 3);
+        Assert.Equal(100, PadFill.Seconds(0.4, [LfOx, Mono], room, [18, 100, 800]), 3);
+        Assert.Equal(0, PadFill.Seconds(0.4, [LfOx], room, room));
+        Assert.Equal(0, PadFill.Seconds(0, [LfOx], room, none));
+        // A real tanker and base (with converters for either alone): what's made by then leaves just the 1%.
+        FuelMaker[] makers = [LfOx, LfOx, new() { Ore = 0.36, Makes = [0.72, 0, 0] }, new() { Ore = 0.44, Makes = [0, 0.88, 0] }];
+        double[] tanker = [2700, 2470, 0], enough = [45.9, 56.1, 0];
+        var s = PadFill.Seconds(0.28, makers, tanker, enough);
+        var made = PadFill.Make(s, 0.28, makers, tanker);
+        Assert.True(tanker[0] - made[0] <= enough[0] + 0.01 && tanker[1] - made[1] <= enough[1] + 0.01);
+    }
+
+    [Fact]
+    public void The_flow_is_averaged_through_the_batteries_running_out()
+    {
+        var flow = new FlowMeter();
+        Assert.True(double.IsNaN(flow.KgS));
+        flow.Add(1000, 500); // what came before the clock started doesn't count
+        for (var t = 1; t <= 40; t++) flow.Add(1000 + t, 3);
+        Assert.True(double.IsNaN(flow.KgS)); // under a minute
+        for (var t = 41; t <= 600; t++) flow.Add(1000 + t, t <= 300 ? 3 : 0);
+        Assert.Equal(1.5, flow.KgS, 2);
+        // The half hour before is forgotten.
+        for (var t = 601; t <= 3000; t++) flow.Add(1000 + t, 1);
+        Assert.Equal(1, flow.KgS, 2);
+        flow.Reset();
+        Assert.True(double.IsNaN(flow.KgS));
+    }
 }

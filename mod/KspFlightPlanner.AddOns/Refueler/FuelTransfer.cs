@@ -350,6 +350,15 @@ namespace KspFlightPlanner.Refueler
             return s.StandardKgS;
         }
 
+        /// <summary>The pump's flow once the craft is docked by its own port, for one that isn't docked now (kg/s).</summary>
+        internal static double PumpKgSDocked(StackPiece craft)
+        {
+            if (craft.PortType != null) return PumpKgS(craft, out _);
+            var port = craft.Parts.Select(p => p.FindModuleImplementing<ModuleDockingNode>())
+                .Concat(craft.Saved.Select(p => p.partInfo?.partPrefab?.FindModuleImplementing<ModuleDockingNode>())).FirstOrDefault(n => n != null);
+            return PumpKgS(new StackPiece { PortType = port?.nodeType }, out _);
+        }
+
         /// <summary>
         /// How much of each fuel could still move (units), filling the craft (<paramref name="unload"/> false) or unloading
         /// it: the smaller of what one side holds and what the other has room for. Also the mass of it all (t). Unloading,

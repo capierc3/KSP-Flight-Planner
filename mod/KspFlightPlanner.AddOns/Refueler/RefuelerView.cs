@@ -133,13 +133,15 @@ namespace KspFlightPlanner.Refueler
             double.TryParse(moving ? job.KeepMono.ToString() : _keepMonoText, out var keepMonoNow);
             FuelTransfer.Movable(craft, station, unload, out var movable, unload ? Math.Max(0, keepMonoNow) : 0);
             var made = filling ? scenario?.MadeAt(stackId) : null;
+            var left = moving ? job.LeftS : double.NaN;
+            var leftText = double.IsNaN(left) ? "" : RefuelerScenario.Span(left) + " left";
             if (filling)
                 GUILayout.Label(moving
-                    ? "<b>Pad line:</b> " + (job.Doing.Length > 0 ? job.Doing : "starting") + (job.KgS > 0 ? ", " + job.KgS.ToString("0.##") + " kg/s; full in about " + KSPUtil.PrintTimeCompact(RefuelerScenario.RoomTons(piece) * 1000 / job.KgS, false) : "")
+                    ? "<b>Pad line:</b> " + (job.Doing.Length > 0 ? job.Doing : "starting") + (job.KgS > 0 ? ", " + job.KgS.ToString("0.##") + " kg/s" : "") + (leftText.Length > 0 ? "; about " + leftText : "") + (job.LeftNote.Length > 0 ? " (" + job.LeftNote + ")" : "")
                     : "<b>Pad line:</b> " + (made == null ? "what the base makes isn't measured yet" : !made.Works ? "the base isn't making fuel (" + string.Join("; ", made.Problems().ToArray()) + "): only what's in its tanks" : "the drills bring up " + made.OreS.ToString("0.###") + " ore/s; it's filled as the base makes fuel, till it's full"), RichWrap());
             else GUILayout.Label("<b>Pump:</b> " + kgs.ToString("0.#") + " kg/s through " + through +
                             (movable > 1e-6 && kgs > 0 ? "; " + (movable * 1000).ToString("N0") + " kg to " + (unload ? "unload" : "fill") + ", " +
-                                                         KSPUtil.PrintTimeCompact(movable * 1000 / kgs, false) + (moving ? " left" : " at this rate") : ""), RichWrap());
+                                                         (leftText.Length > 0 ? leftText : KSPUtil.PrintTimeCompact(movable * 1000 / kgs, false) + " at this rate") : ""), RichWrap());
             if (!moving)
             {
                 GUILayout.BeginHorizontal();
@@ -175,8 +177,7 @@ namespace KspFlightPlanner.Refueler
                                          (job.KeepMono > 0 ? " and " + job.KeepMono.ToString("0") + " monopropellant" : "") + ". It carries on with this window closed, on rails too." : "Filling " + name + ". It carries on with this window closed, on rails too.", Wrap());
                 if (job.Waiting != null) GUILayout.Label("Waiting: " + job.Waiting, Wrap());
                 // Always one button here, so a frame's layout and repaint match while the time runs down or a warp starts.
-                var rate = filling ? job.KgS : kgs;
-                var seconds = rate > 0 ? (filling ? RefuelerScenario.RoomTons(piece) : movable) * 1000 / rate : 0;
+                var seconds = double.IsNaN(left) || double.IsInfinity(left) ? 0 : left;
                 var warping = TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0;
                 GUI.enabled = warping || TimeWarp.fetch != null && scenario != null && seconds > 5;
                 if (GUILayout.Button(warping ? "Stop warping" : "Warp to when it's done" + (seconds > 5 ? " (" + KSPUtil.PrintTimeCompact(seconds, false) + ")" : "")))
