@@ -287,7 +287,7 @@ namespace KspFlightPlanner.Refueler
                 var making = works ? KgOf(Making()) : 0;
                 if (left <= 1e-6 && making <= 0)
                 {
-                    EndFill(job, craft, "the base");
+                    EndFill(job, craft);
                     return;
                 }
                 // Drained as fast as it's made: say the rate it's made at, not the pump's.
@@ -305,7 +305,7 @@ namespace KspFlightPlanner.Refueler
             job.LastUt = now;
             job.KgS = KgOf(Making());
             job.Doing = "taking what the base makes" + (made.PowerShare < 0.995 ? " (its power runs the drills and converters " + (made.PowerShare * 100).ToString("0") + "% of the time)" : "");
-            if (job.KgS <= 0) EndFill(job, craft, "the base");
+            if (job.KgS <= 0) EndFill(job, craft);
         }
 
         /// <summary>
@@ -386,7 +386,7 @@ namespace KspFlightPlanner.Refueler
             }
             FuelTransfer.Pump(craft, station, false, kgs / 1000 * dt);
             FuelTransfer.Movable(craft, station, false, out var left);
-            if (left <= 1e-6) EndFill(job, craft, "the station");
+            if (left <= 1e-6) EndFill(job, craft);
         }
 
         /// <summary>Unloads up to <paramref name="tons"/>, stopping at exactly what the craft keeps, and ends the job when nothing more can go.</summary>
@@ -550,7 +550,7 @@ namespace KspFlightPlanner.Refueler
         }
 
         /// <summary>A fill that can't go on: full, or short of something the station or base has no more of.</summary>
-        private void EndFill(PumpJob job, List<FuelTank> craft, string from)
+        private void EndFill(PumpJob job, List<FuelTank> craft)
         {
             var missing = new List<int>();
             for (var i = 0; i < FuelTransfer.Resources.Length; i++)
@@ -559,7 +559,7 @@ namespace KspFlightPlanner.Refueler
                 if (max > 0 && a < max * 0.99) missing.Add(i);
             }
             if (missing.Count == 0) End(job, PumpResult.Full, "Done: " + job.Craft + " is full.", true);
-            else End(job, PumpResult.NothingLeft, "Stopped: " + from + " has no more " + Names(missing) + " for " + job.Craft + ".", true);
+            else End(job, PumpResult.NothingLeft, "Stopped filling " + job.Craft + ": " + job.StackName + "'s own tanks have no more " + Names(missing) + ".", true);
         }
 
         /// <summary>"oxidizer", "liquid fuel or oxidizer".</summary>
