@@ -32,6 +32,16 @@ public sealed partial class KspLink
 
     public Task TripProblemAsync(TripRequest r, string why) => Tell("Problem", r.AutomationId, r.Token, why);
 
+    /// <summary>When the trip proposed or started should be over.</summary>
+    public Task TripExpectAsync(TripRequest r, double endUt) => Tell("Expect", r.AutomationId, r.Token, endUt);
+
+    /// <summary>Trips to come whose length the game would like to know: the step (from 0) is the token, and Now is when it should begin.</summary>
+    public Task<IReadOnlyList<TripRequest>> TripForecastRequestsAsync() =>
+        CallAsync<IReadOnlyList<TripRequest>>(c => Dispatcher<IList<string>>(c, "ForecastRequests").Select(TripRequest.Parse).OfType<TripRequest>().ToList());
+
+    /// <summary>The answer: over at <paramref name="endUt"/>, or 0 when it can't be worked out.</summary>
+    public Task TripForecastAsync(TripRequest r, double endUt) => Tell("Forecast", r.AutomationId, r.Token, r.Now, endUt);
+
     private static string Id(long id) => id.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private Task Tell(string procedure, params object[] args) => CallAsync(c =>

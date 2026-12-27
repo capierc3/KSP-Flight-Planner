@@ -218,4 +218,24 @@ How it behaves:
 - **No fuel for an hour** of game time while filling is Blocked, whatever the base says.
 - **Same body only:** the base and the station have to be round the same body for now.
 
+### How long it takes
+
+Each step shows how long it has left or will take, and when it should be over. The runner reckons it every second (`RunLogic.Times`), one step after another from the one under way.
+
+| Step | Goes by |
+|---|---|
+| **Fill, with nobody at the base** | what the drills, converters and power make on average, till 99% and the monopropellant needed (`PadFill.Seconds`) |
+| **Fill, while you're at the base** | the base's own tanks first, then the rate fuel has really been coming in over the last half hour of game time (`FlowMeter`), which counts the batteries running out. For the first minute, as with nobody there. When leaving would be over 10% quicker, it says how long it would take |
+| **Unload** | the pump's rate, down to exactly what it keeps |
+| **A trip under way** | its meeting, or its braking plus 3 minutes. From the lift-off till the meeting is planned, the planner's own plan |
+| **A trip to come** | the planner works out the cheapest from the time it should begin (`ForecastRequests`, `Forecast`), again when that moves by 15 minutes. It takes the fuel as enough |
+| **A pump to come** | craft full before it unloads, empty before it fills |
+
+A blocked step has no time, and nor do the trips after it.
+
+### In the game
+
+- **Refueler window:** **Station:** at the top picks any station, base with a pad, or place where fuel is being pumped. It starts on where you are, and goes back there when you fly something else. An automation filling or unloading there is shown above the tanks. **Warp to when it's done** goes by the time above.
+- **Traffic Controller window:** an automation at a trip step is shown at the top, with **Go** when it waits for your yes. The warps to the lift-off, the next burn and the descent are on the trip below it.
+
 Left for later: the step editor and extra conditions (D-4), and a setting for stopping time warp.

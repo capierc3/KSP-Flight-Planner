@@ -48,6 +48,9 @@ namespace KspFlightPlanner.Dispatcher
         internal double ProposalUt;
         internal bool Approved;
 
+        /// <summary>When the trip planned, proposed or under way should be over, as the planner has it (game time; NaN: not known).</summary>
+        internal double ExpectEndUt = double.NaN;
+
         /// <summary>The trip has been handed to Traffic Control in this step.</summary>
         internal bool TripSeen;
 
@@ -72,6 +75,7 @@ namespace KspFlightPlanner.Dispatcher
             Token++;
             Proposal = Problem = "";
             Approved = TripSeen = false;
+            ExpectEndUt = double.NaN;
             FuelT = -1;
             FuelUt = now;
         }
@@ -118,6 +122,9 @@ namespace KspFlightPlanner.Dispatcher
         internal TripState Trip;
         internal string TripText = "";
 
+        /// <summary>When the trip under way meets its target or lands (game time); NaN when its plan doesn't say yet.</summary>
+        internal double TripEndUt = double.NaN;
+
         /// <summary>The burns the player has to approve flying uncontrolled; null when there's nothing to approve.</summary>
         internal string TripApproval;
 
@@ -130,6 +137,15 @@ namespace KspFlightPlanner.Dispatcher
 
         /// <summary>The planner hasn't asked for work for a while: closed, or not connected.</summary>
         internal bool PlannerSilent;
+    }
+
+    /// <summary>When a step should begin and end (game time), and how long it takes from now or from then (s). NaN: can't be said.</summary>
+    internal sealed class StepTime
+    {
+        internal double StartUt = double.NaN, EndUt = double.NaN, TakesS = double.NaN;
+
+        /// <summary>What the time goes by, for the player; "" for nothing to say.</summary>
+        internal string Note = "";
     }
 
     internal sealed class Verdict
@@ -335,6 +351,29 @@ namespace KspFlightPlanner.Dispatcher
             v.Text = "waiting for the planner to plan the trip";
             if (run.Problem.Length > 0) return Block(v, "plan", run.Problem, "It's tried again every minute; Carry on tries now.");
             return s.PlannerSilent ? Block(v, "planner", "The planner isn't answering, and it plans the trips.", "Open KSP Flight Planner and connect it to KSP.") : v;
+        }
+
+        /// <summary>
+        /// When each step should be over, one after another from the one under way, which ends at <paramref name="currentEnd"/>
+        /// (NaN: can't be said). <paramref name="takes"/> says how long a later step takes (s) beginning at a time that may be
+        /// NaN. Steps before this one are the next round's; with no next round they have no times.
+        /// </summary>
+        internal static StepTime[] Times(int steps, int current, bool repeats, double now, double currentEnd, Func<int, double, double> takes)
+        {
+            var times = Enumerable.Range(0, steps).Select(_ => new StepTime()).ToArray();
+            var end = Math.Max(now, currentEnd);
+            times[current].StartUt = now;
+            times[current].EndUt = end;
+            times[current].TakesS = end - now;
+            for (var k = 1; k < steps; k++)
+            {
+                var i = (current + k) % steps;
+                if (i < current && !repeats) break;
+                times[i].StartUt = end;
+                times[i].TakesS = takes(i, end);
+                times[i].EndUt = end += times[i].TakesS;
+            }
+            return times;
         }
 
         /// <summary>

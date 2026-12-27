@@ -56,6 +56,7 @@ public sealed class TripDeskTests : IDisposable
         Assert.True(plan.LiftOff!.TotalDv <= all.Min(o => o.TotalDv) + 15);
         Assert.InRange(plan.LiftOff.TotalDv!.Value, 150, 400);
         Assert.True(plan.StartUt >= r.Now + 120);
+        Assert.Equal(plan.LiftOff.MeetUt, plan.EndUt);
         Assert.Contains("Min Station", plan.Text);
         Assert.Contains("m/s of fuel", Assert.Throws<ArgumentException>(() => Plan(r with { DeltaV = 150 })).Message);
     }
@@ -66,6 +67,7 @@ public sealed class TripDeskTests : IDisposable
         var plan = Plan(Request("land", 400, Station, Pad));
         Assert.Equal("Min Base Pad 1", plan.Landing!.Site.Target.Name);
         Assert.InRange(plan.Landing.DeltaV, 100, 330);
+        Assert.True(plan.EndUt > plan.StartUt);
         Assert.StartsWith("Brake", plan.Landing.Burns[^1].Title);
         Assert.Throws<ArgumentException>(() => Plan(Request("land", 150, Station, Pad)));
         Assert.Throws<ArgumentException>(() => TripDesk.Plan(Request("land", 400, Station, Pad), _bodies, 120, null)); // rotation unknown
@@ -85,6 +87,10 @@ public sealed class TripDeskTests : IDisposable
         var s = RunStatus.Parse(["RUN\t3\t1\t0\t2\t100\t4\tBlocked\tfull", "ALERT\t3\tfull\tBlocked\t120\tMin Station is full.\tUse some.", "RUN\t4\t0\t0\t0\t0\t0\tPaused\t"]);
         Assert.Equal((3L, true, 2, 4, RunStep.Blocked), (s[0].AutomationId, s[0].Running, s[0].Step, s[0].Trips, s[0].State));
         Assert.Equal(("Blocked", 120.0, "Use some."), (s[0].Alerts.Single().Level, s[0].Alerts.Single().SinceUt, s[0].Alerts.Single().Fix));
+        Assert.Empty(s[1].Times);
+        var timed = RunStatus.Parse(["RUN\t3\t1\t0\t0\t100\t4\tWorking\tfilling", "TIME\t3\t0\t100\t700.5\t600.5\tmeasured", "TIME\t3\t1\t700.5\t\t\t"]).Single().Times;
+        Assert.Equal(new RunTime(100, 700.5, 600.5, "measured"), timed[0]);
+        Assert.Equal(new RunTime(700.5, null, null, ""), timed[1]);
         Assert.Equal((RunStep.Paused, 0), (s[1].State, s[1].Alerts.Count));
     }
 }

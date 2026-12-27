@@ -70,6 +70,7 @@ public sealed class DispatchWatch
         {
             Set(await _link.AutomationStatusAsync(), null);
             if (!_planning && await _link.TripRequestsAsync() is { Count: > 0 } requests) _ = PlanAsync(requests);
+            else if (!_planning && await _link.TripForecastRequestsAsync() is { Count: > 0 } coming) _ = ForecastAsync(coming);
         }
         catch (RPCException)
         {
@@ -102,23 +103,59 @@ public sealed class DispatchWatch
         }
     }
 
+    /// <summary>Works out how long trips to come will take, for the steps' times. One that can't be planned has none.</summary>
+    private async Task ForecastAsync(IReadOnlyList<TripRequest> coming)
+    {
+        _planning = true;
+        try
+        {
+            foreach (var r in coming)
+            {
+                double end = 0;
+                try
+                {
+                    end = (await WorkOutAsync(r)).EndUt;
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                {
+                }
+                await _link.TripForecastAsync(r, end);
+            }
+        }
+        catch (Exception)
+        {
+            // The connection went: the game asks again.
+        }
+        finally
+        {
+            _planning = false;
+        }
+    }
+
+    private async Task<TripPlan> WorkOutAsync(TripRequest r)
+    {
+        var bodies = _sync.StockBodies();
+        var ground = r.Kind != TripKind.Meet && bodies.TryGetValue(r.ToBody, out var body) ? body : null;
+        var rotation = ground is null ? null : await _rotation.InitialRotationDegAsync(ground);
+        var bake = ground is null ? null : _rotation.Bake(ground.Name);
+        return await Task.Run(() => TripDesk.Plan(r, bodies, RouteWatch.LeadS, rotation, bake));
+    }
+
     private async Task PlanAsync(TripRequest r)
     {
         try
         {
-            var bodies = _sync.StockBodies();
-            var ground = r.Kind != TripKind.Meet && bodies.TryGetValue(r.ToBody, out var body) ? body : null;
-            var rotation = ground is null ? null : await _rotation.InitialRotationDegAsync(ground);
-            var bake = ground is null ? null : _rotation.Bake(ground.Name);
-            var plan = await Task.Run(() => TripDesk.Plan(r, bodies, RouteWatch.LeadS, rotation, bake));
+            var plan = await WorkOutAsync(r);
             if (!r.Go)
             {
                 await _link.TripProposedAsync(r, plan.Text, Math.Max(plan.StartUt - 60, r.Now + StandsS));
+                await _link.TripExpectAsync(r, plan.EndUt);
                 return;
             }
             if (await _link.ClaimTripAsync(r) is { Length: > 0 }) return; // it has moved on: it asks again if it still needs one
             await StartAsync(r, plan);
             await _link.TripStartedAsync(r);
+            await _link.TripExpectAsync(r, plan.EndUt);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or RPCException)
         {

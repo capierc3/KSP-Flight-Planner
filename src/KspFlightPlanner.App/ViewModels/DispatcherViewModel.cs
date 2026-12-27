@@ -31,6 +31,8 @@ public sealed class AutomationStepRow(int index, string text, string detail) : O
     private bool _isCurrent;
     private string _state = "";
     private string _level = "";
+    private string _time = "";
+    private string _timeNote = "";
 
     public int Index { get; } = index;
     public string Number => (Index + 1).ToString(CultureInfo.CurrentCulture);
@@ -38,6 +40,12 @@ public sealed class AutomationStepRow(int index, string text, string detail) : O
     public string Detail { get; } = detail;
     public bool IsCurrent { get => _isCurrent; set => SetProperty(ref _isCurrent, value); }
     public string State { get => _state; set => SetProperty(ref _state, value); }
+
+    /// <summary>"2h 14m left · done Year 1, Day 275, 6:40", or how long it should take once it's its turn; "" when it can't be said.</summary>
+    public string Time { get => _time; set => SetProperty(ref _time, value); }
+
+    /// <summary>What the time goes by.</summary>
+    public string TimeNote { get => _timeNote; set => SetProperty(ref _timeNote, value); }
 
     /// <summary>"Blocked", "You", "Working" or "": the state's colour.</summary>
     public string Level { get => _level; set => SetProperty(ref _level, value); }
@@ -204,6 +212,10 @@ public sealed class DispatcherViewModel : ObservableObject
             step.IsCurrent = status?.Step == step.Index;
             step.State = !step.IsCurrent ? "" : status!.State is RunStep.Working or RunStep.NeedsYou && status.Text.Length > 0 ? status.Text : StateText(status);
             step.Level = !step.IsCurrent ? "" : status!.State switch { RunStep.Blocked => "Blocked", RunStep.NeedsYou => "You", RunStep.Paused => "", _ => "Working" };
+            var time = status?.Times.GetValueOrDefault(step.Index);
+            step.Time = time?.TakesS is not { } takes ? "" : (step.IsCurrent ? $"{About(takes)} left" : $"takes {About(takes)}")
+                                                            + (time.EndUt is { } end ? $" · done {GameCalendar.Kerbin.FormatDate(end)}" : "");
+            step.TimeNote = time?.Note ?? "";
         }
         var alerts = (status?.Alerts ?? []).Select(a => new AutomationAlertRow(a.Level, a.Text, a.Fix, "since " + GameCalendar.Kerbin.FormatDate(a.SinceUt),
             a.Key switch { "ask" => "go", "approval" => "approve", _ when a.Level == "Blocked" => "carryon", _ => "" },
@@ -217,7 +229,7 @@ public sealed class DispatcherViewModel : ObservableObject
         Headline = _watch.Trouble is { } trouble ? trouble + " Automations run in the game, and this shows how they're going while connected."
             : _selected is null ? ""
             : status is null ? "Sending it to the game…"
-            : $"{(status.Trips == 1 ? "1 trip" : $"{status.Trips} trips")} done{(status.PausesAfterStep ? " · pauses after this step" : "")}";
+            : $"{(status.Trips == 1 ? "1 trip" : $"{status.Trips} trips")} done{(status.PausesAfterStep ? " · pauses after this step" : "")}{RoundOver(status)}";
         RunText = status is null ? "" : StateText(status);
         StopAfterText = status is { PausesAfterStep: true } ? "Don't pause after this step" : "Pause after this step";
         foreach (var name in new[] { nameof(Headline), nameof(RunText), nameof(StopAfterText) }) OnPropertyChanged(name);
@@ -228,6 +240,12 @@ public sealed class DispatcherViewModel : ObservableObject
         Urgent = urgent;
         UrgentChanged?.Invoke();
     }
+
+    private static string About(double seconds) => seconds < 60 ? "under a minute" : "about " + GameCalendar.Kerbin.FormatDuration(seconds);
+
+    /// <summary>" · this round done about Year 1, Day 276, 2:10", when its last step's time is known.</summary>
+    private static string RoundOver(RunStatus s) =>
+        s.Times.Count > 0 && s.Times.GetValueOrDefault(s.Times.Keys.Max())?.EndUt is { } end ? $" · this round done about {GameCalendar.Kerbin.FormatDate(end)}" : "";
 
     private async Task PressAsync(string button, int step = 0)
     {

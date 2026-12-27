@@ -209,4 +209,19 @@ public class DispatcherTests
         Assert.Equal(3, Find(_ => { var s = InOrbit(); s.DeltaV = 390; return s; }));
         Assert.Equal(-1, Find(_ => new Seen()));
     }
+
+    [Fact]
+    public void Steps_follow_one_another_from_the_one_under_way()
+    {
+        double Takes(int i, double start) => i == 3 && double.IsNaN(start) ? double.NaN : 100 * (i + 1);
+        var t = RunLogic.Times(4, 1, true, 1000, 1500, Takes);
+        Assert.Equal([1500.0, 1800, 2200, 2300], new[] { t[1].EndUt, t[2].EndUt, t[3].EndUt, t[0].EndUt });
+        Assert.Equal((1000.0, 500.0, 1800.0), (t[1].StartUt, t[1].TakesS, t[3].StartUt));
+        // Not knowing when this one ends, a pump's length is still known, but not when.
+        t = RunLogic.Times(4, 1, true, 1000, double.NaN, Takes);
+        Assert.Equal(300, t[2].TakesS);
+        Assert.True(double.IsNaN(t[1].TakesS) && double.IsNaN(t[2].EndUt) && double.IsNaN(t[3].TakesS));
+        // No next round, no times for it.
+        Assert.True(double.IsNaN(RunLogic.Times(4, 1, false, 1000, 1500, Takes)[0].TakesS));
+    }
 }

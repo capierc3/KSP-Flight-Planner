@@ -18,6 +18,8 @@ namespace KspFlightPlanner.Dispatcher
     {
         private const string Tab = "\t";
 
+        private static string Known(double x) => double.IsNaN(x) || double.IsInfinity(x) ? "" : R(x);
+
         private static string R(double x) => x.ToString("R", CultureInfo.InvariantCulture);
 
         /// <summary>The stamp of the automations the game has: "" for none yet, "-" in a scene the add-on doesn't run in.</summary>
@@ -36,7 +38,8 @@ namespace KspFlightPlanner.Dispatcher
         /// <summary>
         /// How each automation is going, tab-separated: RUN, id, running (1/0), pausing after this step (1/0), step (from 0),
         /// game time it began, trips done, state (RunLogic's StepState), what it's doing; then its alerts: ALERT, id, key,
-        /// level, since (game time), what's wrong, what fixes it.
+        /// level, since (game time), what's wrong, what fixes it. While it runs, TIME lines too: id, step (from 0), when it
+        /// should begin and be over (game time), how long it takes from now or then (s), each empty when it can't be said, and what that goes by.
         /// </summary>
         [KRPCProcedure]
         public static IList<string> Status()
@@ -54,6 +57,9 @@ namespace KspFlightPlanner.Dispatcher
                     "RUN", id, run.Running ? "1" : "0", run.StopAfterStep ? "1" : "0", run.Step.ToString(CultureInfo.InvariantCulture), R(run.StepUt), run.Trips.ToString(CultureInfo.InvariantCulture),
                     (run.Running ? v?.State ?? StepState.Working : StepState.Paused).ToString(), run.Running ? DispatcherScenario.Clean(v?.Text ?? "looking") : "",
                 }));
+                var times = run.Running ? scenario.NowOf(auto.Id).Times : null;
+                for (var i = 0; times != null && i < times.Length; i++)
+                    list.Add(string.Join(Tab, new[] { "TIME", id, i.ToString(CultureInfo.InvariantCulture), Known(times[i].StartUt), Known(times[i].EndUt), Known(times[i].TakesS), DispatcherScenario.Clean(times[i].Note) }));
                 foreach (var a in run.Alerts.Where(a => a.Active).OrderByDescending(a => a.Level))
                     list.Add(string.Join(Tab, new[] { "ALERT", id, a.Key, a.Level.ToString(), R(a.SinceUt), DispatcherScenario.Clean(a.Text), DispatcherScenario.Clean(a.Fix) }));
             }
@@ -169,6 +175,27 @@ namespace KspFlightPlanner.Dispatcher
             run.ProposalUt = goodTill;
             run.Problem = "";
             scenario.LookSoon();
+        }
+
+        /// <summary>When the trip proposed or started should be over (game time).</summary>
+        [KRPCProcedure]
+        public static void Expect(string automation, int token, double endUt)
+        {
+            var scenario = Require();
+            var run = scenario.RunOf(Auto(scenario, automation).Id);
+            if (run.Token == token) run.ExpectEndUt = endUt;
+        }
+
+        /// <summary>Trips to come whose length the game would like to know, as <see cref="Requests"/> but with the step (from 0) for a token and the time it should begin.</summary>
+        [KRPCProcedure]
+        public static IList<string> ForecastRequests() => DispatcherScenario.Instance == null ? new List<string>() : DispatcherScenario.Instance.ForecastRequests();
+
+        /// <summary>The answer: begun at startUt, that trip is over at endUt; 0 when the planner can't say.</summary>
+        [KRPCProcedure]
+        public static void Forecast(string automation, int step, double startUt, double endUt)
+        {
+            var scenario = Require();
+            scenario.Forecast(Auto(scenario, automation).Id, step, startUt, endUt);
         }
 
         /// <summary>The trip couldn't be planned or started: told to the player, and asked for again in a minute.</summary>

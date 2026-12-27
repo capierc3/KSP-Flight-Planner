@@ -73,6 +73,7 @@ namespace KspFlightPlanner.Traffic
 
         private void DrawWindow(int id)
         {
+            Dispatcher.DispatcherStrip.Draw(true);
             var scenario = TrafficScenario.Instance;
             if (scenario == null || scenario.Routes.Count == 0)
             {

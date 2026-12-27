@@ -170,6 +170,23 @@
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" />
+                                                <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <MultiDataTrigger>
+                                                                    <MultiDataTrigger.Conditions>
+                                                                        <Condition Binding="{Binding Time}" Value="" />
+                                                                        <Condition Binding="{Binding TimeNote}" Value="" />
+                                                                    </MultiDataTrigger.Conditions>
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </MultiDataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                    <Run Text="{Binding Time, Mode=OneWay}" FontFamily="{StaticResource MonoFont}" />
+                                                    <Run Text="{Binding TimeNote, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                </TextBlock>
                                                 <TextBlock Text="{Binding State}" FontSize="12" TextWrapping="Wrap" FontFamily="{StaticResource MonoFont}" Margin="0,2,0,0">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">

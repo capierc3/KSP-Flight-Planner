@@ -55,6 +55,9 @@ public sealed record TripPlan(string Text, double StartUt)
     public LiftOffOption? LiftOff { get; init; }
     public LandingOption? Landing { get; init; }
     public RouteTrip? Meeting { get; init; }
+
+    /// <summary>When it meets its target or lands (game time).</summary>
+    public double EndUt => LiftOff?.MeetUt ?? Landing?.LandingUt ?? Meeting?.MeetUt ?? StartUt;
 }
 
 /// <summary>
