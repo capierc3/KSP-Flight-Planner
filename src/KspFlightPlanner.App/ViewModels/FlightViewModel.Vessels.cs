@@ -110,6 +110,26 @@ public sealed partial class FlightViewModel
     private FlightCraft? CraftOf(string tag) =>
         _selected is not { } f ? null : tag == f.VesselTag ? f.Craft : f.Vessels.FirstOrDefault(v => v.Tag == tag)?.Craft;
 
+    /// <summary>
+    /// A mission flight's craft that has gone from the save under its id (it docked or undocked) takes the id its mission's
+    /// vessel has now. Checked after each reading, so one skipped while a plan is being made is caught by the next.
+    /// </summary>
+    private void FollowShips()
+    {
+        if (_missions is null || _busy) return;
+        bool Lost(FlightCraft? c) => c?.SaveVesselId is { } id && _sync.FindVessel(id) is null;
+        var changed = false;
+        foreach (var f in Flights.Where(f => f.MissionId is not null && (Lost(f.Craft) || f.Vessels.Any(v => Lost(v.Craft)))).ToList())
+        {
+            if (_missions.Get(f.MissionId!.Value) is not { } mission) continue;
+            var now = f.Follow(mission.Definition.AllVessels.Where(v => v.SaveVesselId is { } id && _sync.FindVessel(id) is not null).ToDictionary(v => v.Tag, v => v.SaveVesselId!), Lost);
+            if (ReferenceEquals(now, f)) continue;
+            _flights.Update(now);
+            changed = true;
+        }
+        if (changed) Reload();
+    }
+
     private async Task SwitchToAsync(string tag)
     {
         if (CraftOf(tag)?.SaveVesselId is not { } id) return;

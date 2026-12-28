@@ -65,9 +65,10 @@ public sealed record StepDone(DoneHow How, double? Ut = null);
 /// <summary>
 /// One of the ships a mission flies, by a short tag (A, B, S…) its steps name. <paramref name="SaveVesselId"/> links it
 /// to a vessel in the KSP save (the persistent id, as flight logs use it); <paramref name="JoinsAtStop"/> is the stop
-/// it joins the mission at (null: from the start).
+/// it joins the mission at (null: from the start). <paramref name="RootUid"/> is the linked vessel's root part, which keeps
+/// the link when docking gives the vessel another id (docs/SAVE-AND-LIVE-GAME.md §5).
 /// </summary>
-public sealed record MissionVessel(string Tag, string Name, string? DesignPath = null, string? SaveVesselId = null, int? JoinsAtStop = null);
+public sealed record MissionVessel(string Tag, string Name, string? DesignPath = null, string? SaveVesselId = null, int? JoinsAtStop = null, string? RootUid = null);
 
 /// <summary>Where a mission is in its life.</summary>
 public enum MissionState { Draft, Ready, InFlight, Done, Failed }

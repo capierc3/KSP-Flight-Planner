@@ -145,6 +145,7 @@ public sealed partial class FlightViewModel : ObservableObject
             Reload(); // the open flight closes if it belongs to the last save
             RefreshSavedMissions();
         };
+        sync.ShipsFollowed += _ => FollowShips();
         sync.Link.GameUpdated += _ => RefreshLive();
         sync.Link.PropertyChanged += (_, e) =>
         {

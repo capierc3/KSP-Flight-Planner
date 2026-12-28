@@ -486,6 +486,8 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
             Save = merge.Save;
         }
         UpdateStatus(RefreshLinkedLocations(Save!, previous));
+        var moved = FollowMissionShips(Save!, previous); // not inside the ?.Invoke, which skips it with nobody listening
+        ShipsFollowed?.Invoke(moved);
     }
 
     private static bool VesselsChanged(KspSave before, KspSave after) =>
@@ -531,6 +533,36 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
         }
         if (updated > 0) _events.RaiseLocationsChanged(this);
         return updated;
+    }
+
+    /// <summary>
+    /// After each reading, once locations and missions are on their ships' ids of now; true when a mission's vessel moved.
+    /// </summary>
+    public event Action<bool>? ShipsFollowed;
+
+    /// <summary>Keeps missions' linked vessels on their ships, as <see cref="RefreshLinkedLocations"/> does for locations.</summary>
+    private bool FollowMissionShips(KspSave save, KspSave? before)
+    {
+        if (SaveName is not { } name) return false;
+        var missions = new MissionRepository(_database);
+        var ships = missions.LinkedShips(name);
+        if (ships.Count == 0) return false;
+        var follows = VesselRelink.Follow(ships.Select(s => s.Link), save, save.WithDockedCraft(EffectiveDockedChoice).ToList(), ReferenceEquals(before, save) ? null : before);
+        var moved = false;
+        foreach (var mission in ships.GroupBy(s => s.MissionId))
+        {
+            var changed = new Dictionary<string, (string, string?)>();
+            foreach (var (_, tag, link) in mission)
+            {
+                if (!follows.TryGetValue(link.Key, out var vessel)) continue;
+                var root = VesselRelink.RootUid(vessel) ?? link.RootUid;
+                if (vessel.Id == link.VesselId && root == link.RootUid) continue;
+                changed[tag] = (vessel.Id, root);
+                moved |= vessel.Id != link.VesselId;
+            }
+            if (changed.Count > 0) missions.Relink(mission.Key, changed);
+        }
+        return moved;
     }
 
     private void UpdateStatus(int updated)

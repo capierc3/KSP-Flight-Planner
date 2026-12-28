@@ -340,6 +340,7 @@ internal static class Migrations
             name            TEXT    NOT NULL,
             design_path     TEXT,
             save_vessel_id  TEXT,               -- the save vessel (pid, as flight_logs.vessel_id); NULL = not linked
+            root_uid        TEXT,               -- its root part, to find it after docking changes its id
             joins_at_stop   INTEGER,            -- NULL = from the start
             sort_order      INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (mission_id, tag)

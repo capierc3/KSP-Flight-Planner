@@ -33,6 +33,16 @@ public sealed class MissionFlightVesselTests : IDisposable
         Vessels: [new("A", "Carrier", SaveVesselId: "111"), new("B", "Relay B")]);
 
     [Fact]
+    public void A_flights_lost_craft_takes_the_id_its_missions_vessel_has_now()
+    {
+        var flight = new Flight { Name = "Relays", VesselTag = "A", Craft = new("Carrier", "old"), Vessels = [new("A", "Carrier", new("Carrier", "old")), new("B", "Relay B", new("Relay B", "here"))] };
+        var ids = new Dictionary<string, string> { ["A"] = "new", ["B"] = "other" };
+        var now = flight.Follow(ids, c => c?.SaveVesselId == "old");
+        Assert.Equal(("new", "new", "here"), (now.Craft!.SaveVesselId, now.Vessels[0].Craft!.SaveVesselId, now.Vessels[1].Craft!.SaveVesselId));
+        Assert.Same(now, now.Follow(ids, c => c?.SaveVesselId == "old"));
+    }
+
+    [Fact]
     public void Each_step_is_flown_by_its_stops_vessel_and_the_first_by_default()
     {
         var (_, steps) = MissionFlights.Steps(Relays(), _map, _bodies, _ => null);

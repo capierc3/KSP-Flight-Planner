@@ -217,7 +217,7 @@ public static class ImportReview
     public static MissionPackage SetDesign(MissionPackage package, int mission, string tag, string? designPath) =>
         EditDefinition(package, mission, d => d with
         {
-            Vessels = d.AllVessels.Select(v => v.Tag == tag ? v with { DesignPath = designPath, SaveVesselId = null } : v).ToList(),
+            Vessels = d.AllVessels.Select(v => v.Tag == tag ? v with { DesignPath = designPath, SaveVesselId = null, RootUid = null } : v).ToList(),
         });
 
     /// <summary>
@@ -229,7 +229,7 @@ public static class ImportReview
     {
         var linked = EditDefinition(package, mission, d => d with
         {
-            Vessels = d.AllVessels.Select(v => v.Tag == tag ? v with { SaveVesselId = vesselId, DesignPath = "vessel:" + vesselId } : v).ToList(),
+            Vessels = d.AllVessels.Select(v => v.Tag == tag ? v with { SaveVesselId = vesselId, RootUid = null, DesignPath = "vessel:" + vesselId } : v).ToList(),
         });
         return Edit(linked, mission, m => m with { FlyingSinceUt = Math.Min(m.FlyingSinceUt ?? double.MaxValue, launchUt) });
     }

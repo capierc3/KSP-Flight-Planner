@@ -175,7 +175,7 @@ public sealed class MissionPackage
             Events = s.Events?.Select(e => e with { Done = null }).ToList(),
             Rendezvous = s.Rendezvous is { } r ? r with { TargetLocationId = Carry(r.TargetLocationId) } : null,
         }).ToList();
-        var vessels = d.AllVessels.Select(v => v with { SaveVesselId = null, DesignPath = DesignName(v.DesignPath) }).ToList();
+        var vessels = d.AllVessels.Select(v => v with { SaveVesselId = null, RootUid = null, DesignPath = DesignName(v.DesignPath) }).ToList();
         return d with { Stops = stops, Vessels = vessels, DesignPath = null, Places = places.Count > 0 ? places : null };
     }
 

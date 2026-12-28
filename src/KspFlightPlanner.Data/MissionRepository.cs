@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using KspFlightPlanner.Core;
+using KspFlightPlanner.Core.Ksp;
 
 namespace KspFlightPlanner.Data;
 
@@ -321,6 +322,57 @@ public sealed class MissionRepository(PlannerDatabase database)
     }
 
     /// <summary>
+    /// The vessels one KSP save's missions link, to keep on their ships. A mission that's over goes by root part only: a new
+    /// ship of the same name isn't the one it flew.
+    /// </summary>
+    public IReadOnlyList<(long MissionId, string Tag, ShipLink Link)> LinkedShips(string kspSave)
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT v.mission_id, v.tag, v.name, v.save_vessel_id, v.root_uid, m.state IN ('Done', 'Failed') OR m.is_record
+            FROM mission_vessels v JOIN saved_missions m ON m.id = v.mission_id
+            WHERE v.save_vessel_id <> '' AND m.ksp_save = $save ORDER BY v.mission_id, v.sort_order;
+            """;
+        cmd.Parameters.AddWithValue("$save", kspSave);
+        using var reader = cmd.ExecuteReader();
+        var result = new List<(long, string, ShipLink)>();
+        while (reader.Read())
+            result.Add((reader.GetInt64(0), reader.GetString(1),
+                new ShipLink(result.Count, reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), ByName: reader.GetInt64(5) == 0)));
+        return result;
+    }
+
+    /// <summary>
+    /// Puts a mission's vessels (by tag) on their ships' ids of now. A design that is the linked craft itself moves along.
+    /// Not an edit by the player, so the mission's saved date stays.
+    /// </summary>
+    public void Relink(long id, IReadOnlyDictionary<string, (string VesselId, string? RootUid)> ships)
+    {
+        if (Get(id) is not { } mission) return;
+        var definition = mission.Definition;
+        var designPath = definition.DesignPath;
+        var vessels = definition.AllVessels.Select(v =>
+        {
+            if (v.SaveVesselId is null || !ships.TryGetValue(v.Tag, out var ship)) return v;
+            var own = "vessel:" + v.SaveVesselId;
+            if (designPath == own) designPath = "vessel:" + ship.VesselId;
+            return v with { SaveVesselId = ship.VesselId, RootUid = ship.RootUid, DesignPath = v.DesignPath == own ? "vessel:" + ship.VesselId : v.DesignPath };
+        }).ToList();
+        definition = definition with { Vessels = vessels, DesignPath = designPath };
+        using var connection = database.Open();
+        using var tx = connection.BeginTransaction();
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "UPDATE saved_missions SET definition_json = $json WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(definition, Json));
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+        WriteVessels(connection, tx, id, definition);
+        tx.Commit();
+    }
+
+    /// <summary>
     /// Save vessels that missions fly with a saved design (docs/DESIGNS.md): the vessel's save id, the design's craft file
     /// and the mission's name. A mission vessel linked to a save vessel but no design of its own isn't one.
     /// </summary>
@@ -490,14 +542,15 @@ public sealed class MissionRepository(PlannerDatabase database)
             using var cmd = connection.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT OR REPLACE INTO mission_vessels (mission_id, tag, name, design_path, save_vessel_id, joins_at_stop, sort_order)
-                VALUES ($id, $tag, $name, $design, $pid, $joins, $order);
+                INSERT OR REPLACE INTO mission_vessels (mission_id, tag, name, design_path, save_vessel_id, root_uid, joins_at_stop, sort_order)
+                VALUES ($id, $tag, $name, $design, $pid, $root, $joins, $order);
                 """;
             cmd.Parameters.AddWithValue("$id", id);
             cmd.Parameters.AddWithValue("$tag", vessel.Tag);
             cmd.Parameters.AddWithValue("$name", vessel.Name);
             cmd.Parameters.AddWithValue("$design", (object?)vessel.DesignPath ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$pid", (object?)vessel.SaveVesselId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$root", (object?)vessel.RootUid ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$joins", (object?)vessel.JoinsAtStop ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$order", order++);
             cmd.ExecuteNonQuery();

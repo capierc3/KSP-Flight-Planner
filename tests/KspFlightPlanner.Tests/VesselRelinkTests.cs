@@ -45,6 +45,16 @@ public sealed class VesselRelinkTests
             Part("dockingPort2", rootUid + "3", 0, Port("Ready", "0")));
 
     [Fact]
+    public void A_mission_that_is_over_goes_by_root_part_only()
+    {
+        var now = Save(Station(), Shuttle("fresh-pid"));
+        IReadOnlyDictionary<long, SavedVessel> Follow(ShipLink link) => VesselRelink.Follow([link], now, now.WithDockedCraft().ToList(), null);
+        Assert.Equal("fresh-pid", Follow(new ShipLink(0, "Kerb Shuttle", "old", null))[0].Id);
+        Assert.Empty(Follow(new ShipLink(0, "Kerb Shuttle", "old", null, ByName: false)));
+        Assert.Equal("fresh-pid", Follow(new ShipLink(0, "Renamed", "old", "301", ByName: false))[0].Id);
+    }
+
+    [Fact]
     public void A_location_whose_vessel_is_still_there_keeps_it()
     {
         var save = Save(Station(), Shuttle("s1"));

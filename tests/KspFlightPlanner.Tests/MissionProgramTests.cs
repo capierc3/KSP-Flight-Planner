@@ -157,6 +157,28 @@ public sealed class MissionProgramTests : IDisposable
     }
 
     [Fact]
+    public void A_missions_vessel_moves_to_its_ships_new_id_with_its_design()
+    {
+        _db.ActiveSave = "Protogen";
+        var repo = new MissionRepository(_db);
+        var id = repo.Add("Relays", JoolRelays() with { DesignPath = "vessel:old", Vessels = [new("A", "Carrier", "vessel:old", "old"), new("B", "Relay B", "x.craft", "b"), new("C", "Spare")] });
+        repo.Add("Over", JoolRelays() with { Vessels = [new("A", "Carrier", SaveVesselId: "past")] }, new MissionInfo(State: MissionState.Done));
+        Assert.Equal([("old", true), ("b", true), ("past", false)], repo.LinkedShips("Protogen").Select(s => (s.Link.VesselId, s.Link.ByName)));
+        Assert.Empty(repo.LinkedShips("Another save"));
+        var saved = repo.Get(id)!.UpdatedUtc;
+
+        repo.Relink(id, new Dictionary<string, (string, string?)> { ["A"] = ("station#301", "301"), ["B"] = ("b", "77"), ["C"] = ("no", null) });
+
+        var now = repo.Get(id)!;
+        Assert.Equal(new MissionVessel("A", "Carrier", "vessel:station#301", "station#301", RootUid: "301"), now.Definition.AllVessels[0]);
+        Assert.Equal(new MissionVessel("B", "Relay B", "x.craft", "b", RootUid: "77"), now.Definition.AllVessels[1]);
+        Assert.Null(now.Definition.AllVessels[2].SaveVesselId);
+        Assert.Equal("vessel:station#301", now.Definition.DesignPath);
+        Assert.Equal(saved, now.UpdatedUtc);
+        Assert.Contains(repo.LinkedShips("Protogen"), s => s.Link is { VesselId: "station#301", RootUid: "301" });
+    }
+
+    [Fact]
     public void A_record_of_a_past_mission_needs_only_a_start()
     {
         var repo = new MissionRepository(_db);

@@ -182,6 +182,19 @@ public sealed record Flight
         Craft = tag == VesselTag ? craft : Craft,
     };
 
+    /// <summary>
+    /// The flight with craft that are <paramref name="lost"/> on the save ids their mission's vessels have now, by tag.
+    /// The same flight when nothing changes.
+    /// </summary>
+    public Flight Follow(IReadOnlyDictionary<string, string> idsByTag, Func<FlightCraft?, bool> lost)
+    {
+        FlightCraft? Now(string tag, FlightCraft? craft) =>
+            craft is not null && lost(craft) && idsByTag.TryGetValue(tag, out var id) ? craft with { SaveVesselId = id } : craft;
+        var craft = Now(VesselTag ?? MissionDefinition.FirstTag, Craft);
+        var vessels = Vessels.Select(v => v with { Craft = Now(v.Tag, v.Craft) }).ToList();
+        return craft == Craft && vessels.SequenceEqual(Vessels) ? this : this with { Craft = craft, Vessels = vessels };
+    }
+
     public override string ToString() => Name;
 
     /// <summary>

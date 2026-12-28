@@ -20,6 +20,7 @@ public sealed class MissionVesselViewModel : ObservableObject
     private string _name;
     private string? _designPath;
     private string? _saveVesselId;
+    private string? _rootUid;
     private string _dvText = "";
 
     public MissionVesselViewModel(MissionVessel vessel, Action changed, Action<string?> firstDesignChanged)
@@ -28,6 +29,7 @@ public sealed class MissionVesselViewModel : ObservableObject
         _name = vessel.Name;
         _designPath = vessel.DesignPath;
         _saveVesselId = vessel.SaveVesselId;
+        _rootUid = vessel.RootUid;
         JoinsAtStop = vessel.JoinsAtStop;
         _changed = changed;
         _firstDesignChanged = firstDesignChanged;
@@ -78,10 +80,22 @@ public sealed class MissionVesselViewModel : ObservableObject
         internal set
         {
             if (!SetProperty(ref _saveVesselId, value)) return;
+            _rootUid = null; // another ship: read from the save again
             OnPropertyChanged(nameof(IsLinked));
             _changed();
         }
     }
+
+    /// <summary>The same ship under its id of now. Its design moves along when that's the craft itself.</summary>
+    internal void FollowShip(string id, string? rootUid)
+    {
+        if (_designPath == "vessel:" + _saveVesselId) _designPath = "vessel:" + id;
+        _saveVesselId = id;
+        _rootUid = rootUid;
+        foreach (var name in new[] { nameof(SaveVesselId), nameof(DesignPath), nameof(DesignKey) }) OnPropertyChanged(name);
+    }
+
+    internal string? RootUid => _rootUid;
 
     public bool IsLinked => _saveVesselId is not null;
 
@@ -135,7 +149,7 @@ public sealed class MissionVesselViewModel : ObservableObject
     /// <summary>The design's Δv (with what it carries) is less than the vessel flies.</summary>
     public bool IsShort { get => _isShort; internal set => SetProperty(ref _isShort, value); }
 
-    public MissionVessel ToDefinition() => new(_tag, string.IsNullOrWhiteSpace(_name) ? $"Vessel {_tag}" : _name.Trim(), _designPath, _saveVesselId, JoinsAtStop);
+    public MissionVessel ToDefinition() => new(_tag, string.IsNullOrWhiteSpace(_name) ? $"Vessel {_tag}" : _name.Trim(), _designPath, _saveVesselId, JoinsAtStop, _rootUid);
 }
 
 /// <summary>A save vessel in the Link vessels picker.</summary>
@@ -347,6 +361,7 @@ public sealed partial class MissionBuilderViewModel
             if (e.PropertyName == nameof(SaveSync.Save)) { RefreshLinkTexts(); RefreshReportHeader(); }
             if (e.PropertyName == nameof(SaveSync.SaveName)) OnPropertyChanged(nameof(WindowTitle));
         };
+        if (_sync is not null) _sync.ShipsFollowed += _ => FollowShips();
         // The craft being flown's maneuver nodes come with each read of the game.
         if (_sync is not null) _sync.Link.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(KspLink.Game)) RefreshCraftInfo(); };
         // Every stop added to the route answers to this mission for its vessel and done mark.
@@ -483,6 +498,37 @@ public sealed partial class MissionBuilderViewModel
         return landed || vessel.IsOrbiting ? new VesselWhere(body == "Sun" ? "Kerbol" : body, landed) : null;
     }
 
+    /// <summary>
+    /// Takes the open mission's linked vessels' ids of now from the saved copy, which each reading of the save keeps on its
+    /// ships. One linked to another ship here, unsaved, stays. A mission that was saved stays saved.
+    /// </summary>
+    private void FollowShips()
+    {
+        if (_missionId is not { } id || _sync is null || _missions is null || !Vessels.Any(v => v.IsLinked)) return;
+        if (_missions.Get(id) is not { } saved) return;
+        var stored = saved.Definition.AllVessels.ToDictionary(v => v.Tag);
+        var behind = Vessels.Where(v => v.SaveVesselId is { } mine && stored.TryGetValue(v.Tag, out var s) && s.SaveVesselId is { } theirs
+            && (mine == theirs ? v.RootUid != s.RootUid : _sync.FindVessel(mine)?.Id != mine)).ToList();
+        if (behind.Count == 0) return;
+        var wasSaved = !IsDirty;
+        _suspend = true;
+        try
+        {
+            foreach (var v in behind) v.FollowShip(stored[v.Tag].SaveVesselId!, stored[v.Tag].RootUid);
+            if (Vessels[0].DesignPath != _designPath)
+            {
+                _designPath = Vessels[0].DesignPath;
+                RefreshDesignChoices();
+            }
+        }
+        finally
+        {
+            _suspend = false;
+        }
+        RefreshLinkTexts();
+        if (wasSaved) MarkSaved();
+    }
+
     private void RefreshLinkTexts()
     {
         RefreshDoneHint();
@@ -491,7 +537,7 @@ public sealed partial class MissionBuilderViewModel
         {
             vessel.SetLinkText(vessel.SaveVesselId is not { } id ? "Not linked to a save vessel"
                 : save is null ? "Linked (no save read)"
-                : save.Vessels.FirstOrDefault(v => v.Id == id) is { } found ? "Linked: " + WhereText(found)
+                : _sync!.FindVessel(id) is { } found ? "Linked: " + WhereText(found)
                 : "Linked vessel isn't in the save any more");
         }
         RefreshCraftInfo();
@@ -543,7 +589,7 @@ public sealed partial class MissionBuilderViewModel
         var live = _sync?.Link.Game;
         foreach (var vessel in Vessels)
         {
-            if (vessel.SaveVesselId is not { } id || save?.Vessels.FirstOrDefault(v => v.Id == id) is not { } craft)
+            if (vessel.SaveVesselId is not { } id || save?.FindVessel(id) is not { } craft)
             {
                 vessel.SetCraftInfo([], []);
                 continue;
