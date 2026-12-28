@@ -120,6 +120,18 @@ An If is asked once, when its turn comes, and its answer stands for the steps th
 3  Otherwise                       Refuel            From Kerb Station     To Street Sweeper
 ```
 
+A sweeper gets fuel from the debris but hardly ever monopropellant, so its trips to the station can hang on that as well. Two Ifs, one after the other, do for "low on mono or on fuel":
+
+```
+1  If the ship has mono under 100  Rendezvous        Ship OST-02           Target Kerb Station
+2  Under the same If               Refuel            From Kerb Station     To OST-02     till full, with at least 300 mono
+3  If the ship has under 600 m/s   Rendezvous        Ship OST-02           Target Kerb Station
+4  Under the same If               Refuel            From Kerb Station     To OST-02     till full, with at least 300 mono
+5  Always                          Clean up debris   Ship OST-02
+```
+
+A Refuel is done once the fuel is full and the monopropellant is at its "at least". So that has to be more than the number that sends the ship there, or it could leave with none taken on; the editor warns of it.
+
 When no step's If holds, it waits and looks again. **We're here** does the step whatever its If says.
 
 ### The check

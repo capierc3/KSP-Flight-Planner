@@ -74,7 +74,7 @@ public sealed record StepIf(string When, string Kind = "", double Value = 0)
     public static readonly IReadOnlyList<(string Kind, string Text, string Unit)> Kinds =
     [
         (DvOver, "the ship has over", "m/s"), (DvUnder, "the ship has under", "m/s"),
-        (MonoOver, "its monopropellant is over", "units"), (MonoUnder, "its monopropellant is under", "units"),
+        (MonoOver, "the ship has mono over", "units"), (MonoUnder, "the ship has mono under", "units"),
         (PadFree, "the pad is free", ""), (Debris, "there's debris to clean up", ""),
     ];
 

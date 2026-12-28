@@ -100,10 +100,19 @@ public static class AutomationCheck
             if (when.When is StepIf.Same or StepIf.Else && (i == 0 || StepIf.Of(a.Steps[i - 1]).When == StepIf.Always)) Bad(i, $"\"{when.Text}\" needs a step with an If above it.");
             else if (when.When == StepIf.Same && StepIf.Of(a.Steps[i - 1]).When == StepIf.Else) Bad(i, "\"Under the same If\" has to come before the Otherwise steps.");
             else if (when is { When: StepIf.If, HasValue: true, Value: <= 0 }) Bad(i, "Give the If a number over 0.");
+            else if (when is { When: StepIf.If, Kind: StepIf.MonoUnder } && ship.MonoMax > 0 && when.Value >= ship.MonoMax)
+                lines.Add(new CheckLine(i, CheckLevel.Warning, $"{ship.Name} only holds {N(ship.MonoMax)} monopropellant, so this If holds every time. Give it a lower number."));
+            else if (action == JobActions.Refuel && s.Settings.GetValueOrDefault(StepSettings.To) != StepSettings.ToPlace && SentFor(a, s.CraftId) is { } sent
+                     && Math.Min(double.TryParse(s.Settings.GetValueOrDefault(StepSettings.NeedMono), NumberStyles.Float, CultureInfo.InvariantCulture, out var need) ? need : 0, ship.MonoMax) <= sent)
+                lines.Add(new CheckLine(i, CheckLevel.Warning, $"It's done with as little monopropellant as an If sends it here for (under {N(sent)}), so it could leave with none taken on and come straight back. Ask for more than {N(sent)}: {ship.Name} holds {N(ship.MonoMax)}."));
             else if (when is { When: StepIf.If, Kind: StepIf.PadFree } && action != JobActions.Land) Bad(i, "Only a Land at step has a pad that can be free.");
         }
         return lines;
     }
+
+    /// <summary>The most monopropellant an If "mono under" of a ship asks about; null for none.</summary>
+    private static double? SentFor(Automation a, string ship) =>
+        a.Steps.Where(s => s.CraftId == ship).Select(StepIf.Of).Where(w => w is { When: StepIf.If, Kind: StepIf.MonoUnder }).Select(w => (double?)w.Value).Max();
 
     /// <summary>The whole check: <see cref="Settings"/>, then the walk with trips planned.</summary>
     public static CheckResult Run(Automation a, IReadOnlyDictionary<string, string> actions, CheckWorld world)

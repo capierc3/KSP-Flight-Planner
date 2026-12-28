@@ -90,6 +90,22 @@ public class AutomationCheckTests
     }
 
     [Fact]
+    public void Sent_for_monopropellant_it_has_to_take_more_than_it_was_sent_for()
+    {
+        CheckResult With(double under, string least) => Check(Sweeps(
+            Step(BuiltInJobs.Rendezvous, "2", "kerb", new StepIf(StepIf.If, StepIf.MonoUnder, under)), Step(BuiltInJobs.Refuel, "2", "kerb", new StepIf(StepIf.Same), ("to", "ship"), ("needMono", least)),
+            Step(BuiltInJobs.Rendezvous, "2", "kerb", new StepIf(StepIf.If, StepIf.DvUnder, 600)), Step(BuiltInJobs.Refuel, "2", "kerb", new StepIf(StepIf.Same), ("to", "ship"), ("needMono", least)),
+            Step(BuiltInJobs.CleanUp, "2", "")));
+        Assert.All(With(50, "90").Lines, l => Assert.Equal(CheckLevel.Fine, l.Level));
+        var low = With(50, "50");
+        Assert.False(low.CantRun);
+        Assert.Equal([1, 3], low.Lines.Where(l => l.Level == CheckLevel.Warning).Select(l => l.Step));
+        Assert.Contains("more than 50", low.Lines[1].Text);
+        Assert.Contains("holds every time", With(100, "100").Lines[0].Text); // it holds 100
+        Assert.Equal("If the ship has mono under 100 units", new StepIf(StepIf.If, StepIf.MonoUnder, 100).Text);
+    }
+
+    [Fact]
     public void Ifs_that_hang_on_nothing_are_problems()
     {
         Assert.True(Check(Sweeps(Step(BuiltInJobs.CleanUp, "2", "", new StepIf(StepIf.Else)))).CantRun);
