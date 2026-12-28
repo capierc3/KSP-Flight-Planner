@@ -19,14 +19,33 @@ namespace KspFlightPlanner.Dispatcher
         internal string PlaceName = "";
         internal string Settings = "";
 
-        internal double Number(string key, double otherwise)
+        /// <summary>When it's done: "" always, "if" when <see cref="IfKind"/> holds, "same" when the If above it did, "else" when it didn't.</summary>
+        internal string When = "", IfKind = "";
+        internal double IfValue;
+
+        /// <summary>A setting's text; "" when it isn't set.</summary>
+        internal string Text(string key)
         {
             foreach (var pair in Settings.Split(';'))
             {
                 var at = pair.IndexOf('=');
-                if (at > 0 && pair.Substring(0, at) == key && double.TryParse(pair.Substring(at + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out var x)) return x;
+                if (at > 0 && pair.Substring(0, at) == key) return pair.Substring(at + 1);
             }
-            return otherwise;
+            return "";
+        }
+
+        internal double Number(string key, double otherwise) =>
+            double.TryParse(Text(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : otherwise;
+
+        /// <summary>"if=dv-under:500", "same", "else" or "", as the planner writes it.</summary>
+        internal void ReadWhen(string text)
+        {
+            When = text;
+            if (!text.StartsWith("if=", System.StringComparison.Ordinal)) return;
+            When = "if";
+            var at = text.LastIndexOf(':');
+            IfKind = at > 3 ? text.Substring(3, at - 3) : text.Substring(3);
+            if (at > 3) double.TryParse(text.Substring(at + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out IfValue);
         }
     }
 
@@ -60,7 +79,9 @@ namespace KspFlightPlanner.Dispatcher
                 {
                     uint.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var part);
                     uint.TryParse(f[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var place);
-                    book.Automations[book.Automations.Count - 1].Steps.Add(new AutoStep { JobId = f[1], CraftPart = part, CraftName = f[3], PlaceId = place, PlaceName = f[5], Settings = f[6] });
+                    var step = new AutoStep { JobId = f[1], CraftPart = part, CraftName = f[3], PlaceId = place, PlaceName = f[5], Settings = f[6] };
+                    if (f.Length > 7) step.ReadWhen(f[7]);
+                    book.Automations[book.Automations.Count - 1].Steps.Add(step);
                 }
                 else return null;
                 book.Lines.Add(line);

@@ -119,6 +119,9 @@ namespace KspFlightPlanner.Dispatcher
                 n.AddValue("stepUt", R(r.StepUt));
                 n.AddValue("trips", r.Trips);
                 n.AddValue("token", r.Token);
+                n.AddValue("entered", r.Entered);
+                n.AddValue("ifHeld", r.IfHeld);
+                n.AddValue("worked", r.Worked);
                 n.AddValue("approved", r.Approved);
                 n.AddValue("tripSeen", r.TripSeen);
                 if (!double.IsNaN(r.ExpectEndUt)) n.AddValue("expectEnd", R(r.ExpectEndUt));
@@ -150,6 +153,7 @@ namespace KspFlightPlanner.Dispatcher
                 {
                     AutoId = id, Running = n.GetValue("running") == "True", StopAfterStep = n.GetValue("stopAfterStep") == "True",
                     Step = (int)D(n, "step", 0), StepUt = D(n, "stepUt", 0), Trips = (int)D(n, "trips", 0), Token = (int)D(n, "token", 1),
+                    Entered = n.GetValue("entered") != "False", IfHeld = n.GetValue("ifHeld") == "True", Worked = n.GetValue("worked") == "True",
                     Approved = n.GetValue("approved") == "True", TripSeen = n.GetValue("tripSeen") == "True", FuelT = D(n, "fuelT", -1), FuelUt = D(n, "fuelUt", 0),
                     ExpectEndUt = D(n, "expectEnd", double.NaN),
                 };
@@ -193,7 +197,7 @@ namespace KspFlightPlanner.Dispatcher
         internal static string ActionOf(AutoStep step)
         {
             var action = Jobs.JobsScenario.Instance?.Book.Jobs.FirstOrDefault(j => j.Id == step.JobId)?.Action;
-            return string.IsNullOrEmpty(action) ? step.JobId : action;
+            return RunLogic.ActionOf(string.IsNullOrEmpty(action) ? step.JobId : action, step);
         }
 
         /// <summary>Pauses: a craft in flight flies on, a pump stops.</summary>
@@ -212,9 +216,10 @@ namespace KspFlightPlanner.Dispatcher
 
         /// <summary>
         /// The trips the planner is asked to plan now, one tab-separated line each: automation id, token, 1 to fly it (0: only
-        /// say what it would be, for the player's yes), kind ("liftoff", "meet" or "land"), game time, craft, target, Δv
+        /// say what it would be, for the player's yes), kind ("liftoff", "meet", "land" or "sweep"), game time, craft, target, Δv
         /// (m/s), thrust over its weight on the body's surface; then where it starts and where it's going, each as body and
-        /// orbit (as TrafficService's Elements), or body, latitude, longitude, height (m) and zeros on the ground.
+        /// orbit (as TrafficService's Elements), or body, latitude, longitude, height (m) and zeros on the ground. A sweep goes to its body, the
+        /// craft's mass (t) and zeros: the planner picks the piece from <see cref="DebrisLines"/>.
         /// </summary>
         internal List<string> Requests()
         {
@@ -230,21 +235,31 @@ namespace KspFlightPlanner.Dispatcher
                 if (Look(step, ActionOf(step), out var craft, out var place, out _) == null || craft == null || place == null) continue;
                 try
                 {
-                    if (Request(auto, run, ActionOf(step) == "land", craft, place) is string line) list.Add(line);
+                    if (Request(auto, run, step, craft, place) is string line) list.Add(line);
                 }
                 catch (Exception e) { Debug.LogWarning("[KspFlightPlanner] Dispatcher, trip request: " + e); }
             }
             return list;
         }
 
-        private static string Request(AutoEntry auto, RunState run, bool land, FoundCraft craft, Vessel place)
+        private static string Request(AutoEntry auto, RunState run, AutoStep step, FoundCraft craft, Vessel place)
         {
+            var action = ActionOf(step);
+            var land = action == "land";
             string Ground(CelestialBody body, double lat, double lon, double alt) => string.Join("\t", new[] { body.bodyName, R(lat), R(lon), R(alt), "0", "0", "0", "0" });
             var v = craft.Vessel;
             string kind, from, to, target;
-            if (land)
+            if (action == "sweep")
             {
-                var pad = FreePad(place, v.persistentId, out _);
+                if (v.LandedOrSplashed) return null;
+                kind = "sweep";
+                target = "debris";
+                from = TrafficService.Elements(v.orbitDriver.orbit);
+                to = Ground(v.mainBody, MassOf(craft), 0, 0);
+            }
+            else if (land)
+            {
+                var pad = FreePad(place, v.persistentId, step.Text("pad"), out _);
                 if (pad == null) return null;
                 kind = "land";
                 target = pad.Name;
@@ -266,26 +281,61 @@ namespace KspFlightPlanner.Dispatcher
             });
         }
 
+        /// <summary>
+        /// The debris a craft could clean up now: in orbit round its body, clear of the air, big enough for a klaw, and not
+        /// another craft's to sweep.
+        /// </summary>
+        private static List<Vessel> DebrisFor(Vessel craft)
+        {
+            var body = craft.mainBody;
+            var floor = body.atmosphere ? body.atmosphereDepth + 1000 : 0;
+            var taken = new HashSet<uint>((TrafficScenario.Instance?.Routes ?? Enumerable.Empty<Route>())
+                .Where(r => r.Sweep && !r.Finished && r.State != RouteState.Stopped && r.VesselId != craft.persistentId).Select(r => r.TargetId));
+            return FlightGlobals.Vessels.Where(v => v != null && v != craft && v.vesselType == VesselType.Debris && !v.LandedOrSplashed && v.mainBody == body && v.orbitDriver?.orbit != null
+                                                    && v.orbitDriver.orbit.eccentricity < 1 && v.orbitDriver.orbit.PeA > floor && !taken.Contains(v.persistentId) && Graspable(v)).ToList();
+        }
+
+        /// <summary>What's been found big enough for a klaw, or not: asked every second for every piece.</summary>
+        private static readonly Dictionary<Guid, bool> Grasps = new Dictionary<Guid, bool>();
+
+        private static bool Graspable(Vessel v) => Grasps.TryGetValue(v.id, out var known) ? known : Grasps[v.id] = SweepFlyer.Graspable(v);
+
+        /// <summary>
+        /// That debris, for the planner to pick from, a tab-separated line each: vessel id (GUID), name, mass (t), the Δv its own
+        /// engine has (m/s), body and orbit. Empty when the automation isn't at a step that cleans up.
+        /// </summary>
+        internal List<string> DebrisLines(AutoEntry auto)
+        {
+            var list = new List<string>();
+            var step = auto.Steps[Math.Max(0, Math.Min(RunOf(auto.Id).Step, auto.Steps.Count - 1))];
+            if (ActionOf(step) != "sweep" || FindCraft(step, null) is not FoundCraft craft) return list;
+            foreach (var v in DebrisFor(craft.Vessel))
+                list.Add(string.Join("\t", new[] { v.id.ToString(), Clean(v.vesselName), R(Ships.Mass(v)), R(Ships.DeltaVLeft(v, out _)), TrafficService.Elements(v.orbitDriver.orbit) }));
+            return list;
+        }
+
+        private static double MassOf(FoundCraft craft) =>
+            !craft.Docked ? Ships.Mass(craft.Vessel)
+            : craft.Piece.Parts.Count > 0 ? craft.Piece.Parts.Sum(p => p.mass + p.GetResourceMass())
+            : craft.Piece.Saved.Sum(p => p.mass + p.resources.Sum(r => r.amount * (PartResourceLibrary.Instance.GetDefinition(r.resourceName)?.density ?? 0)));
+
         /// <summary>The Δv a craft has (m/s), and its thrust over its weight on a body's surface.</summary>
         private static void Power(FoundCraft craft, CelestialBody home, out double dv, out double twr)
         {
             var v = craft.Vessel;
             Ships.Engine engine;
-            double mass;
+            var mass = MassOf(craft);
             if (craft.Docked && craft.Piece.Parts.Count > 0)
             {
                 dv = Ships.DeltaVLeft(craft.Piece.Parts, out engine);
-                mass = craft.Piece.Parts.Sum(p => p.mass + p.GetResourceMass());
             }
             else if (craft.Docked)
             {
                 dv = Ships.DeltaVLeft(craft.Piece.Saved, out engine);
-                mass = craft.Piece.Saved.Sum(p => p.mass + p.resources.Sum(r => r.amount * (PartResourceLibrary.Instance.GetDefinition(r.resourceName)?.density ?? 0)));
             }
             else
             {
                 dv = Ships.DeltaVLeft(v, out engine);
-                mass = Ships.Mass(v);
             }
             var g = home.gravParameter / (home.Radius * home.Radius);
             twr = engine == null || mass <= 0 ? 0 : engine.ThrustKn / mass / g;
@@ -309,7 +359,7 @@ namespace KspFlightPlanner.Dispatcher
                 for (var i = 0; i < auto.Steps.Count; i++)
                 {
                     var start = now.Times[i].StartUt;
-                    if (i == run.Step || !IsTripStep(auto, i) || double.IsNaN(start)) continue;
+                    if (i == run.Step || !IsTripStep(auto, i) || ActionOf(auto.Steps[i]) == "sweep" || double.IsNaN(start)) continue;
                     if (now.Trips.TryGetValue(i, out var had) && (Math.Abs(had.StartUt - start) < ForecastMovedS || real - had.AskedAt < ForecastEveryS)) continue;
                     try
                     {
@@ -327,12 +377,13 @@ namespace KspFlightPlanner.Dispatcher
         {
             var step = auto.Steps[i];
             var before = auto.Steps[(i + auto.Steps.Count - 1) % auto.Steps.Count];
+            if (before.PlaceId == 0 && before.PlaceName.Length == 0) return null; // from wherever a sweep leaves it
             var place = Ships.Find(step.PlaceId) ?? ByName(step.PlaceName);
             var from = Ships.Find(before.PlaceId) ?? ByName(before.PlaceName);
             var craft = FindCraft(step, place);
             if (place == null || from == null || craft == null) return null;
             string Ground(CelestialBody body, double lat, double lon, double alt) => string.Join("\t", new[] { body.bodyName, R(lat), R(lon), R(alt), "0", "0", "0", "0" });
-            string Spot(Vessel at) => LandingPad.Pads.All().Where(p => p.BaseId == at.persistentId).OrderBy(p => p.Number).FirstOrDefault() is LandingPad.Pad pad
+            string Spot(Vessel at) => LandingPad.Pads.All().Where(p => p.BaseId == at.persistentId).OrderByDescending(p => at == place && p.Number.ToString() == step.Text("pad")).ThenBy(p => p.Number).FirstOrDefault() is LandingPad.Pad pad
                 ? Ground(pad.Body, pad.Lat, pad.Lon, pad.DeckAlt) : Ground(at.mainBody, at.latitude, at.longitude, at.altitude);
             var land = ActionOf(step) == "land";
             if (land && from.LandedOrSplashed || !land && place.LandedOrSplashed) return null;
@@ -372,6 +423,7 @@ namespace KspFlightPlanner.Dispatcher
             }
             now.Times = RunLogic.Times(auto.Steps.Count, run.Step, auto.Repeats, seen.Now, end, (i, start) =>
             {
+                if (auto.Steps[i].When.Length > 0) return double.NaN; // whether it's done isn't known till its turn
                 if (now.Pumps.TryGetValue(i, out var takes)) return takes;
                 if (!now.Trips.TryGetValue(i, out var trip) || !(trip.EndUt > start)) return double.NaN;
                 return Math.Abs(trip.StartUt - start) < 2 * ForecastMovedS ? trip.EndUt - start : double.NaN;
@@ -430,11 +482,26 @@ namespace KspFlightPlanner.Dispatcher
         private void Step(AutoEntry auto, RunState run)
         {
             run.Step = Math.Max(0, Math.Min(run.Step, auto.Steps.Count - 1));
+            var now = NowOf(run.AutoId);
+            if (!run.Entered)
+            {
+                var ut = Planetarium.GetUniversalTime();
+                var goes = RunLogic.Enter(run, auto.Steps, auto.Repeats, ut, i => Look(auto.Steps[i], ActionOf(auto.Steps[i]), out _, out _, out _), out var idle);
+                if (!goes)
+                {
+                    now.Times = null;
+                    if (idle) now.Verdict = new Verdict { State = StepState.Working, Text = "nothing to do now: none of its Ifs hold. It looks again all the time." };
+                    if (idle || !run.Running) RunLogic.Merge(run, new RunAlert[0], ut);
+                    if (!run.Running) Say(auto, "all done.");
+                    return;
+                }
+                // A trip is planned from now, and its window may be soon: time stands at 1× for it.
+                if (run.Entered && RunLogic.IsTrip(ActionOf(auto.Steps[run.Step]))) CourseCheck.StopWarp();
+            }
             var step = auto.Steps[run.Step];
             var action = ActionOf(step);
             var seen = Look(step, action, out var craft, out var place, out var piece);
             if (seen == null) return; // ports settling
-            var now = NowOf(run.AutoId);
             if (!seen.CraftFound || !seen.PlaceFound)
             {
                 if (++now.Missed < MissedLooks) return;
@@ -443,6 +510,7 @@ namespace KspFlightPlanner.Dispatcher
             // Renamed since: the parts say who it is.
             if (craft != null) step.CraftName = craft.Name;
             var v = now.Verdict = RunLogic.Decide(step, action, auto.AskBeforeTrips, run, seen);
+            RunLogic.OwnWords(step, v);
             Tell(auto, run, RunLogic.Merge(run, v.Alerts, seen.Now));
             var pump = RefuelerScenario.Instance;
             var job = piece == null ? null : pump?.JobAt(place.persistentId, piece.Name);
@@ -464,12 +532,28 @@ namespace KspFlightPlanner.Dispatcher
             now.PumpsAt = -1000;
             now.ClaimedAt = now.ProblemAt = -1000;
             var next = auto.Steps[run.Step];
-            var told = auto.Name + ": step done. " + (goesOn ? "Next: " + NameOf(next) + "." : "Paused before: " + NameOf(next) + ".");
-            Debug.Log("[KspFlightPlanner] Dispatcher, " + told);
-            ScreenMessages.PostScreenMessage(told, 6f, ScreenMessageStyle.UPPER_CENTER);
-            // A trip is planned from now, and its window may be soon: time stands at 1× for it.
-            if (goesOn && RunLogic.IsTrip(ActionOf(next))) CourseCheck.StopWarp();
+            Say(auto, "step done. " + (!goesOn ? "Paused before: " + NameOf(next) + "." : next.When.Length > 0 ? "" : "Next: " + NameOf(next) + "."));
             LookSoon();
+        }
+
+        private static void Say(AutoEntry auto, string what)
+        {
+            Debug.Log("[KspFlightPlanner] Dispatcher, " + auto.Name + ": " + what);
+            ScreenMessages.PostScreenMessage(auto.Name + ": " + what, 6f, ScreenMessageStyle.UPPER_CENTER);
+        }
+
+        /// <summary>A running automation other than this one that has one of its craft: a craft does one thing at a time. Null for none.</summary>
+        internal AutoEntry Sharing(AutoEntry auto, out string craft)
+        {
+            foreach (var other in Runs.Where(r => r.Running && r.AutoId != auto.Id).Select(r => Book.Find(r.AutoId)).Where(o => o != null))
+            {
+                var both = auto.Steps.FirstOrDefault(s => other.Steps.Any(o => o.CraftPart != 0 && s.CraftPart != 0 ? o.CraftPart == s.CraftPart : o.CraftName == s.CraftName));
+                if (both == null) continue;
+                craft = both.CraftName;
+                return other;
+            }
+            craft = "";
+            return null;
         }
 
         internal static string NameOf(AutoStep step)
@@ -479,7 +563,8 @@ namespace KspFlightPlanner.Dispatcher
                 case "fill": return "fill " + step.CraftName + " at " + step.PlaceName;
                 case "unload": return "unload " + step.CraftName + " at " + step.PlaceName;
                 case "dock": return "fly " + step.CraftName + " to " + step.PlaceName;
-                case "land": return "land " + step.CraftName + " at " + step.PlaceName;
+                case "land": return "land " + step.CraftName + " at " + step.PlaceName + (step.Text("pad").Length > 0 ? " Pad " + step.Text("pad") : "");
+                case "sweep": return "clean up debris with " + step.CraftName;
                 default: return step.JobId + " " + step.CraftName;
             }
         }
@@ -491,11 +576,16 @@ namespace KspFlightPlanner.Dispatcher
             {
                 Debug.Log("[KspFlightPlanner] Dispatcher, " + auto.Name + ", " + a.Level + ": " + a.Text);
                 if (a.Level == AlertLevel.Note) continue;
-                ScreenMessages.PostScreenMessage(auto.Name + ": " + a.Text, 10f, ScreenMessageStyle.UPPER_CENTER);
+                // "Refuel alert: Min fuel run - Min Base isn't making fuel…", or the player's own words as they are.
+                var step = auto.Steps[run.Step];
+                var own = step.Text("alert").Trim();
+                var said = RunLogic.IsQuestion(a.Key) ? auto.Name + ": " + a.Text : own.Length > 0 && a.Text == own ? own
+                    : (Jobs.JobsScenario.Instance?.Book.NameOf(step.JobId) ?? step.JobId) + " alert: " + auto.Name + " - " + a.Text;
+                ScreenMessages.PostScreenMessage(said, 10f, ScreenMessageStyle.UPPER_CENTER);
                 if (a.Level != AlertLevel.Blocked) continue;
                 CourseCheck.StopWarp();
                 if (MessageSystem.Instance != null)
-                    MessageSystem.Instance.AddMessage(new MessageSystem.Message("Dispatcher: " + auto.Name, a.Text + "\n\n" + a.Fix, MessageSystemButton.MessageButtonColor.ORANGE, MessageSystemButton.ButtonIcons.ALERT));
+                    MessageSystem.Instance.AddMessage(new MessageSystem.Message("Dispatcher: " + auto.Name, said + "\n\n" + a.Fix, MessageSystemButton.MessageButtonColor.ORANGE, MessageSystemButton.ButtonIcons.ALERT));
             }
         }
 
@@ -509,11 +599,12 @@ namespace KspFlightPlanner.Dispatcher
             craft = null;
             if (place != null && place.loaded && FuelTransfer.PortsSettling(place)) return null;
             craft = FindCraft(step, place);
+            if (action == "sweep") place = craft?.Vessel; // it has no place of its own
             var seen = new Seen { Now = Planetarium.GetUniversalTime(), PlaceFound = place != null, CraftFound = craft != null };
             if (craft == null || place == null) return seen;
             var v = craft.Vessel;
             var id = v.persistentId;
-            var body = v.mainBody != null ? v.mainBody.bodyName : "?";
+            var body = seen.Body = v.mainBody != null ? v.mainBody.bodyName : "?";
             seen.OnPad = !craft.Docked && LandingPad.Pads.CraftAt(place.persistentId).Any(c => c.Value.Id == id);
             seen.AtPlace = seen.OnPad || craft.Docked && v == place;
             seen.Landed = !craft.Docked && v.LandedOrSplashed && !seen.OnPad;
@@ -530,7 +621,12 @@ namespace KspFlightPlanner.Dispatcher
             FuelTransfer.Totals(tanks, "MonoPropellant", out seen.Mono, out seen.MonoMax);
             seen.FuelT = tanks.Sum(t => t.Amount * FuelTransfer.Density(t.Name));
             seen.DeltaV = craft.Piece.DeltaV();
-            if (RunLogic.IsTrip(action)) LookTrip(seen, craft, place, action == "land");
+            if (RunLogic.IsTrip(action))
+            {
+                LookTrip(seen, craft, place, action == "land", step.Text("pad"));
+                seen.TripWhyNot = KerbinResources.JobDesk.WhyNot(step.JobId, place.persistentId, craft.Name, true);
+            }
+            if (step.IfKind == "debris" || action == "sweep" && seen.Trip != TripState.Active) seen.Debris = DebrisFor(v).Count;
             else if (seen.AtPlace) piece = LookPump(seen, craft, place, action == "unload");
             return seen;
         }
@@ -572,19 +668,20 @@ namespace KspFlightPlanner.Dispatcher
             return piece;
         }
 
-        private static void LookTrip(Seen seen, FoundCraft craft, Vessel place, bool land)
+        private static void LookTrip(Seen seen, FoundCraft craft, Vessel place, bool land, string padNumber)
         {
             var real = Time.realtimeSinceStartup;
             seen.PlannerSilent = Instance != null && real - Instance._askedAt > SilentS;
             if (land)
             {
-                seen.FreePad = FreePad(place, craft.Vessel.persistentId, out var taken)?.Name;
+                seen.FreePad = FreePad(place, craft.Vessel.persistentId, padNumber, out var taken)?.Name;
                 seen.PadsTakenBy = taken;
             }
             var route = RouteOf(craft);
             if (route == null) return;
             seen.Trip = route.State == RouteState.Stopped ? TripState.Stopped : route.Finished ? TripState.Finished : TripState.Active;
             seen.TripText = route.Summary();
+            seen.TripSwept = route.State == RouteState.Swept;
             // A lift-off's meeting is planned once it's up: till then the planner's word goes (RunState.ExpectEndUt).
             if (route.Lands) seen.TripEndUt = route.BrakeUt > 0 ? route.BrakeUt + BrakingS : double.NaN;
             else if (!route.LiftsOff && route.LiftMeetId == 0 && route.State != RouteState.OffCourse && route.MeetUt > seen.Now) seen.TripEndUt = route.MeetUt;
@@ -601,11 +698,11 @@ namespace KspFlightPlanner.Dispatcher
         internal Route RouteOf(AutoEntry auto, RunState run) =>
             Look(auto.Steps[run.Step], ActionOf(auto.Steps[run.Step]), out var craft, out _, out _) != null && craft != null ? RouteOf(craft) : null;
 
-        /// <summary>The base's first pad with nobody on it or coming in to it; else null, with who is.</summary>
-        private static LandingPad.Pad FreePad(Vessel home, uint except, out string takenBy)
+        /// <summary>The base's first pad with nobody on it or coming in to it (of that number, unless it's ""); else null, with who is.</summary>
+        private static LandingPad.Pad FreePad(Vessel home, uint except, string number, out string takenBy)
         {
             var names = new List<string>();
-            foreach (var pad in LandingPad.Pads.All().Where(p => p.BaseId == home.persistentId).OrderBy(p => p.Number))
+            foreach (var pad in LandingPad.Pads.All().Where(p => p.BaseId == home.persistentId && (number.Length == 0 || p.Number.ToString(CultureInfo.InvariantCulture) == number)).OrderBy(p => p.Number))
             {
                 var on = LandingPad.Pads.On(pad, except)?.Name;
                 if (on == null)

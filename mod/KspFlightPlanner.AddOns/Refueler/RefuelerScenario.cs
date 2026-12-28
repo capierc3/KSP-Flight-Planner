@@ -29,7 +29,10 @@ namespace KspFlightPlanner.Refueler
         internal bool OnPad;
 
         /// <summary>The Job it's done as (docs/DISPATCHER.md): its rules say who has to be on duty.</summary>
-        internal string JobId => Unload ? "unload" : "fill";
+        internal string JobId => RefuelJob;
+
+        /// <summary>The Job Kerbal Resources' rules for it are on, whichever way the fuel goes.</summary>
+        internal const string RefuelJob = "refuel";
 
         /// <summary>Why nobody may do it now, so the pump waits; null while it runs. When that was last asked (real time). Not saved.</summary>
         internal string Waiting;
@@ -162,7 +165,7 @@ namespace KspFlightPlanner.Refueler
         {
             if (piece.OnPad && !unload && MadeAt(stackId) == null && Loaded(stackId) == null)
                 return "What this base makes hasn't been measured yet: go to it once with the pad set up, then this works from anywhere.";
-            return KerbinResources.JobDesk.WhyNot(unload ? "unload" : "fill", stackId, piece.Name, true);
+            return KerbinResources.JobDesk.WhyNot(PumpJob.RefuelJob, stackId, piece.Name, true);
         }
 
         internal bool Stop(uint stackId, string craft, string note)

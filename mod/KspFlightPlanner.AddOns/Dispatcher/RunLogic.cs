@@ -60,11 +60,21 @@ namespace KspFlightPlanner.Dispatcher
         /// <summary>The craft's fuel (t) when it last changed, and when that was: tells a fill that has stalled.</summary>
         internal double FuelT = -1, FuelUt;
 
+        /// <summary>The step's If has been asked and it's being done: it isn't asked again half-way (a fill puts the fuel over it).</summary>
+        internal bool Entered;
+
+        /// <summary>What the last If came to: steps under the same If, and those done otherwise, go by it.</summary>
+        internal bool IfHeld;
+
+        /// <summary>A step has been done this time round.</summary>
+        internal bool Worked;
+
         internal readonly List<RunAlert> Alerts = new List<RunAlert>();
 
         internal void Begin(int step, double now)
         {
             Step = step;
+            Entered = false;
             Restart(now);
         }
 
@@ -118,6 +128,16 @@ namespace KspFlightPlanner.Dispatcher
         /// <summary>What stops or slows the base making fuel, and whether it makes any.</summary>
         internal List<string> BaseProblems = new List<string>();
         internal bool BaseWorks = true;
+
+        /// <summary>Why Kerbal Resources won't have the trip started now; null when it may.</summary>
+        internal string TripWhyNot;
+
+        /// <summary>Pieces of debris round the craft's body it could clean up; only counted for a step that asks.</summary>
+        internal int Debris;
+        internal string Body = "";
+
+        /// <summary>The trip was a debris sweep, and it's done.</summary>
+        internal bool TripSwept;
 
         internal TripState Trip;
         internal string TripText = "";
@@ -188,7 +208,108 @@ namespace KspFlightPlanner.Dispatcher
 
         private const string HereFix = "Bring it there, or press We're here on the step it's really at.";
 
-        internal static bool IsTrip(string action) => action == "dock" || action == "land";
+        internal static bool IsTrip(string action) => action == "dock" || action == "land" || action == "sweep";
+
+        /// <summary>
+        /// What a step does, from its Job's action: Refuel is a fill or an unload by which way the fuel goes, and Rendezvous
+        /// ends docked.
+        /// </summary>
+        internal static string ActionOf(string action, AutoStep step) =>
+            action == "refuel" ? step.Text("to") == "place" ? "unload" : "fill" : action == "rendezvous" ? "dock" : action;
+
+        /// <summary>Whether an If holds, from what's seen of its step's craft and place. Core's StepIf lists the same kinds.</summary>
+        internal static bool Holds(AutoStep step, Seen s)
+        {
+            switch (step.IfKind)
+            {
+                case "dv-over": return s.DeltaV > step.IfValue;
+                case "dv-under": return s.DeltaV < step.IfValue;
+                case "mono-over": return s.Mono > step.IfValue;
+                case "mono-under": return s.Mono < step.IfValue;
+                case "pad-free": return s.FreePad != null || s.AtPlace && s.OnPad;
+                case "debris": return s.Debris > 0;
+                default: return false;
+            }
+        }
+
+        /// <summary>
+        /// Moves the run to the step to do, from the one it's at, passing over those whose If says no. <paramref name="look"/>
+        /// sees to a step (null: nothing to go by yet). False when there's none to do: it can't tell yet, none holds in a
+        /// whole round (it stays where it is and asks again), or an automation that doesn't repeat is over.
+        /// </summary>
+        internal static bool Enter(RunState run, IList<AutoStep> steps, bool repeats, double now, Func<int, Seen> look, out bool idle)
+        {
+            idle = false;
+            if (run.Entered) return true;
+            var first = run.Step;
+            var i = first;
+            // Twice round: steps done otherwise may come before the If that sends it to them is asked again.
+            for (var n = 0; n < 2 * steps.Count; n++)
+            {
+                var step = steps[i];
+                var goes = true;
+                if (step.When == "if")
+                {
+                    var s = look(i);
+                    if (s == null) return false;
+                    if (!s.CraftFound)
+                    {
+                        // Gone, or out of the list for a moment: the step says so, and the If is asked again.
+                        if (i != run.Step) run.Begin(i, now);
+                        return true;
+                    }
+                    goes = run.IfHeld = Holds(step, s);
+                }
+                else if (step.When == "same") goes = run.IfHeld;
+                else if (step.When == "else") goes = !run.IfHeld;
+                if (goes)
+                {
+                    if (i != run.Step) run.Begin(i, now);
+                    run.Entered = true;
+                    return true;
+                }
+                if (i == steps.Count - 1)
+                {
+                    if (run.Worked) run.Trips++;
+                    run.Worked = false;
+                    if (!repeats)
+                    {
+                        run.Begin(0, now);
+                        run.Running = run.StopAfterStep = false;
+                        return false;
+                    }
+                }
+                i = (i + 1) % steps.Count;
+            }
+            idle = true;
+            return false;
+        }
+
+        /// <summary>The player says the craft is at this step: it's done whatever its If says, and those after it go by that.</summary>
+        internal static void Here(RunState run, IList<AutoStep> steps, int step, double now)
+        {
+            run.Begin(step, now);
+            run.Entered = true;
+            if (steps[step].When == "else") run.IfHeld = false;
+            else if (steps[step].When.Length > 0) run.IfHeld = true;
+        }
+
+        /// <summary>
+        /// Puts the player's own words on what stops a step, with what's really wrong kept beside what fixes it. A question
+        /// (a trip to say yes to) isn't one.
+        /// </summary>
+        internal static void OwnWords(AutoStep step, Verdict v)
+        {
+            var own = step.Text("alert").Trim();
+            if (own.Length == 0) return;
+            foreach (var a in v.Alerts.Where(a => a.Level == AlertLevel.Blocked && !IsQuestion(a.Key)))
+            {
+                a.Fix = a.Text + " " + a.Fix;
+                a.Text = own;
+            }
+        }
+
+        internal static bool IsQuestion(string alertKey) => alertKey == "ask" || alertKey == "approval";
 
         internal static Verdict Decide(AutoStep step, string action, bool asks, RunState run, Seen s)
         {
@@ -196,6 +317,7 @@ namespace KspFlightPlanner.Dispatcher
             var craft = step.CraftName;
             var place = step.PlaceName;
             if (!s.CraftFound) return Block(v, "gone", craft + " isn't in the game any more.", "Pick another craft for this automation.");
+            if (action == "sweep") return Sweep(v, step, asks, run, s);
             if (!s.PlaceFound) return Block(v, "no-place", place + " isn't in the game any more.", "Pick another place for this step.");
             switch (action)
             {
@@ -302,23 +424,43 @@ namespace KspFlightPlanner.Dispatcher
             return v;
         }
 
+        /// <summary>A trip Traffic Control is flying: how it's going.</summary>
+        private static Verdict Flying(Verdict v, RunState run, Seen s)
+        {
+            run.TripSeen = true;
+            run.Problem = "";
+            v.State = StepState.Working;
+            v.Text = s.TripText;
+            if (s.TripApproval != null)
+            {
+                v.State = StepState.NeedsYou;
+                return v.Tell("approval", AlertLevel.Blocked, "Some burns won't have a Traffic Controller: " + s.TripApproval,
+                    "Put a pilot on duty there, or approve it: a burn without a controller is missed and the trip planned again.");
+            }
+            return s.TripWaiting != null ? v.Tell("trip-waits", AlertLevel.Warning, s.TripWaiting, "It carries on by itself once that's put right.") : v;
+        }
+
+        private static Verdict Sweep(Verdict v, AutoStep step, bool asks, RunState run, Seen s)
+        {
+            if (run.TripSeen && s.Trip == TripState.Finished && s.TripSwept) return Done(v, s);
+            if (s.Trip == TripState.Active) return Flying(v, run, s);
+            if (run.TripSeen)
+                return s.Trip == TripState.Stopped ? Block(v, "trip-stopped", s.TripText, "Put it right, then press Carry on: it picks the next piece from where it is.")
+                    : Block(v, "trip-gone", step.CraftName + "'s sweep is over without the debris cleaned up; it's " + s.Where + ".", "Press Carry on: it picks the next piece from where it is.");
+            if (s.Landed || s.OnPad) return Block(v, "on-ground", step.CraftName + " is on the ground: it cleans up debris from orbit.", "Fly it up first.");
+            if (s.Debris == 0)
+            {
+                v.State = StepState.Working;
+                v.Text = "no debris to clean up round " + s.Body + " now; it goes when there is";
+                return v;
+            }
+            return Plan(v, asks, run, s);
+        }
+
         private static Verdict Trip(Verdict v, AutoStep step, bool land, bool asks, RunState run, Seen s)
         {
             if (s.AtPlace && s.OnPad == land) return Done(v, s);
-            if (s.Trip == TripState.Active)
-            {
-                run.TripSeen = true;
-                run.Problem = "";
-                v.State = StepState.Working;
-                v.Text = s.TripText;
-                if (s.TripApproval != null)
-                {
-                    v.State = StepState.NeedsYou;
-                    return v.Tell("approval", AlertLevel.Blocked, "Some burns won't have a Traffic Controller: " + s.TripApproval,
-                        "Put a pilot on duty there, or approve it: a burn without a controller is missed and the trip planned again.");
-                }
-                return s.TripWaiting != null ? v.Tell("trip-waits", AlertLevel.Warning, s.TripWaiting, "It carries on by itself once that's put right.") : v;
-            }
+            if (s.Trip == TripState.Active) return Flying(v, run, s);
             if (run.TripSeen)
             {
                 if (s.Trip == TripState.Stopped) return Block(v, "trip-stopped", s.TripText, "Put it right, then press Carry on to have it planned again from where it is.");
@@ -330,10 +472,16 @@ namespace KspFlightPlanner.Dispatcher
                 return Block(v, "landed-elsewhere", step.CraftName + " is on the ground, but not on one of " + step.PlaceName + "'s pads.", "Move it onto a pad, or fly it up.");
             if (land && s.FreePad == null)
                 return s.PadsTakenBy.Length == 0
-                    ? Block(v, "no-pad", step.PlaceName + " has no unfolded landing pad.", "Unfold one within 200 m of it.")
+                    ? Block(v, "no-pad", step.PlaceName + " has no unfolded landing pad" + (step.Text("pad").Length > 0 ? " " + step.Text("pad") : "") + ".", "Unfold one within 200 m of it.")
                     : Block(v, "pad-taken", "No pad is free at " + step.PlaceName + ": " + s.PadsTakenBy + " is there.", "Move it off: " + step.CraftName + " stays where it is till then.");
 
-            // The planner works the trip out, when it's asked to.
+            return Plan(v, asks, run, s);
+        }
+
+        /// <summary>The planner works the trip out, when it's asked to; with <paramref name="asks"/>, the player says yes first.</summary>
+        private static Verdict Plan(Verdict v, bool asks, RunState run, Seen s)
+        {
+            if (s.TripWhyNot != null) return Block(v, "rule", s.TripWhyNot, "It goes by itself once that's put right.");
             if (asks && !run.Approved && run.Proposal.Length > 0)
             {
                 if (s.Now < run.ProposalUt)
@@ -383,6 +531,7 @@ namespace KspFlightPlanner.Dispatcher
         internal static bool Advance(RunState run, int steps, bool repeats, double now)
         {
             var last = run.Step >= steps - 1;
+            run.Worked = !last;
             if (last) run.Trips++;
             run.Begin(last ? 0 : run.Step + 1, now);
             if (run.StopAfterStep || last && !repeats) run.Running = false;

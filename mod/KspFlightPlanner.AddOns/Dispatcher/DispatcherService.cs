@@ -83,6 +83,7 @@ namespace KspFlightPlanner.Dispatcher
             switch (button)
             {
                 case "run":
+                    if (scenario.Sharing(auto, out var craft) is AutoEntry other) return craft + " is being run by " + other.Name + ": pause that first.";
                     if (!run.Running) run.Restart(now);
                     run.Running = true;
                     run.StopAfterStep = false;
@@ -96,12 +97,12 @@ namespace KspFlightPlanner.Dispatcher
                     break;
                 case "here":
                     if (step < 0 || step >= auto.Steps.Count) return "There's no step " + (step + 1) + ".";
-                    run.Begin(step, now);
+                    RunLogic.Here(run, auto.Steps, step, now);
                     break;
                 case "find":
                     var at = scenario.Find(auto);
                     if (at < 0) return "The craft isn't anywhere this automation goes: press We're here on a step instead.";
-                    run.Begin(at, now);
+                    RunLogic.Here(run, auto.Steps, at, now);
                     break;
                 case "carryon":
                     run.Restart(now);
@@ -132,6 +133,14 @@ namespace KspFlightPlanner.Dispatcher
         /// <summary>The trips to plan now, a line each (<see cref="DispatcherScenario.Requests"/>). Asking also tells the game the planner is there.</summary>
         [KRPCProcedure]
         public static IList<string> Requests() => DispatcherScenario.Instance == null ? new List<string>() : DispatcherScenario.Instance.Requests();
+
+        /// <summary>The debris the automation's craft could clean up now, for the planner to pick from (<see cref="DispatcherScenario.DebrisLines"/>).</summary>
+        [KRPCProcedure]
+        public static IList<string> Debris(string automation)
+        {
+            var scenario = Require();
+            return scenario.DebrisLines(Auto(scenario, automation));
+        }
 
         /// <summary>
         /// The planner is about to start the trip it planned: "" to go ahead, else why not (the step has moved on, or it's being
