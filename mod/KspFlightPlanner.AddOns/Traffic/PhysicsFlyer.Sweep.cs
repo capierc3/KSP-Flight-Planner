@@ -393,7 +393,7 @@ namespace KspFlightPlanner.Traffic
                     if (aimedAtUs) _debrisBurns = false;
                 }
                 if (!_debrisBurns) keep = new Dictionary<string, double>();
-                var took = SweepFlyer.MoveFuel(debrisTanks, ownTanks, SweepFlyer.Takes(ownEngine), keep);
+                var took = SweepFlyer.MoveFuel(debrisTanks, ownTanks, SweepFlyer.Takes(ownEngine, ownTanks), keep);
 
                 // The engine that makes the deorbit: the debris's own, or the craft's; the other kind shut down.
                 foreach (var p in Vessel.parts)
@@ -520,7 +520,7 @@ namespace KspFlightPlanner.Traffic
                 Dictionary<string, List<Ships.Tank>> Split(bool debris) => all.ToDictionary(kv => kv.Key, kv => kv.Value.Where(t => _debrisIds.Contains(t.PartId) == debris).ToList());
                 var ownParts = Vessel.parts.Where(p => !_debrisIds.Contains(p.persistentId)).ToList();
                 Ships.DeltaVLeft(ownParts, out var ownEngine);
-                return ownEngine == null ? "" : SweepFlyer.MoveFuel(Split(true), Split(false), SweepFlyer.Takes(ownEngine), new Dictionary<string, double>());
+                return ownEngine == null ? "" : SweepFlyer.MoveFuel(Split(true), Split(false), SweepFlyer.Takes(ownEngine, Split(false)), new Dictionary<string, double>());
             }
 
             /// <summary>

@@ -51,7 +51,7 @@ The game must be linked and the sweeper must be in the save. The Sweep section t
 
 **On rails** (nobody near either craft, the usual case), the sweep happens all at once at the meeting:
 1. It checks that the sweeper has the fuel to deorbit (if it has to) and climb back. If it hasn't, it parks beside the debris and stops, saying why.
-2. Fuel moves across, keeping back what the debris's own engine needs.
+2. Fuel moves across, keeping back what the debris's own engine needs: what the sweeper burns, monopropellant, and whatever its [cargo tanks](VESSELS.md#cargo-tanks) hold.
 3. The deorbit burn pushes both craft, from the debris's tanks or the sweeper's. After a burn from the debris's tanks, whatever is left in them comes across too.
 4. The debris goes onto its new orbit. The sweeper climbs back from the same spot, 30 m behind it.
 5. Once the debris is past its periapsis, if KSP hasn't removed it in the air yet, the add-on removes it.

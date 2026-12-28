@@ -138,7 +138,8 @@ namespace KspFlightPlanner.Traffic
                 var have = source.Sum(t => t.Amount);
                 foreach (var t in source) t.Amount = Math.Max(0, t.Amount - units * t.Amount / have);
                 var left = units;
-                foreach (var t in into)
+                // Its engine tanks first, then the cargo tanks.
+                foreach (var t in into.OrderBy(t => Dispatcher.DispatcherScenario.IsCargoTank(t.PartId)))
                 {
                     var add = Math.Min(left, Math.Max(0, t.MaxAmount - t.Amount));
                     t.Amount += add;
@@ -150,11 +151,13 @@ namespace KspFlightPlanner.Traffic
             return moved.Count == 0 ? "" : string.Join(", ", moved.ToArray());
         }
 
-        /// <summary>What a craft's engine burns, plus monopropellant for its RCS: what it takes through the klaw.</summary>
-        internal static List<string> Takes(Ships.Engine engine)
+        /// <summary>What a craft takes through the klaw: what its engine burns, monopropellant for its RCS, and whatever fuel its cargo tanks hold.</summary>
+        internal static List<string> Takes(Ships.Engine engine, Dictionary<string, List<Ships.Tank>> tanks)
         {
             var list = engine == null ? new List<string>() : engine.Propellants.Select(p => p.Key).ToList();
             list.Add("MonoPropellant");
+            list.AddRange(Refueler.FuelTransfer.Resources.Where(r => !list.Contains(r) && tanks.TryGetValue(r, out var held)
+                                                                     && held.Any(t => Dispatcher.DispatcherScenario.IsCargoTank(t.PartId))).ToList());
             return list;
         }
 
@@ -225,7 +228,19 @@ namespace KspFlightPlanner.Traffic
             var have = PropellantT(shipEngine, shipTanks) + gain;
             var ve = shipEngine.IspVacuum * Ships.G0;
             var deorbitFuel = debrisDeorbits ? 0 : joined * (1 - Math.Exp(-deorbitDv / ve));
-            var climbFuel = (shipMass + gain - deorbitFuel) * (1 - Math.Exp(-climbDv / ve));
+            // Cargo it carries up without burning it (oxidizer, for a nuclear engine) makes it heavier: left behind when that's too much.
+            var takes = Takes(shipEngine, shipTanks);
+            var extra = 0.0;
+            foreach (var r in takes.Where(r => shipEngine.Propellants.All(p => p.Key != r)))
+                extra += Math.Min(Sum(debrisTanks, r) - (keep.TryGetValue(r, out var k) ? k : 0), shipTanks.TryGetValue(r, out var mine) ? mine.Sum(t => Math.Max(0, t.MaxAmount - t.Amount)) : 0)
+                         * (PartResourceLibrary.Instance.GetDefinition(r)?.density ?? 0);
+            double ClimbFuel(double with) => (shipMass + gain + with - deorbitFuel) * (1 - Math.Exp(-climbDv / ve));
+            if (deorbitFuel + ClimbFuel(extra) > have * 0.97)
+            {
+                takes = shipEngine.Propellants.Select(p => p.Key).Concat(new[] { "MonoPropellant" }).Distinct().ToList();
+                extra = 0;
+            }
+            var climbFuel = ClimbFuel(extra);
             if (deorbitFuel + climbFuel > have * 0.97)
             {
                 Park(route, ship, debris, head + "; not enough fuel to deorbit " + debris.vesselName + " and climb back (" + (deorbitFuel + climbFuel).ToString("0.000") +
@@ -234,7 +249,7 @@ namespace KspFlightPlanner.Traffic
             }
 
             // Klaw on: its fuel comes across (what the debris's engine needs for the deorbit stays in it).
-            var took = MoveFuel(debrisTanks, shipTanks, Takes(shipEngine), keep);
+            var took = MoveFuel(debrisTanks, shipTanks, takes, keep);
 
             // The deorbit burn, pushing both.
             string used;
@@ -244,7 +259,7 @@ namespace KspFlightPlanner.Traffic
             var debrisVel = vel - prograde * got;
             Ships.SetOrbit(debris, pos, debrisVel, body, now);
             // Its own engine made the burn: what's left in it (the margin kept for the burn) comes across too, before letting go.
-            var topped = debrisDeorbits ? MoveFuel(debrisTanks, shipTanks, Takes(shipEngine), new Dictionary<string, double>()) : "";
+            var topped = debrisDeorbits ? MoveFuel(debrisTanks, shipTanks, takes, new Dictionary<string, double>()) : "";
 
             // Let go, and climb back from the same spot (a few metres behind it).
             var climbFrom = afterDeorbit; // the planned orbit after the deorbit (a short burn leaves the craft on the debris's new orbit)

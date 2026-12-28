@@ -369,6 +369,9 @@ namespace KspFlightPlanner.Traffic
             private Vector3d _aim; // world direction the engines should push; zero = just hold still
             private float _throttle;
             internal string Status = "";
+
+            /// <summary>The engine has pushed since the engine tanks were last topped up from the cargo tanks.</summary>
+            private bool _burnt;
             internal bool GaveUp;
 
             /// <summary>Docking has started (it's moving to the port, not waiting its turn).</summary>
@@ -2020,6 +2023,12 @@ namespace KspFlightPlanner.Traffic
                         : Quaternion.FromToRotation(ThrustAxis(), (Vector3)_aim) * reference.rotation; // shortest turn, roll left as it is
                 _attitude.Drive(Vessel, target, s);
                 s.mainThrottle = _throttle;
+                if (_throttle > 0) _burnt = true;
+                else if (_burnt)
+                {
+                    _burnt = false;
+                    Ships.TopUpFromCargo(Vessel, _debrisIds);
+                }
                 Translate(s);
             }
 

@@ -1038,6 +1038,27 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>
+        /// Tops up a craft's engine tanks from its cargo tanks, after a burn KSP flew: then the cargo is what was burnt.
+        /// <paramref name="notIts"/>: parts joined to it that aren't its own (debris on the klaw).
+        /// </summary>
+        internal static void TopUpFromCargo(Vessel v, HashSet<uint> notIts)
+        {
+            foreach (var kind in Tanks(v))
+            {
+                if (Array.IndexOf(Refueler.FuelTransfer.Resources, kind.Key) < 0) continue;
+                var cargo = kind.Value.Where(t => Dispatcher.DispatcherScenario.IsCargoTank(t.PartId)).ToList();
+                if (cargo.Count == 0) continue;
+                var own = kind.Value.Where(t => !Dispatcher.DispatcherScenario.IsCargoTank(t.PartId) && (notIts == null || !notIts.Contains(t.PartId))).ToList();
+                var have = cargo.Sum(t => t.Amount);
+                var room = own.Sum(t => Math.Max(0, t.MaxAmount - t.Amount));
+                var units = Math.Min(have, room);
+                if (units < 0.01) continue;
+                foreach (var t in cargo) t.Amount = Math.Max(0, t.Amount - units * t.Amount / have);
+                foreach (var t in own) t.Amount += units * Math.Max(0, t.MaxAmount - t.Amount) / room;
+            }
+        }
+
+        /// <summary>
         /// Burns the fuel for <paramref name="deltaV"/> m/s with <paramref name="engine"/> (rocket equation), taking it
         /// from every tank in proportion to what each holds. When there isn't enough, burns what there is. Returns the
         /// Δv actually got and says what it used.
@@ -1071,9 +1092,10 @@ namespace KspFlightPlanner.Traffic
             {
                 var take = want[i] * share;
                 if (!tanks.TryGetValue(engine.Propellants[i].Key, out var list)) continue;
-                var have = list.Sum(t => t.Amount);
-                foreach (var t in list)
-                    t.Amount = have <= 0 ? 0 : Math.Max(0, t.Amount - take * t.Amount / have);
+                // Cargo tanks first (docs/VESSELS.md "Cargo tanks"): its engine tanks stay full while there's cargo to burn.
+                var left = list.Select(t => t.Amount).ToArray();
+                Refueler.FuelPick.DrawCargoFirst(left, list.Select(t => Dispatcher.DispatcherScenario.IsCargoTank(t.PartId)).ToArray(), take);
+                for (var k = 0; k < list.Count; k++) list[k].Amount = left[k];
                 parts.Add(take.ToString("0.#") + " " + engine.Propellants[i].Key);
             }
             used = string.Join(", ", parts.ToArray());
