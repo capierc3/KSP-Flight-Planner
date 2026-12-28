@@ -12,6 +12,12 @@ namespace KspFlightPlanner.Refueler
         internal PartResource Live;
         internal ProtoPartResourceSnapshot Saved;
 
+        /// <summary>The part it's in (persistent id).</summary>
+        internal uint PartId;
+
+        /// <summary>Ticked in the planner as carrying cargo, not the craft's own fuel.</summary>
+        internal bool IsCargo => Dispatcher.DispatcherScenario.IsCargoTank(PartId);
+
         internal string Name => Live != null ? Live.resourceName : Saved.resourceName;
         internal bool Flow => Live != null ? Live.flowState : Saved.flowState;
         internal double Max => Live != null ? Live.maxAmount : Saved.maxAmount;
@@ -73,12 +79,15 @@ namespace KspFlightPlanner.Refueler
             var tanks = new List<FuelTank>();
             foreach (var p in Parts)
                 foreach (var r in p.Resources)
-                    if (r.flowState) tanks.Add(new FuelTank { Live = r });
+                    if (r.flowState) tanks.Add(new FuelTank { Live = r, PartId = p.persistentId });
             foreach (var pp in Saved)
                 foreach (var r in pp.resources)
-                    if (r.flowState) tanks.Add(new FuelTank { Saved = r });
+                    if (r.flowState) tanks.Add(new FuelTank { Saved = r, PartId = pp.persistentId });
             return tanks;
         }
+
+        /// <summary>Those a pump job is about.</summary>
+        internal List<FuelTank> Tanks(FuelPick pick) => pick.IsAll ? Tanks() : Tanks().Where(t => pick.Takes(t.Name, t.IsCargo)).ToList();
 
         /// <summary>The Δv it can still make on its own, from its own parts (Ships.DeltaVLeft, docs/MATH.md §10.2).</summary>
         internal double DeltaV() => Parts.Count > 0 ? Ships.DeltaVLeft(Parts, out _) : Ships.DeltaVLeft(Saved, out _);

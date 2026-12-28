@@ -20,6 +20,18 @@ public sealed class VesselProfileTests : IDisposable
     }
 
     [Fact]
+    public void Cargo_tanks_are_kept_with_the_ship()
+    {
+        var repo = new VesselProfileRepository(_db);
+        repo.SaveCargoTanks("a", "OST-02", ["11", "12"]);
+        repo.SaveText("a", "OST-02", "Tug", null);
+        Assert.Equal(["11", "12"], repo.GetAll().Single().CargoTanks!);
+        repo.SaveText("a", "OST-02", null, null);
+        repo.SaveCargoTanks("a", "OST-02", []);
+        Assert.Empty(repo.GetAll());
+    }
+
+    [Fact]
     public void Text_and_picture_are_kept_apart_and_an_empty_profile_goes()
     {
         var repo = new VesselProfileRepository(_db);

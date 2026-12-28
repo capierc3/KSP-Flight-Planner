@@ -10,10 +10,11 @@ namespace KspFlightPlanner.Core.Dispatch;
 /// </summary>
 public sealed record AutomationSheet(string Stamp, IReadOnlyList<string> Lines)
 {
-    /// <summary>Lines: AUTO, id, name, repeats (1/0), asks before trips (1/0), then its steps: STEP, job, craft id, craft name, place id, place name, settings ("key=value;key=value"), and when it's done ("", "if=kind:value", "same" or "else").</summary>
-    public static AutomationSheet Of(IEnumerable<Automation> automations)
+    /// <summary>Lines: CARGO, the cargo tanks' part ids (persistent, comma-separated), when there are any; then for each automation AUTO, id, name, repeats (1/0), asks before trips (1/0), then its steps: STEP, job, craft id, craft name, place id, place name, settings ("key=value;key=value"), and when it's done ("", "if=kind:value", "same" or "else").</summary>
+    public static AutomationSheet Of(IEnumerable<Automation> automations, IEnumerable<string>? cargoTanks = null)
     {
         var lines = new List<string>();
+        if (cargoTanks?.Distinct().Order(StringComparer.Ordinal).ToList() is { Count: > 0 } cargo) lines.Add("CARGO\t" + string.Join(',', cargo));
         foreach (var a in automations.OrderBy(a => a.Id))
         {
             lines.Add(string.Join('\t', "AUTO", a.Id.ToString(CultureInfo.InvariantCulture), JobSheet.Clean(a.Name), a.Repeats ? "1" : "0", a.AskBeforeTrips ? "1" : "0"));
@@ -45,4 +46,10 @@ public static class StepSettings
 
     /// <summary>Refuel to the ship: the monopropellant (units) it must have before it's done.</summary>
     public const string NeedMono = "needMono";
+
+    /// <summary>Refuel: which fuels ("lf,ox,mono") and which of the ship's tanks (<see cref="FuelPick"/>); left out for all of them.</summary>
+    public const string Fuels = "fuels", Tanks = "tanks";
+
+    /// <summary>Refuel to the station: <see cref="GoOn"/> when a full station ends the step; left out, it waits for room.</summary>
+    public const string IfFull = "ifFull", GoOn = "go-on";
 }

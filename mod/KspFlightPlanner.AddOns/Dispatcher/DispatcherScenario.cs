@@ -62,6 +62,9 @@ namespace KspFlightPlanner.Dispatcher
         internal static DispatcherScenario Instance { get; private set; }
 
         internal AutoBook Book = new AutoBook();
+
+        /// <summary>A part ticked in the planner as a cargo tank.</summary>
+        internal static bool IsCargoTank(uint partId) => Instance != null && Instance.Book.CargoTanks.Contains(partId);
         internal readonly List<RunState> Runs = new List<RunState>();
         private readonly Dictionary<long, RunNow> _now = new Dictionary<long, RunNow>();
 
@@ -441,7 +444,7 @@ namespace KspFlightPlanner.Dispatcher
             try
             {
                 return pump.Forecast(place.persistentId, craft.Piece, ActionOf(step) == "unload", step.Number("keepDv", 0), step.Number("keepMono", 0),
-                    LandingPad.Pads.All().Any(p => p.BaseId == place.persistentId));
+                    LandingPad.Pads.All().Any(p => p.BaseId == place.persistentId), FuelPick.Of(step));
             }
             catch (Exception e)
             {
@@ -515,12 +518,13 @@ namespace KspFlightPlanner.Dispatcher
             Tell(auto, run, RunLogic.Merge(run, v.Alerts, seen.Now));
             var pump = RefuelerScenario.Instance;
             var job = piece == null ? null : pump?.JobAt(place.persistentId, piece.Name);
+            if (job != null && job.Pick.Key != FuelPick.Of(step).Key) job = null; // another step's, or one by hand: replaced when this one starts
             if (job != null && action == "fill" && !job.Unload) job.NeedMono = step.Number("needMono", RunLogic.DefaultMono);
             Reckon(auto, run, now, seen, action, job);
             switch (v.Act)
             {
                 case RunAct.StartPump when pump != null:
-                    pump.Start(place.persistentId, place.vesselName, piece.Name, action == "unload", step.Number("keepDv", 0), step.Number("keepMono", 0), piece.OnPad);
+                    pump.Start(place.persistentId, place.vesselName, piece.Name, action == "unload", step.Number("keepDv", 0), step.Number("keepMono", 0), piece.OnPad, FuelPick.Of(step));
                     break;
                 case RunAct.StopPump when pump != null:
                     pump.Stop(place.persistentId, piece.Name, "Done: the Dispatcher goes on.");
@@ -612,13 +616,19 @@ namespace KspFlightPlanner.Dispatcher
             seen.Where = craft.Docked ? "docked at " + v.vesselName : v.LandedOrSplashed ? "on the ground on " + body : "in space near " + body;
 
             var tanks = craft.Piece.Tanks();
-            double Share(string resource)
+            var pick = FuelPick.Of(step);
+            var picked = craft.Piece.Tanks(pick);
+            double Share(IList<FuelTank> of, string resource, double none)
             {
-                FuelTransfer.Totals(tanks, resource, out var amount, out var max);
-                return max > 0 ? amount / max : 1;
+                FuelTransfer.Totals(of, resource, out var amount, out var max);
+                return max > 0 ? amount / max : none;
             }
-            seen.LiquidShare = Share("LiquidFuel");
-            seen.OxidizerShare = Share("Oxidizer");
+            seen.LiquidShare = Share(picked, "LiquidFuel", 1);
+            seen.OxidizerShare = Share(picked, "Oxidizer", 1);
+            seen.PickedMonoShare = Share(picked, "MonoPropellant", 1);
+            seen.PickedT = picked.Sum(t => t.Amount * FuelTransfer.Density(t.Name));
+            var cargo = tanks.Where(t => t.IsCargo).ToList();
+            seen.CargoShare = FuelTransfer.Resources.Max(r => Share(cargo, r, 0));
             FuelTransfer.Totals(tanks, "MonoPropellant", out seen.Mono, out seen.MonoMax);
             seen.FuelT = tanks.Sum(t => t.Amount * FuelTransfer.Density(t.Name));
             seen.DeltaV = craft.Piece.DeltaV();
@@ -628,14 +638,14 @@ namespace KspFlightPlanner.Dispatcher
                 seen.TripWhyNot = KerbinResources.JobDesk.WhyNot(step.JobId, place.persistentId, craft.Name, true);
             }
             if (step.IfKind == "debris" || action == "sweep" && seen.Trip != TripState.Active) seen.Debris = DebrisFor(v).Count;
-            else if (seen.AtPlace) piece = LookPump(seen, craft, place, action == "unload");
+            else if (seen.AtPlace) piece = LookPump(seen, craft, place, action == "unload", pick.Key);
             return seen;
         }
 
         /// <summary>From where braking is planned to touchdown (s), about.</summary>
         private const double BrakingS = 180;
 
-        private static StackPiece LookPump(Seen seen, FoundCraft craft, Vessel place, bool unload)
+        private static StackPiece LookPump(Seen seen, FoundCraft craft, Vessel place, bool unload, string pick)
         {
             var pump = RefuelerScenario.Instance;
             var id = place.persistentId;
@@ -650,11 +660,12 @@ namespace KspFlightPlanner.Dispatcher
             }
             seen.CountsAsStation = piece.IsStation;
             var job = pump.JobAt(id, piece.Name);
-            seen.Pumping = job != null && job.Unload == unload;
+            if (job != null && (job.Unload != unload || job.Pick.Key != pick)) job = null; // not this step's: replaced when it starts
+            seen.Pumping = job != null;
             seen.PumpWaiting = job?.Waiting;
             seen.PumpDoing = job?.Doing ?? "";
             if (!seen.Pumping) seen.PumpWhyNot = pump.WhyNot(id, piece, unload);
-            var end = pump.EndedAt(id).LastOrDefault(e => e.Craft == piece.Name && e.Unload == unload);
+            var end = pump.EndedAt(id).LastOrDefault(e => e.Craft == piece.Name && e.Unload == unload && e.Pick == pick);
             if (end != null)
             {
                 seen.PumpEnd = end.Result.ToString();

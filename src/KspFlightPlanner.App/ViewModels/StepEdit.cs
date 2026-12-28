@@ -9,6 +9,12 @@ public sealed record WhenChoice(string When, string Text)
     public override string ToString() => Text;
 }
 
+/// <summary>Which of the ship's tanks a Refuel uses.</summary>
+public sealed record TankChoice(string Tanks, string Text)
+{
+    public override string ToString() => Text;
+}
+
 /// <summary>What an If looks at.</summary>
 public sealed record IfChoice(string Kind, string Text, string Unit)
 {
@@ -27,6 +33,8 @@ public sealed class StepEdit : ObservableObject
     private WhenChoice _when = Whens[0];
     private IfChoice _if = Ifs[0];
     private string _value = "500", _needMono = "70", _keepDv = "400", _keepMono = "70", _alert = "", _check = "", _level = "";
+    private bool _liquid = true, _oxidizer = true, _mono = true, _goOn;
+    private TankChoice _tanks = TankChoices[0];
     private int _index;
 
     public StepEdit(DispatcherViewModel owner, DispatchJob? job)
@@ -36,6 +44,8 @@ public sealed class StepEdit : ObservableObject
     }
 
     public static IReadOnlyList<WhenChoice> Whens { get; } = [new(StepIf.Always, "Always"), new(StepIf.If, "If"), new(StepIf.Same, "Under the same If"), new(StepIf.Else, "Otherwise")];
+    public static IReadOnlyList<TankChoice> TankChoices { get; } =
+        [new(FuelPick.AnyTank, "all the ship's tanks"), new(FuelPick.Engine, "its engine tanks (not cargo)"), new(FuelPick.Cargo, "its cargo tanks")];
     public static IReadOnlyList<IfChoice> Ifs { get; } = StepIf.Kinds.Select(k => new IfChoice(k.Kind, k.Text, k.Unit)).ToList();
 
     public int Index { get => _index; set { if (SetProperty(ref _index, value)) OnPropertyChanged(nameof(Number)); } }
@@ -53,6 +63,23 @@ public sealed class StepEdit : ObservableObject
     public bool FillsShip => IsRefuel && _to is { IsPlace: false };
     public bool FillsPlace => IsRefuel && _to is { IsPlace: true };
 
+    /// <summary>The fuels it moves, and the ship's tanks they go into or come out of (docs/DISPATCHER.md "What a Refuel moves").</summary>
+    public bool MovesLiquid { get => _liquid; set { if (Set(ref _liquid, value)) Shape(); } }
+    public bool MovesOxidizer { get => _oxidizer; set { if (Set(ref _oxidizer, value)) Shape(); } }
+    public bool MovesMono { get => _mono; set { if (Set(ref _mono, value)) Shape(); } }
+    public TankChoice Tanks { get => _tanks; set { if (value is not null && Set(ref _tanks, value)) Shape(); } }
+
+    /// <summary>A full station ends the step, in place of waiting there for room.</summary>
+    public bool GoesOnIfFull { get => _goOn; set => Set(ref _goOn, value); }
+    private FuelPick Pick => new(_liquid, _oxidizer, _mono, _tanks.Tanks);
+    private bool CargoOnly => _tanks.Tanks == FuelPick.Cargo;
+
+    /// <summary>The number boxes that count for what it moves: cargo tanks are filled and emptied whole.</summary>
+    public bool AsksMono => FillsShip && _mono && !CargoOnly;
+    public string AsksMonoText => _liquid || _oxidizer ? "Till full, with at least" : "Till it has at least";
+    public bool KeepsDv => FillsPlace && (_liquid || _oxidizer) && !CargoOnly;
+    public bool KeepsMono => FillsPlace && _mono && !CargoOnly;
+
     public DispatchChoice? Ship { get => _ship; set => Set(ref _ship, value); }
 
     /// <summary>Where a Rendezvous goes, and a Land at: two, as each has its own list to pick from.</summary>
@@ -65,7 +92,12 @@ public sealed class StepEdit : ObservableObject
     public string KeepMono { get => _keepMono; set => Set(ref _keepMono, value); }
 
     public WhenChoice When { get => _when; set { if (value is not null && Set(ref _when, value)) Shape(); } }
-    public IfChoice If { get => _if; set { if (value is not null && Set(ref _if, value)) Shape(); } }
+    public IfChoice If { get => _if; set
+    {
+        if (value is null || !Set(ref _if, value)) return;
+        if (value.Kind == StepIf.CargoOver && Num(Value) is null or >= 100) Value = "80";
+        Shape();
+    } }
     public string Value { get => _value; set => Set(ref _value, value); }
     public bool HasIf => _when.When == StepIf.If;
     public bool HasValue => HasIf && _if.Unit.Length > 0;
@@ -93,7 +125,7 @@ public sealed class StepEdit : ObservableObject
 
     private void Shape()
     {
-        foreach (var n in new[] { nameof(IsRefuel), nameof(HasShip), nameof(IsRendezvous), nameof(IsLand), nameof(IsCleanUp), nameof(FillsShip), nameof(FillsPlace), nameof(HasIf), nameof(HasValue),
+        foreach (var n in new[] { nameof(IsRefuel), nameof(HasShip), nameof(IsRendezvous), nameof(IsLand), nameof(IsCleanUp), nameof(FillsShip), nameof(FillsPlace), nameof(AsksMono), nameof(AsksMonoText), nameof(KeepsDv), nameof(KeepsMono), nameof(HasIf), nameof(HasValue),
                      nameof(Unit), nameof(HasNoAlert), nameof(DefaultAlert) }) OnPropertyChanged(n);
     }
 
@@ -101,9 +133,9 @@ public sealed class StepEdit : ObservableObject
 
     /// <summary>A number box that can't be read, in words; null when they're all fine.</summary>
     public string? BadNumber =>
-        FillsShip && Num(NeedMono) is null ? "Enter the monopropellant it must have, in units."
-        : FillsPlace && Num(KeepDv) is null ? "Enter the Δv it keeps, in m/s."
-        : FillsPlace && Num(KeepMono) is null ? "Enter the monopropellant it keeps, in units."
+        AsksMono && Num(NeedMono) is null ? "Enter the monopropellant it must have, in units."
+        : KeepsDv && Num(KeepDv) is null ? "Enter the Δv it keeps, in m/s."
+        : KeepsMono && Num(KeepMono) is null ? "Enter the monopropellant it keeps, in units."
         : HasValue && Num(Value) is null ? "Enter a number for the If." : null;
 
     public AutomationStep ToStep()
@@ -123,8 +155,14 @@ public sealed class StepEdit : ObservableObject
                 _ => (null, null),
             };
             settings[StepSettings.To] = FillsPlace ? StepSettings.ToPlace : StepSettings.ToShip;
-            if (FillsPlace) { Put(StepSettings.KeepDv, KeepDv); Put(StepSettings.KeepMono, KeepMono); }
-            else Put(StepSettings.NeedMono, NeedMono);
+            Pick.Put(settings);
+            if (FillsPlace)
+            {
+                Put(StepSettings.KeepDv, KeepsDv ? KeepDv : "0");
+                Put(StepSettings.KeepMono, KeepsMono ? KeepMono : "0");
+                if (GoesOnIfFull) settings[StepSettings.IfFull] = StepSettings.GoOn;
+            }
+            else Put(StepSettings.NeedMono, AsksMono ? NeedMono : "0");
         }
         if (IsLand && place?.Pad.Length > 0) settings[StepSettings.Pad] = place.Pad;
         if (Alert.Trim().Length > 0) settings[StepSettings.Alert] = Alert.Trim();
@@ -143,6 +181,10 @@ public sealed class StepEdit : ObservableObject
         if (IsLand) _pad = at;
         if (IsRefuel) (_from, _to) = s.Settings.GetValueOrDefault(StepSettings.To) == StepSettings.ToPlace ? (_ship, at) : (at, _ship);
         (_needMono, _keepDv, _keepMono) = (Shown(StepSettings.NeedMono, "70"), Shown(StepSettings.KeepDv, "400"), Shown(StepSettings.KeepMono, "70"));
+        var pick = FuelPick.Of(s);
+        (_liquid, _oxidizer, _mono) = (pick.Liquid, pick.Oxidizer, pick.Mono);
+        _tanks = TankChoices.FirstOrDefault(t => t.Tanks == pick.Tanks) ?? TankChoices[0];
+        _goOn = s.Settings.GetValueOrDefault(StepSettings.IfFull) == StepSettings.GoOn;
         _alert = s.Settings.GetValueOrDefault(StepSettings.Alert) ?? "";
         var when = StepIf.Of(s);
         _when = Whens.First(w => w.When == when.When);

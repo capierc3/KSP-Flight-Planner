@@ -68,13 +68,14 @@ public sealed record StepIf(string When, string Kind = "", double Value = 0)
     public const string Always = "", If = "if", Same = "same", Else = "else";
 
     /// <summary>What an If can look at; the add-on's RunLogic.Holds knows the same.</summary>
-    public const string DvOver = "dv-over", DvUnder = "dv-under", MonoOver = "mono-over", MonoUnder = "mono-under", PadFree = "pad-free", Debris = "debris";
+    public const string DvOver = "dv-over", DvUnder = "dv-under", MonoOver = "mono-over", MonoUnder = "mono-under", PadFree = "pad-free", Debris = "debris", CargoOver = "cargo-over";
 
     /// <summary>Each kind, in words, and the unit of its number ("" for none).</summary>
     public static readonly IReadOnlyList<(string Kind, string Text, string Unit)> Kinds =
     [
         (DvOver, "the ship has over", "m/s"), (DvUnder, "the ship has under", "m/s"),
         (MonoOver, "the ship has mono over", "units"), (MonoUnder, "the ship has mono under", "units"),
+        (CargoOver, "the cargo tanks are over", "% full"),
         (PadFree, "the pad is free", ""), (Debris, "there's debris to clean up", ""),
     ];
 
@@ -90,7 +91,7 @@ public sealed record StepIf(string When, string Kind = "", double Value = 0)
     /// <summary>"If the ship has under 500 m/s", "Under the same If", "Otherwise"; "" for always.</summary>
     public string Text => When switch
     {
-        If when Kinds.FirstOrDefault(k => k.Kind == Kind) is { Text: not null } k => "If " + k.Text + (k.Unit.Length > 0 ? $" {Value.ToString("0.###", CultureInfo.CurrentCulture)} {k.Unit}" : ""),
+        If when Kinds.FirstOrDefault(k => k.Kind == Kind) is { Text: not null } k => "If " + k.Text + (k.Unit.Length > 0 ? $" {Value.ToString("0.###", CultureInfo.CurrentCulture)}{(k.Unit[0] == '%' ? "" : " ")}{k.Unit}" : ""),
         If => "If " + Kind,
         Same => "Under the same If",
         Else => "Otherwise",

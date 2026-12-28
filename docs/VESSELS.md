@@ -278,6 +278,14 @@ SetMark(name, mark)        1 station tank, 0 craft, -1 back to the rule
 `vesselId` is the save id (pid). The stack is found loaded, on rails or only in the save (at the space centre). The app
 reads the answer with `RefuelStack.Parse` (tested in `RefuelStackTests`).
 
+## Cargo tanks
+
+On a ship's page (not a station's or a base's), tick the tanks whose fuel is **cargo**: fuel it collects or delivers, not its own. Tanks of the same part holding the same fuels are one row. The add-on gets the list with the automations, so it's known with the planner closed.
+
+- **Refuel steps** can fill or empty them apart from the engine tanks ([DISPATCHER.md "What a Refuel moves"](DISPATCHER.md#what-a-refuel-moves)).
+- **Clean up debris** takes every fuel they hold, not just what the engine burns. The engine tanks are topped up first. On rails, oxidizer and the like are left behind if the weight would keep the ship from climbing back. The planner's own sweep plan counts only what the engine burns.
+- **Background trips** burn their fuel first, so the engine tanks stay full while there's cargo to burn. When KSP flies the burn, the engine tanks are topped up from them once it ends.
+
 ## Relay groups
 
 In the fleet list, relays flying together sit under one **relay group** row ("◎ MinLink · Relay group · 3 relays ·
@@ -337,7 +345,7 @@ Picking the row opens the **group page**:
 
 ## Storage
 
-The `vessel_profiles` table, one row per save and vessel: role, notes, picture and the picture's file name. It's keyed by
+The `vessel_profiles` table, one row per save and vessel: role, notes, picture and the picture's file name, landing spots and cargo tanks. It's keyed by
 the vessel's save id (`pid`). The vessel's name is kept too, because KSP makes a new vessel with a new id on undocking.
 When a profile's vessel is gone from the save and exactly one vessel now has its name (and no profile of its own), the
 profile moves to that vessel. A profile with nothing left in it is deleted. It's carried over when the database is

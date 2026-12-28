@@ -495,6 +495,7 @@ internal static class Migrations
             image_name    TEXT,
             design_path   TEXT,               -- the saved design it was built from, linked by hand (docs/DESIGNS.md)
             landing_spots TEXT,               -- a base's landing pads, one per line: name, latitude, longitude (tabs; degrees)
+            cargo_tanks   TEXT,               -- the parts that carry cargo, not its own fuel: persistent ids, comma-separated (docs/VESSELS.md "Cargo tanks")
             updated_utc   TEXT NOT NULL,
             PRIMARY KEY (ksp_save, vessel_id)
         );

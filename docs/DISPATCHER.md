@@ -108,7 +108,7 @@ Each step is done **Always**, or by an If:
 
 | Choice | The step is done |
 |---|---|
-| **If** | when it holds as its turn comes: the ship has over or under so much Δv or monopropellant, a pad is free, there's debris to clean up |
+| **If** | when it holds as its turn comes: the ship has over or under so much Δv or monopropellant, a pad is free, there's debris to clean up, the cargo tanks are over so many % full |
 | **Under the same If** | when the If above it held |
 | **Otherwise** | when the If above it didn't |
 
@@ -131,6 +131,28 @@ A sweeper gets fuel from the debris but hardly ever monopropellant, so its trips
 ```
 
 A Refuel is done once the fuel is full and the monopropellant is at its "at least". So that has to be more than the number that sends the ship there, or it could leave with none taken on; the editor warns of it.
+
+### What a Refuel moves
+
+A Refuel moves every fuel, in or out of all the ship's tanks, unless the step says otherwise:
+
+- **Move:** liquid fuel, oxidizer and monopropellant, ticked one by one.
+- **Tanks:** all the ship's tanks, its **engine tanks** (all but the cargo tanks, monopropellant tanks included), or its **cargo tanks**, ticked on the ship's page ([VESSELS.md "Cargo tanks"](VESSELS.md#cargo-tanks)). The station's side is always its own tanks.
+- **Till it's done:** a fill ends with each chosen fuel full, and the monopropellant at its "at least". Cargo tanks are filled and emptied whole, so they ask for no numbers.
+- **Carry on if the station is full:** it hands over what there's room for and goes on. Off, it waits there and alerts.
+
+**The cargo tanks are over X% full** goes by the fuel they have most of: once the oxidizer is full, no more comes in, however much room there is for liquid fuel.
+
+A tug whose nuclear engines have liquid-only tanks, and that collects debris fuel in the others:
+
+```
+1  Always                          Clean up debris   Ship OST-02
+2  If the ship has mono under 100  Rendezvous        Ship OST-02           Target Kerb Station
+3  Under the same If               Refuel            From OST-02           To Kerb Station   cargo tanks; carry on if it's full
+4  Under the same If               Refuel            From Kerb Station     To OST-02         liquid fuel and mono, engine tanks, at least 350 mono
+```
+
+With **carry on** and an If on the cargo together, a station that stays full is flown to again after every piece.
 
 When no step's If holds, it waits and looks again. **We're here** does the step whatever its If says.
 
@@ -287,6 +309,7 @@ A blocked step has no time, and nor do the trips after it.
 | `Core/Dispatch/AutomationCheck.cs`, `App/Services/AutomationChecker.cs` | The check (`AutomationCheckTests`), and the save as it sees it |
 | `Core/Dispatch/TripDesk.cs` (`Sweep`) | The best piece of debris the fuel allows |
 | `mod/…/Dispatcher/RunLogic.cs` (`Enter`, `Holds`, `Sweep`, `OwnWords`) | Ifs, clean-ups and alert text in the runner |
+| `Core/Dispatch/FuelPick.cs`, `mod/…/Refueler/FuelPick.cs` | What a Refuel moves, on both sides (`FuelPickTests`) |
 | `App/ViewModels/StepEdit.cs`, `DispatcherViewModel.cs` | The editor |
 
 *Fill* and *Unload* became one *Refuel*, and *Dock* as a step became *Rendezvous*. Rebuilding the database rewrites saved automations and rules to match.

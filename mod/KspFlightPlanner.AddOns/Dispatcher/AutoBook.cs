@@ -61,6 +61,8 @@ namespace KspFlightPlanner.Dispatcher
     internal sealed class AutoBook
     {
         internal string Stamp = "";
+        /// <summary>The parts (persistent ids) of every ship that are cargo tanks: fuel it carries, not its own. docs/VESSELS.md "Cargo tanks".</summary>
+        internal readonly HashSet<uint> CargoTanks = new HashSet<uint>();
         internal readonly List<AutoEntry> Automations = new List<AutoEntry>();
 
         /// <summary>The lines it was read from: kept in the save as they are.</summary>
@@ -82,6 +84,11 @@ namespace KspFlightPlanner.Dispatcher
                     var step = new AutoStep { JobId = f[1], CraftPart = part, CraftName = f[3], PlaceId = place, PlaceName = f[5], Settings = f[6] };
                     if (f.Length > 7) step.ReadWhen(f[7]);
                     book.Automations[book.Automations.Count - 1].Steps.Add(step);
+                }
+                else if (f[0] == "CARGO" && f.Length >= 2)
+                {
+                    foreach (var tank in f[1].Split(','))
+                        if (uint.TryParse(tank, NumberStyles.Integer, CultureInfo.InvariantCulture, out var cargo)) book.CargoTanks.Add(cargo);
                 }
                 else return null;
                 book.Lines.Add(line);

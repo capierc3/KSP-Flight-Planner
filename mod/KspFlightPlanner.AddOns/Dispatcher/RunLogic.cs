@@ -119,6 +119,12 @@ namespace KspFlightPlanner.Dispatcher
         /// <summary>How full it is (0–1; 1 with no tank for it), its monopropellant and room for it (units), its fuel (t) and Δv (m/s).</summary>
         internal double LiquidShare = 1, OxidizerShare = 1, Mono, MonoMax, FuelT, DeltaV;
 
+        /// <summary>What the step moves (FuelPick): the shares above are of its tanks; how full they are of monopropellant, and the fuel in them (t).</summary>
+        internal double PickedMonoShare = 1, PickedT;
+
+        /// <summary>How full the cargo tanks are of the fuel they have most of (0–1): with oxidizer full, no more comes in whatever room there is for the rest.</summary>
+        internal double CargoShare;
+
         internal bool Pumping;
 
         /// <summary>Why the pump under way is waiting (a rule of Kerbal Resources), or why one can't start; null when it's fine.</summary>
@@ -232,6 +238,7 @@ namespace KspFlightPlanner.Dispatcher
                 case "mono-under": return s.Mono < step.IfValue;
                 case "pad-free": return s.FreePad != null || s.AtPlace && s.OnPad;
                 case "debris": return s.Debris > 0;
+                case "cargo-over": return s.CargoShare * 100 > step.IfValue;
                 default: return false;
             }
         }
@@ -380,9 +387,11 @@ namespace KspFlightPlanner.Dispatcher
         private static Verdict Fill(Verdict v, AutoStep step, RunState run, Seen s)
         {
             if (NotThere(v, step, s) is Verdict no) return no;
+            var pick = Refueler.FuelPick.Of(step);
             var mono = Math.Min(step.Number("needMono", DefaultMono), s.MonoMax * FullShare);
+            var hasMono = !pick.Fuel("MonoPropellant") || (pick.IsCargo ? s.PickedMonoShare >= FullShare : s.Mono >= mono);
             var ended = s.PumpEnd == "Full" && s.PumpEndUt >= run.StepUt;
-            if (ended || s.LiquidShare >= FullShare && s.OxidizerShare >= FullShare && s.Mono >= mono) return Done(v, s);
+            if (ended || s.LiquidShare >= FullShare && s.OxidizerShare >= FullShare && hasMono) return Done(v, s);
 
             // The base is watched while it fills (the Job Make fuel): slow is worth knowing, stopped blocks.
             if (s.OnPad && s.BaseProblems.Count > 0)
@@ -405,7 +414,11 @@ namespace KspFlightPlanner.Dispatcher
             else if (s.Now - run.FuelUt > StalledS)
                 return Block(v, "stalled", "No fuel has reached " + step.CraftName + " for over an hour.", "Check " + step.PlaceName + "'s drills, converters, ore and power.");
             v.State = StepState.Working;
-            v.Text = "liquid fuel " + Percent(s.LiquidShare) + ", oxidizer " + Percent(s.OxidizerShare) + ", monopropellant " + s.Mono.ToString("0") + (s.PumpDoing.Length > 0 ? "; " + s.PumpDoing : "");
+            var fuels = new List<string>();
+            if (pick.Fuel("LiquidFuel")) fuels.Add("liquid fuel " + Percent(s.LiquidShare));
+            if (pick.Fuel("Oxidizer")) fuels.Add("oxidizer " + Percent(s.OxidizerShare));
+            if (pick.Fuel("MonoPropellant")) fuels.Add("monopropellant " + s.Mono.ToString("0"));
+            v.Text = (pick.Tanks.Length == 0 ? "" : pick.IsCargo ? "cargo tanks: " : "engine tanks: ") + string.Join(", ", fuels.ToArray()) + (s.PumpDoing.Length > 0 ? "; " + s.PumpDoing : "");
             return v;
         }
 
@@ -416,7 +429,10 @@ namespace KspFlightPlanner.Dispatcher
             if (NotThere(v, step, s) is Verdict no) return no;
             var dv = step.Number("keepDv", 0);
             var mono = step.Number("keepMono", 0);
-            if (s.PumpEnd == "KeptReached" && s.PumpEndUt >= run.StepUt || !s.Pumping && s.DeltaV <= dv + 1 && s.Mono <= mono + 0.5) return Done(v, s);
+            var pick = Refueler.FuelPick.Of(step);
+            if (s.PumpEnd == "KeptReached" && s.PumpEndUt >= run.StepUt || !s.Pumping && (pick.IsAll ? s.DeltaV <= dv + 1 && s.Mono <= mono + 0.5 : s.PickedT <= 1e-3)) return Done(v, s);
+            // All there was room for has gone over, and the player would rather it went on than waited for more.
+            if (s.PumpEnd == "StationFull" && s.PumpEndUt >= run.StepUt && step.Text("ifFull") == "go-on") return Done(v, s);
             if (!s.Pumping)
             {
                 NotPumping(v, step, run, s);
@@ -424,7 +440,8 @@ namespace KspFlightPlanner.Dispatcher
             }
             if (s.PumpWaiting != null) return Block(v, "rule", s.PumpWaiting, "It carries on by itself once that's put right.");
             v.State = StepState.Working;
-            v.Text = s.DeltaV.ToString("0") + " m/s and " + s.Mono.ToString("0") + " monopropellant left; keeps " + dv.ToString("0") + " m/s and " + mono.ToString("0");
+            v.Text = !pick.IsAll ? (pick.IsCargo ? "cargo tanks: " : "") + (s.PickedT * 1000).ToString("N0") + " kg left to hand over"
+                : s.DeltaV.ToString("0") + " m/s and " + s.Mono.ToString("0") + " monopropellant left; keeps " + dv.ToString("0") + " m/s and " + mono.ToString("0");
             return v;
         }
 

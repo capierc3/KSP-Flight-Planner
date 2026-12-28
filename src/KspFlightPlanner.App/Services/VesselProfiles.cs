@@ -125,6 +125,16 @@ public sealed class VesselProfiles
         Changed?.Invoke(vessel.Id);
     }
 
+    /// <summary>The ship's cargo tanks (part persistent ids): fuel it carries, not its own. docs/VESSELS.md "Cargo tanks".</summary>
+    public IReadOnlyList<string> CargoTanksOf(SavedVessel vessel) => Of(vessel)?.CargoTanks ?? [];
+
+    public void SetCargoTanks(SavedVessel vessel, IReadOnlyList<string> partIds)
+    {
+        _repository.SaveCargoTanks(vessel.Id, vessel.Name, partIds);
+        Reload();
+        Changed?.Invoke(vessel.Id);
+    }
+
     /// <summary>
     /// Adds a pad to a base, named the next free letter ("Pad C"), unless one is already there (within 1 m). Returns its name.
     /// </summary>

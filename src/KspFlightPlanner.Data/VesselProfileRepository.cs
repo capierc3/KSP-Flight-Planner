@@ -8,10 +8,11 @@ namespace KspFlightPlanner.Data;
 /// (<see cref="VesselProfileRepository.GetImage"/>). <paramref name="VesselId"/> is the vessel's save id (pid);
 /// <paramref name="VesselName"/> its name when last stored. <paramref name="DesignPath"/>: the saved design (craft file) it
 /// was built from, linked by hand. <paramref name="LandingSpots"/>: a base's landing pads, where craft landing at it set
-/// down (docs/SURFACE-TRAFFIC.md "Landing spots").
+/// down (docs/SURFACE-TRAFFIC.md "Landing spots"). <paramref name="CargoTanks"/>: the parts (persistent ids) whose fuel is cargo
+/// (docs/VESSELS.md "Cargo tanks").
 /// </summary>
 public sealed record VesselProfile(string VesselId, string VesselName, string? Role, string? Notes, string? ImageName, bool HasImage, string? DesignPath = null,
-    IReadOnlyList<LandingSpot>? LandingSpots = null);
+    IReadOnlyList<LandingSpot>? LandingSpots = null, IReadOnlyList<string>? CargoTanks = null);
 
 /// <summary>One of a base's landing pads: its name ("Pad A") and where it is, degrees (north +, east +).</summary>
 public sealed record LandingSpot(string Name, double LatitudeDeg, double LongitudeDeg)
@@ -46,13 +47,14 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT vessel_id, vessel_name, role, notes, image_name, image IS NOT NULL, design_path, landing_spots
+            SELECT vessel_id, vessel_name, role, notes, image_name, image IS NOT NULL, design_path, landing_spots, cargo_tanks
             FROM vessel_profiles WHERE ksp_save = $save ORDER BY vessel_name;
             """;
         cmd.Parameters.AddWithValue("$save", save);
         using var r = cmd.ExecuteReader();
         var list = new List<VesselProfile>();
-        while (r.Read()) list.Add(new VesselProfile(r.GetString(0), r.GetString(1), Text(r, 2), Text(r, 3), Text(r, 4), r.GetBoolean(5), Text(r, 6), LandingSpot.Read(Text(r, 7))));
+        while (r.Read()) list.Add(new VesselProfile(r.GetString(0), r.GetString(1), Text(r, 2), Text(r, 3), Text(r, 4), r.GetBoolean(5), Text(r, 6), LandingSpot.Read(Text(r, 7)),
+            Text(r, 8)?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? []));
         return list;
     }
 
@@ -110,6 +112,17 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
             cmd.Parameters.AddWithValue("$spots", spots.Count == 0 ? DBNull.Value : LandingSpot.Write(spots));
         });
 
+    /// <summary>Stores which of a ship's parts are cargo tanks (empty for none), keeping the rest.</summary>
+    public void SaveCargoTanks(string vesselId, string vesselName, IReadOnlyList<string> partIds) =>
+        Upsert(vesselId, vesselName, "cargo_tanks = excluded.cargo_tanks", cmd =>
+        {
+            cmd.Parameters.AddWithValue("$role", DBNull.Value);
+            cmd.Parameters.AddWithValue("$notes", DBNull.Value);
+            cmd.Parameters.Add("$image", SqliteType.Blob).Value = DBNull.Value;
+            cmd.Parameters.AddWithValue("$image_name", DBNull.Value);
+            cmd.Parameters.AddWithValue("$cargo", partIds.Count == 0 ? DBNull.Value : string.Join(',', partIds));
+        });
+
     /// <summary>Gives a profile to another vessel id (its vessel came back under a new one). False if nothing moved.</summary>
     public bool MoveTo(string fromId, string toId)
     {
@@ -132,11 +145,11 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
         using var cmd = connection.CreateCommand();
         // A profile with nothing left in it goes.
         cmd.CommandText = $"""
-            INSERT INTO vessel_profiles (ksp_save, vessel_id, vessel_name, role, notes, image, image_name, design_path, landing_spots, updated_utc)
-            VALUES ($save, $id, $name, $role, $notes, $image, $image_name, $design, $spots, $utc)
+            INSERT INTO vessel_profiles (ksp_save, vessel_id, vessel_name, role, notes, image, image_name, design_path, landing_spots, cargo_tanks, updated_utc)
+            VALUES ($save, $id, $name, $role, $notes, $image, $image_name, $design, $spots, $cargo, $utc)
             ON CONFLICT (ksp_save, vessel_id) DO UPDATE SET vessel_name = excluded.vessel_name, updated_utc = excluded.updated_utc, {update};
             DELETE FROM vessel_profiles
-            WHERE ksp_save = $save AND vessel_id = $id AND role IS NULL AND notes IS NULL AND image IS NULL AND design_path IS NULL AND landing_spots IS NULL;
+            WHERE ksp_save = $save AND vessel_id = $id AND role IS NULL AND notes IS NULL AND image IS NULL AND design_path IS NULL AND landing_spots IS NULL AND cargo_tanks IS NULL;
             """;
         cmd.Parameters.AddWithValue("$save", save);
         cmd.Parameters.AddWithValue("$id", vesselId);
@@ -145,6 +158,7 @@ public sealed class VesselProfileRepository(PlannerDatabase database)
         bind(cmd);
         if (!cmd.Parameters.Contains("$design")) cmd.Parameters.AddWithValue("$design", DBNull.Value);
         if (!cmd.Parameters.Contains("$spots")) cmd.Parameters.AddWithValue("$spots", DBNull.Value);
+        if (!cmd.Parameters.Contains("$cargo")) cmd.Parameters.AddWithValue("$cargo", DBNull.Value);
         cmd.ExecuteNonQuery();
     }
 

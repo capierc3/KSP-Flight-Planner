@@ -115,18 +115,32 @@
                                                                    ToolTip="Picked afresh each time: Δv weighed against waiting, an hour counting as 5 m/s. Only debris round the body the ship is at." />
                                                     </StackPanel>
                                                 </WrapPanel>
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding FillsShip, Converter={StaticResource BoolToVisibility}}">
-                                                    <TextBlock Text="Till full, with at least" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                <WrapPanel Margin="0,0,0,2" Visibility="{Binding IsRefuel, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="Move" Style="{StaticResource Field}" Margin="0,0,6,4" />
+                                                    <CheckBox Content="Liquid fuel" IsChecked="{Binding MovesLiquid}" MinWidth="0" VerticalAlignment="Center" Margin="0,0,10,4" />
+                                                    <CheckBox Content="Oxidizer" IsChecked="{Binding MovesOxidizer}" MinWidth="0" VerticalAlignment="Center" Margin="0,0,10,4" />
+                                                    <CheckBox Content="Monopropellant" IsChecked="{Binding MovesMono}" MinWidth="0" VerticalAlignment="Center" Margin="0,0,10,4" />
+                                                    <TextBlock Text="Tanks" Style="{StaticResource Field}" Margin="4,0,6,4" />
+                                                    <ComboBox ItemsSource="{x:Static vm:StepEdit.TankChoices}" SelectedItem="{Binding Tanks}" Width="230" VerticalAlignment="Center" Margin="0,0,0,4" AutomationProperties.Name="Tanks"
+                                                              ToolTip="Which of the ship's tanks it fills or empties. Tick a ship's cargo tanks on its page in Vessels." />
+                                                </WrapPanel>
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding AsksMono, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="{Binding AsksMonoText}" Margin="0,0,6,0" VerticalAlignment="Center" />
                                                     <TextBox Text="{Binding NeedMono, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource MonoFont}" Width="64" VerticalAlignment="Center" AutomationProperties.Name="Monopropellant needed" />
                                                     <TextBlock Text="monopropellant" Margin="6,0" VerticalAlignment="Center" />
                                                 </StackPanel>
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding FillsPlace, Converter={StaticResource BoolToVisibility}}">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding KeepsDv, Converter={StaticResource BoolToVisibility}}">
                                                     <TextBlock Text="The ship keeps" Margin="0,0,6,0" VerticalAlignment="Center" />
                                                     <TextBox Text="{Binding KeepDv, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource MonoFont}" Width="64" VerticalAlignment="Center" AutomationProperties.Name="Δv kept" />
-                                                    <TextBlock Text="m/s and" Margin="6,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="m/s" Margin="6,0" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding KeepsMono, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="The ship keeps" Margin="0,0,6,0" VerticalAlignment="Center" />
                                                     <TextBox Text="{Binding KeepMono, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource MonoFont}" Width="64" VerticalAlignment="Center" AutomationProperties.Name="Monopropellant kept" />
                                                     <TextBlock Text="monopropellant" Margin="6,0" VerticalAlignment="Center" />
                                                 </StackPanel>
+                                                <CheckBox Content="Carry on if the station is full" IsChecked="{Binding GoesOnIfFull}" Margin="0,0,0,4" Visibility="{Binding FillsPlace, Converter={StaticResource BoolToVisibility}}"
+                                                          ToolTip="It hands over what there's room for and goes on to the next step. Off: it waits there and tells you." />
                                                 <DockPanel Margin="0,0,0,4" MaxWidth="640" HorizontalAlignment="Stretch">
                                                     <TextBlock Text="Alert" Style="{StaticResource Field}" Margin="0,0,6,0" ToolTip="What you're told when this step stops. Leave it empty for the Job's own alert." />
                                                     <Grid>

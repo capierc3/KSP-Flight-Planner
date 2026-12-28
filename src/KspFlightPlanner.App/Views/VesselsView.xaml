@@ -467,6 +467,22 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
+                            <!-- Editing: which tanks carry cargo (docs/VESSELS.md "Cargo tanks") -->
+                            <StackPanel Margin="0,10,0,0" Style="{StaticResource EditOnly}" IsEnabled="{Binding CanEditProfile}"
+                                        Visibility="{Binding HasTanks, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="Cargo tanks" Style="{StaticResource Label}" Margin="0"
+                                           ToolTip="Tick the tanks that carry fuel to hand over or that a debris clean-up fills. Automations can fill or empty them apart from the ship's own, and background trips burn their fuel first." />
+                                <ItemsControl ItemsSource="{Binding CargoTanks}" Margin="0,2,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <WrapPanel Margin="0,2,0,0">
+                                                <CheckBox Content="{Binding Name}" IsChecked="{Binding IsCargo}" MinWidth="230" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Holds}" FontFamily="Cascadia Mono, Consolas" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
+                                            </WrapPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                             <!-- In the report image: the notes as text -->
                             <Border Margin="0,14,0,0" Padding="10,0,0,0" BorderThickness="2,0,0,0" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
                                     Style="{StaticResource SnapshotOnly}">

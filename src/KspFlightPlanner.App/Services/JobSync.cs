@@ -15,15 +15,17 @@ public sealed class JobSync
 
     private readonly JobRepository _jobs;
     private readonly AutomationRepository _automations;
+    private readonly VesselProfileRepository _profiles;
     private readonly SaveSync _sync;
     private readonly KspLink _link;
     private DateTime _askedAt;
     private bool _busy;
 
-    public JobSync(JobRepository jobs, AutomationRepository automations, SaveSync sync, KspLink link)
+    public JobSync(JobRepository jobs, AutomationRepository automations, VesselProfileRepository profiles, SaveSync sync, KspLink link)
     {
         _jobs = jobs;
         _automations = automations;
+        _profiles = profiles;
         _sync = sync;
         _link = link;
         link.GameUpdated += OnGameUpdated;
@@ -43,7 +45,7 @@ public sealed class JobSync
             var sheet = _jobs.GetSheet();
             if (stamp != sheet.Stamp) await _link.SendJobsAsync(sheet);
             if (await _link.AutomationsStampAsync() is not { } had) return;
-            var automations = AutomationSheet.Of(_automations.GetAll());
+            var automations = AutomationSheet.Of(_automations.GetAll(), _profiles.GetAll().SelectMany(p => p.CargoTanks ?? []));
             if (had != automations.Stamp) await _link.SendAutomationsAsync(automations);
         }
         catch (Exception)

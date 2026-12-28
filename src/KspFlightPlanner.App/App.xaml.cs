@@ -58,7 +58,7 @@ public partial class App : Application
             _ = new RouteWatch(sync, link);
             // The game's copy of the Jobs and who they need (docs/DISPATCHER.md).
             var automations = new AutomationRepository(database);
-            var jobSync = new JobSync(new JobRepository(database), automations, sync, link);
+            var jobSync = new JobSync(new JobRepository(database), automations, new VesselProfileRepository(database), sync, link);
             // Running automations: how they're going, and the trips they ask for.
             var dispatch = new DispatchWatch(sync, link, rotation);
             var mission = new MissionBuilderViewModel(maps, locations, events, designs, bodies, missions, settings, sync, bakes, flights);
@@ -130,7 +130,7 @@ public partial class App : Application
                 Asteroids = new AsteroidsViewModel(sync, designs, () => mission.LaunchToLowOrbitDv),
                 Crew = crew,
                 KerbinResources = new KerbinResourcesViewModel(sync, crew),
-                Dispatcher = new DispatcherViewModel(automations, new JobRepository(database), sync, link, dispatch, jobSync, new AutomationChecker(sync, rotation, new JobRepository(database))),
+                Dispatcher = new DispatcherViewModel(automations, new JobRepository(database), sync, link, dispatch, jobSync, new AutomationChecker(sync, rotation, new JobRepository(database), new VesselProfileRepository(database))),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link, events, rotation.Bake) { Map = () => mission.Map },
                 Aerobraking = new AerobrakingViewModel(bodies, sync),
                 NewSurfaceBake = () => new SurfaceBakeViewModel(link, bakes, events, stockBodies),

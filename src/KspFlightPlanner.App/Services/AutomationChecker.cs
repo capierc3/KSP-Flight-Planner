@@ -7,7 +7,7 @@ using KspFlightPlanner.Data;
 namespace KspFlightPlanner.App.Services;
 
 /// <summary>Checks that an automation can work (<see cref="AutomationCheck"/>), with the ships, places and debris the save has now.</summary>
-public sealed class AutomationChecker(SaveSync sync, BodyRotation rotation, JobRepository jobs)
+public sealed class AutomationChecker(SaveSync sync, BodyRotation rotation, JobRepository jobs, VesselProfileRepository profiles)
 {
     /// <summary>What's wrong with the steps as they're filled in; quick, for while they're edited.</summary>
     public IReadOnlyList<CheckLine> Settings(Automation a) => AutomationCheck.Settings(a, Actions(), World(a, new Dictionary<string, CelestialBody>(), new Dictionary<string, double?>()));
@@ -53,6 +53,7 @@ public sealed class AutomationChecker(SaveSync sync, BodyRotation rotation, JobR
                         : []);
 
         var craft = sync.Craft;
+        var cargo = profiles.GetAll().SelectMany(p => p.CargoTanks ?? []).ToHashSet();
         foreach (var id in a.Steps.Select(s => s.CraftId).Where(i => i.Length > 0).Distinct())
         {
             if (craft.Where(v => v.Parts.Any(p => p.PersistentId == id)).MinBy(v => v.Parts.Count) is not { } v) continue;
@@ -72,6 +73,8 @@ public sealed class AutomationChecker(SaveSync sync, BodyRotation rotation, JobR
             {
                 Orbit = Down(at) ? null : at.Orbit?.ToElements(),
                 Ground = (at.LatitudeDeg, at.LongitudeDeg, at.AltitudeM),
+                HasCargo = v.Parts.Any(p => cargo.Contains(p.PersistentId)),
+                DvWith = (pick, filled) => VesselAnalysis.Analyze(Holding(v, cargo, pick, filled), catalog).DeltaVVacuum,
             };
         }
 
@@ -88,6 +91,16 @@ public sealed class AutomationChecker(SaveSync sync, BodyRotation rotation, JobR
             DebrisRound = b => debris.GetValueOrDefault(b)?.Count ?? 0,
         };
     }
+
+    /// <summary>The ship with the tanks picked full and its other fuel gone, or those empty and the rest full.</summary>
+    private static SavedVessel Holding(SavedVessel v, IReadOnlySet<string> cargo, FuelPick pick, bool filled) => v with
+    {
+        Parts = v.Parts.Select(p => p with
+        {
+            Resources = p.Resources.Select(r => r.Name is not ("LiquidFuel" or "Oxidizer" or "MonoPropellant") ? r
+                : r with { Amount = pick.Takes(r.Name, cargo.Contains(p.PersistentId)) == filled ? r.MaxAmount : 0 }).ToList(),
+        }).ToList(),
+    };
 
     /// <summary>Its Δv with the tanks of what its engines burn, and its monopropellant, full: Isp·g₀·ln(m / (m − fuel)).</summary>
     private static double FullDeltaV(VesselReport r, PartCatalog catalog)

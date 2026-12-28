@@ -10,6 +10,15 @@ public sealed record CheckShip(string Id, string Name, string Body, string AtPla
     /// <summary>Its orbit; null on the ground.</summary>
     public OrbitalElements? Orbit { get; init; }
     public (double LatitudeDeg, double LongitudeDeg, double HeightM) Ground { get; init; }
+
+    /// <summary>Some of its tanks are ticked as cargo.</summary>
+    public bool HasCargo { get; init; }
+
+    /// <summary>Its Δv with what a <see cref="FuelPick"/> picks full and its other fuel gone (true), or that gone and the rest full (false).</summary>
+    public Func<FuelPick, bool, double>? DvWith { get; init; }
+
+    internal double DvFilled(FuelPick p) => p.IsAll ? FullDeltaV : DvWith?.Invoke(p, true) ?? 0;
+    internal double DvLeft(FuelPick p) => p.IsAll ? 0 : DvWith?.Invoke(p, false) ?? FullDeltaV;
 }
 
 public sealed record CheckPad(int Number, string Name, double LatitudeDeg, double LongitudeDeg, double HeightM);
@@ -95,14 +104,18 @@ public static class AutomationCheck
             else if (action == JobActions.Land && place.Pads.Count == 0) Bad(i, $"{place.Name} has no unfolded landing pad within 200 m.");
             else if (action == JobActions.Land && s.Settings.GetValueOrDefault(StepSettings.Pad) is { Length: > 0 } pad && place.Pads.All(p => p.Number.ToString(CultureInfo.InvariantCulture) != pad))
                 Bad(i, $"{place.Name} has no unfolded pad {pad}.");
+            else if (action == JobActions.Refuel && FuelPick.Of(s) is { IsNone: true }) Bad(i, "Tick a fuel to move.");
+            else if (action == JobActions.Refuel && FuelPick.Of(s).Tanks.Length > 0 && !ship.HasCargo) Bad(i, $"{ship.Name} has no cargo tanks yet: tick them on its page in Vessels, or pick all its tanks.");
 
             var when = StepIf.Of(s);
             if (when.When is StepIf.Same or StepIf.Else && (i == 0 || StepIf.Of(a.Steps[i - 1]).When == StepIf.Always)) Bad(i, $"\"{when.Text}\" needs a step with an If above it.");
             else if (when.When == StepIf.Same && StepIf.Of(a.Steps[i - 1]).When == StepIf.Else) Bad(i, "\"Under the same If\" has to come before the Otherwise steps.");
             else if (when is { When: StepIf.If, HasValue: true, Value: <= 0 }) Bad(i, "Give the If a number over 0.");
+            else if (when is { When: StepIf.If, Kind: StepIf.CargoOver } && !ship.HasCargo) Bad(i, $"{ship.Name} has no cargo tanks yet: tick them on its page in Vessels.");
+            else if (when is { When: StepIf.If, Kind: StepIf.CargoOver, Value: >= 100 }) Bad(i, "Nothing is over 100% full: give the If a lower number.");
             else if (when is { When: StepIf.If, Kind: StepIf.MonoUnder } && ship.MonoMax > 0 && when.Value >= ship.MonoMax)
                 lines.Add(new CheckLine(i, CheckLevel.Warning, $"{ship.Name} only holds {N(ship.MonoMax)} monopropellant, so this If holds every time. Give it a lower number."));
-            else if (action == JobActions.Refuel && s.Settings.GetValueOrDefault(StepSettings.To) != StepSettings.ToPlace && SentFor(a, s.CraftId) is { } sent
+            else if (action == JobActions.Refuel && s.Settings.GetValueOrDefault(StepSettings.To) != StepSettings.ToPlace && FuelPick.Of(s).Mono && SentFor(a, s.CraftId) is { } sent
                      && Math.Min(double.TryParse(s.Settings.GetValueOrDefault(StepSettings.NeedMono), NumberStyles.Float, CultureInfo.InvariantCulture, out var need) ? need : 0, ship.MonoMax) <= sent)
                 lines.Add(new CheckLine(i, CheckLevel.Warning, $"It's done with as little monopropellant as an If sends it here for (under {N(sent)}), so it could leave with none taken on and come straight back. Ask for more than {N(sent)}: {ship.Name} holds {N(ship.MonoMax)}."));
             else if (when is { When: StepIf.If, Kind: StepIf.PadFree } && action != JobActions.Land) Bad(i, "Only a Land at step has a pad that can be free.");
@@ -192,6 +205,8 @@ public static class AutomationCheck
             };
         }
 
+        private static string InTanks(FuelPick p, string before) => p.Tanks.Length == 0 ? "" : before + (p.Tanks == FuelPick.Cargo ? "cargo tanks" : "engine tanks");
+
         private static bool ToPlace(AutomationStep s) => s.Settings.GetValueOrDefault(StepSettings.To) == StepSettings.ToPlace;
 
         private static double Number(AutomationStep s, string key) =>
@@ -221,14 +236,28 @@ public static class AutomationCheck
                         Say(i, CheckLevel.Problem, $"{ship.Name} isn't at {place!.Name} by then: it's {Where(at)}. " + (place.Orbit is null ? "Land it there first." : "Add a Rendezvous before it."));
                         return null;
                     }
+                    var pick = FuelPick.Of(step);
                     if (!ToPlace(step))
                     {
-                        if (Number(step, StepSettings.NeedMono) is var mono && mono > ship.MonoMax && ship.MonoMax > 0)
+                        if (pick.Mono && Number(step, StepSettings.NeedMono) is var mono && mono > ship.MonoMax && ship.MonoMax > 0)
                             Say(i, CheckLevel.Warning, $"{ship.Name} only holds {N(ship.MonoMax)} monopropellant: filled to that.");
-                        Say(i, CheckLevel.Fine, $"Fills {ship.Name} to about {N(ship.FullDeltaV)} m/s.");
-                        return state.With(ship.Id, at with { Dv = ship.FullDeltaV, Sure = true, FromIf = false });
+                        if (pick.IsAll)
+                        {
+                            Say(i, CheckLevel.Fine, $"Fills {ship.Name} to about {N(ship.FullDeltaV)} m/s.");
+                            return state.With(ship.Id, at with { Dv = ship.FullDeltaV, Sure = true, FromIf = false });
+                        }
+                        // What else is aboard isn't known: at least what these tanks give, or what it had.
+                        var gives = ship.DvFilled(pick);
+                        Say(i, CheckLevel.Fine, $"{ship.Name} takes on {pick.FuelsText}{InTanks(pick, " in its ")}: at least {N(Math.Max(gives, at.Dv))} m/s then.");
+                        return state.With(ship.Id, gives > at.Dv ? at with { Dv = gives, Sure = true, FromIf = false } : at);
                     }
                     var keep = Number(step, StepSettings.KeepDv);
+                    var left = Math.Max(keep, ship.DvLeft(pick));
+                    if (!pick.IsAll)
+                    {
+                        Say(i, CheckLevel.Fine, $"Hands over the {pick.FuelsText}{InTanks(pick, " in its ")}{(keep > 0 ? $", keeping {N(keep)} m/s" : "")}.");
+                        return state.With(ship.Id, at.Dv <= left ? at : at with { Dv = left, Sure = true, FromIf = false });
+                    }
                     if (keep >= ship.FullDeltaV) Say(i, CheckLevel.Problem, $"{ship.Name} holds {N(ship.FullDeltaV)} m/s when full, so keeping {N(keep)} leaves nothing to hand over.");
                     else Say(i, CheckLevel.Fine, $"Hands over all but {N(keep)} m/s.");
                     return state.With(ship.Id, at with { Dv = Math.Min(at.Dv, keep), Sure = true, FromIf = false });

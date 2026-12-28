@@ -17,6 +17,9 @@ namespace KspFlightPlanner.Refueler
 
         /// <summary>Unloading: monopropellant left in the craft for its RCS (units).</summary>
         internal double KeepMono;
+
+        /// <summary>Which fuels, and which of the craft's tanks.</summary>
+        internal FuelPick Pick = FuelPick.All;
         internal double LastUt;
 
         /// <summary>The pump switched the stack's SAS off (to be put back on when it ends).</summary>
@@ -67,6 +70,9 @@ namespace KspFlightPlanner.Refueler
         internal string Craft = "";
         internal bool Unload;
         internal PumpResult Result;
+
+        /// <summary>What it was to move (<see cref="FuelPick.Key"/>).</summary>
+        internal string Pick = FuelPick.All.Key;
         internal string Note = "";
         internal double Ut;
     }
@@ -135,20 +141,20 @@ namespace KspFlightPlanner.Refueler
         /// Starts filling or unloading a craft docked at a stack. Several craft can be pumped at a stack at once, each through
         /// its own port; one already running for this craft is replaced. Ask <see cref="WhyNot"/> first.
         /// </summary>
-        internal void Start(uint stackId, string stackName, string craft, bool unload, double keepDv, double keepMono = 0, bool onPad = false)
+        internal void Start(uint stackId, string stackName, string craft, bool unload, double keepDv, double keepMono = 0, bool onPad = false, FuelPick pick = null)
         {
             var was = JobAt(stackId, craft);
             if (was != null) Jobs.Remove(was);
             _ended.RemoveAll(e => e.StackId == stackId && e.Craft == craft);
-            Jobs.Add(new PumpJob { StackId = stackId, StackName = stackName ?? "", Craft = craft, Unload = unload, KeepDv = keepDv, KeepMono = Math.Max(0, keepMono), LastUt = Planetarium.GetUniversalTime(), OnPad = onPad, SasOff = was != null && was.SasOff });
+            Jobs.Add(new PumpJob { StackId = stackId, StackName = stackName ?? "", Craft = craft, Unload = unload, KeepDv = keepDv, KeepMono = Math.Max(0, keepMono), LastUt = Planetarium.GetUniversalTime(), OnPad = onPad, Pick = pick ?? FuelPick.All, SasOff = was != null && was.SasOff });
             _nextStep = 0;
         }
 
         /// <summary>Room left in a craft's tanks (t).</summary>
-        internal static double RoomTons(StackPiece piece)
+        internal static double RoomTons(StackPiece piece, FuelPick pick)
         {
             double tons = 0;
-            var tanks = piece.Tanks();
+            var tanks = piece.Tanks(pick);
             foreach (var r in FuelTransfer.Resources)
             {
                 FuelTransfer.Totals(tanks, r, out var a, out var max);
@@ -200,7 +206,7 @@ namespace KspFlightPlanner.Refueler
             if (_warpFor == job && TimeWarp.fetch != null && TimeWarp.fetch.CancelAutoWarp() && TimeWarp.CurrentRateIndex > 0) TimeWarp.SetRate(0, true);
             if (_warpFor == job) _warpFor = null;
             _ended.RemoveAll(e => e.StackId == job.StackId && e.Craft == job.Craft);
-            _ended.Add(new PumpEnd { StackId = job.StackId, Craft = job.Craft, Unload = job.Unload, Result = result, Note = note, Ut = Planetarium.GetUniversalTime() });
+            _ended.Add(new PumpEnd { StackId = job.StackId, Craft = job.Craft, Unload = job.Unload, Pick = job.Pick.Key, Result = result, Note = note, Ut = Planetarium.GetUniversalTime() });
             if (job.SasOff)
             {
                 // Another craft still being pumped here keeps SAS off, and puts it back when it ends.
@@ -267,7 +273,7 @@ namespace KspFlightPlanner.Refueler
         /// </summary>
         private void FillOnPad(PumpJob job, StackPiece piece, List<FuelTank> station, double now, double dt)
         {
-            var craft = piece.Tanks();
+            var craft = piece.Tanks(job.Pick);
             var made = MadeAt(job.StackId);
             var works = made != null && made.Works;
             var here = Loaded(job.StackId) != null;
@@ -380,7 +386,7 @@ namespace KspFlightPlanner.Refueler
                 return;
             }
             var kgs = FuelTransfer.PumpKgS(piece, out _);
-            var craft = piece.Tanks();
+            var craft = piece.Tanks(job.Pick);
             job.LastUt = now;
             if (job.Unload)
             {
@@ -416,7 +422,7 @@ namespace KspFlightPlanner.Refueler
             if (noRoom.Count > 0)
                 End(job, PumpResult.StationFull, "Stopped: " + job.StackName + " has no room for more " + Names(noRoom) + ".", true);
             else
-                End(job, PumpResult.KeptReached, "Done: " + job.Craft + " is unloaded" + (job.KeepDv > 0 || job.KeepMono > 0
+                End(job, PumpResult.KeptReached, "Done: " + job.Craft + (job.Pick.IsCargo ? "'s cargo is unloaded" : " is unloaded") + (job.KeepDv > 0 || job.KeepMono > 0
                     ? ", keeping " + piece.DeltaV().ToString("0") + " m/s" + (job.KeepMono > 0 ? " and " + held[2].ToString("0") + " monopropellant" : "") : "") + ".", true);
         }
 
@@ -459,7 +465,7 @@ namespace KspFlightPlanner.Refueler
             var pieces = FuelTransfer.Pieces(job.StackId, out _);
             var piece = pieces.FirstOrDefault(p => p.Name == job.Craft && !p.IsStation && p.OnPad == job.OnPad);
             if (piece == null) return;
-            var craft = piece.Tanks();
+            var craft = piece.Tanks(job.Pick);
             var station = FuelTransfer.StationTanks(pieces);
             var kgs = FuelTransfer.PumpKgS(piece, out _);
             if (kgs <= 0) return;
@@ -536,9 +542,9 @@ namespace KspFlightPlanner.Refueler
         /// How long a fill or unload that's still to come should take (s; NaN when it can't be said): the craft full before it
         /// unloads, and empty before it fills, on a pad with nobody at the base.
         /// </summary>
-        internal double Forecast(uint stackId, StackPiece piece, bool unload, double keepDv, double keepMono, bool onPad)
+        internal double Forecast(uint stackId, StackPiece piece, bool unload, double keepDv, double keepMono, bool onPad, FuelPick pick)
         {
-            var craft = piece.Tanks();
+            var craft = piece.Tanks(pick);
             var full = new double[3];
             for (var i = 0; i < 3; i++) FuelTransfer.Totals(craft, FuelTransfer.Resources[i], out _, out full[i]);
             var kgs = onPad ? RefuelerSettings.Current.StandardKgS : FuelTransfer.PumpKgSDocked(piece);
@@ -561,7 +567,7 @@ namespace KspFlightPlanner.Refueler
                 FuelTransfer.Totals(craft, FuelTransfer.Resources[i], out var a, out var max);
                 if (max > 0 && a < max * 0.99) missing.Add(i);
             }
-            if (missing.Count == 0) End(job, PumpResult.Full, "Done: " + job.Craft + " is full.", true);
+            if (missing.Count == 0) End(job, PumpResult.Full, "Done: " + job.Craft + (job.Pick.IsAll ? " is full." : job.Pick.IsCargo ? "'s cargo tanks are full." : " has all it was to take."), true);
             else End(job, PumpResult.NothingLeft, "Stopped filling " + job.Craft + ": " + job.StackName + "'s own tanks have no more " + Names(missing) + ".", true);
         }
 
@@ -607,6 +613,8 @@ namespace KspFlightPlanner.Refueler
                 n.AddValue("lastUt", job.LastUt.ToString("R", CultureInfo.InvariantCulture));
                 n.AddValue("sasOff", job.SasOff);
                 n.AddValue("onPad", job.OnPad);
+                n.AddValue("fuels", job.Pick.Fuels);
+                n.AddValue("tanks", job.Pick.Tanks);
             }
             foreach (var end in _ended)
             {
@@ -615,6 +623,7 @@ namespace KspFlightPlanner.Refueler
                 n.AddValue("craft", end.Craft);
                 n.AddValue("unload", end.Unload);
                 n.AddValue("result", end.Result);
+                n.AddValue("pick", end.Pick);
                 n.AddValue("note", end.Note);
                 n.AddValue("ut", end.Ut.ToString("R", CultureInfo.InvariantCulture));
             }
@@ -642,14 +651,14 @@ namespace KspFlightPlanner.Refueler
                 double.TryParse(n.GetValue("keep"), NumberStyles.Float, CultureInfo.InvariantCulture, out var keep);
                 double.TryParse(n.GetValue("keepMono"), NumberStyles.Float, CultureInfo.InvariantCulture, out var keepMono);
                 if (!double.TryParse(n.GetValue("lastUt"), NumberStyles.Float, CultureInfo.InvariantCulture, out var lastUt)) lastUt = Planetarium.GetUniversalTime();
-                Jobs.Add(new PumpJob { StackId = id, StackName = n.GetValue("stackName") ?? "", Craft = n.GetValue("craft"), Unload = unload, KeepDv = keep, KeepMono = keepMono, LastUt = lastUt, SasOff = sasOff, OnPad = onPad });
+                Jobs.Add(new PumpJob { StackId = id, StackName = n.GetValue("stackName") ?? "", Craft = n.GetValue("craft"), Unload = unload, KeepDv = keep, KeepMono = keepMono, LastUt = lastUt, SasOff = sasOff, OnPad = onPad, Pick = new FuelPick(n.GetValue("fuels"), n.GetValue("tanks")) });
             }
             _ended.Clear();
             foreach (var n in node.GetNodes("ENDED"))
                 if (uint.TryParse(n.GetValue("stack"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) && Enum.TryParse(n.GetValue("result"), out PumpResult result))
                     _ended.Add(new PumpEnd
                     {
-                        StackId = at, Craft = n.GetValue("craft") ?? "", Unload = n.GetValue("unload") == "True", Result = result, Note = n.GetValue("note") ?? "",
+                        StackId = at, Craft = n.GetValue("craft") ?? "", Unload = n.GetValue("unload") == "True", Result = result, Pick = n.GetValue("pick") ?? FuelPick.All.Key, Note = n.GetValue("note") ?? "",
                         Ut = double.TryParse(n.GetValue("ut"), NumberStyles.Float, CultureInfo.InvariantCulture, out var ut) ? ut : 0,
                     });
             _made.Clear();

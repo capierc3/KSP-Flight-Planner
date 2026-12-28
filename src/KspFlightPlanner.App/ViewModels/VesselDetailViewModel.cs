@@ -163,6 +163,8 @@ public sealed class VesselDetailViewModel : ObservableObject
         LocationText = IsLanded ? $"{Units.LatLon(vessel.LatitudeDeg, vessel.LongitudeDeg)} on {body}" : "";
         if (profiles is not null)
             foreach (var pad in profiles.LandingSpotsOf(vessel)) Pads.Add(new LandingPadRow(this, pad));
+        if (profiles is not null && stationOnly is null && vessel.Type is not ("Station" or "Base" or "Debris" or "Flag" or "SpaceObject" or "EVA"))
+            CargoTanks = CargoTankRow.Of(vessel, catalog, profiles);
         RoleChoices = profiles is null ? [] : VesselProfiles.SuggestedRoles.Prepend(KspType).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (profiles?.ImageOf(vessel) is { } image)
         {
@@ -275,6 +277,11 @@ public sealed class VesselDetailViewModel : ObservableObject
     public System.Collections.ObjectModel.ObservableCollection<LandingPadRow> Pads { get; } = [];
 
     public bool HasPads => Pads.Count > 0;
+
+    /// <summary>Its tanks, to tick those whose fuel is cargo (docs/VESSELS.md "Cargo tanks"). Stored as each one changes.</summary>
+    public IReadOnlyList<CargoTankRow> CargoTanks { get; } = [];
+
+    public bool HasTanks => CargoTanks.Count > 0;
 
     /// <summary>The landing pad parts unfolded at this base (docs/LANDING-PAD.md): read from the save, nothing to type.</summary>
     public IReadOnlyList<BuiltPadRow> BuiltPads { get; init; } = [];
@@ -632,6 +639,47 @@ public sealed record EquipmentRow(string Label, string Parts, string Figure);
 
 /// <summary>A landing pad part unfolded at a base, on the base's report page: its name (opens its own page), where it is, and its state.</summary>
 public sealed record BuiltPadRow(string Name, string Location, string Note, RelayCommand OpenCommand);
+
+/// <summary>Tanks of one kind on a ship's report page, ticked when their fuel is cargo.</summary>
+public sealed class CargoTankRow : ObservableObject
+{
+    private static readonly (string Name, string Text)[] Fuels = [("LiquidFuel", "liquid fuel"), ("Oxidizer", "oxidizer"), ("MonoPropellant", "mono")];
+    private readonly SavedVessel _vessel;
+    private readonly VesselProfiles _profiles;
+    private readonly List<string> _parts;
+
+    private CargoTankRow(SavedVessel vessel, VesselProfiles profiles, List<string> parts, string name, string holds) =>
+        (_vessel, _profiles, _parts, Name, Holds) = (vessel, profiles, parts, name, holds);
+
+    /// <summary>A row for each kind of tank: parts of one name holding the same fuels.</summary>
+    public static IReadOnlyList<CargoTankRow> Of(SavedVessel vessel, PartCatalog catalog, VesselProfiles profiles) =>
+        vessel.Parts.Where(p => p.PersistentId.Length > 0 && p.Resources.Any(IsFuel))
+            .GroupBy(p => (p.Name, Holds: string.Join(',', p.Resources.Where(IsFuel).Select(r => r.Name).Order(StringComparer.Ordinal))))
+            .Select(g => new CargoTankRow(vessel, profiles, g.Select(p => p.PersistentId).ToList(),
+                (g.Count() > 1 ? $"{g.Count()} × " : "") + (catalog.Part(g.Key.Name)?.Title ?? g.Key.Name),
+                string.Join(" · ", Fuels.Select(f => (f.Text, All: g.SelectMany(p => p.Resources).Where(r => r.Name == f.Name).ToList())).Where(f => f.All.Count > 0)
+                    .Select(f => $"{f.All.Sum(r => r.Amount):N0} / {f.All.Sum(r => r.MaxAmount):N0} {f.Text}"))))
+            .ToList();
+
+    private static bool IsFuel(PartResource r) => r.MaxAmount > 0 && Fuels.Any(f => f.Name == r.Name);
+
+    public string Name { get; }
+
+    /// <summary>"1,065 / 2,138 liquid fuel · 571 / 2,612 oxidizer".</summary>
+    public string Holds { get; }
+
+    public bool IsCargo
+    {
+        get => _parts.All(_profiles.CargoTanksOf(_vessel).Contains);
+        set
+        {
+            if (value == IsCargo) return;
+            var rest = _profiles.CargoTanksOf(_vessel).Where(id => !_parts.Contains(id));
+            _profiles.SetCargoTanks(_vessel, (value ? rest.Concat(_parts) : rest).ToList());
+            OnPropertyChanged();
+        }
+    }
+}
 
 /// <summary>One landing pad on a base's report page: its name and where it is, stored as soon as they read.</summary>
 public sealed class LandingPadRow : ObservableObject

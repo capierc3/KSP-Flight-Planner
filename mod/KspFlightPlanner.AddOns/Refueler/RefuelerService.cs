@@ -49,8 +49,8 @@ namespace KspFlightPlanner.Refueler
             {
                 var piece = pieces.FirstOrDefault(p => p.Name == job.Craft && !p.IsStation);
                 double tons = 0;
-                if (piece != null && job.OnPad && !job.Unload) tons = RefuelerScenario.RoomTons(piece);
-                else if (piece != null) FuelTransfer.Movable(piece.Tanks(), station, job.Unload, out tons, job.KeepMono);
+                if (piece != null && job.OnPad && !job.Unload) tons = RefuelerScenario.RoomTons(piece, job.Pick);
+                else if (piece != null) FuelTransfer.Movable(piece.Tanks(job.Pick), station, job.Unload, out tons, job.KeepMono);
                 lines.Add(string.Join(Tab, new[] { "JOB", job.Craft, job.Unload ? "1" : "0", R(job.KeepDv), R(tons * 1000), R(job.KgS >= 0 ? job.KgS : FuelTransfer.PumpKgS(piece, out _)), R(job.KeepMono), job.Doing, job.Waiting != null ? "1" : "0" }));
             }
             foreach (var end in scenario?.EndedAt(stackId).ToList() ?? new List<PumpEnd>())

@@ -131,7 +131,7 @@ namespace KspFlightPlanner.Refueler
             // The pump: its flow through the craft's port, and how long what's left takes at that rate (game time).
             var kgs = FuelTransfer.PumpKgS(piece, out var through);
             double.TryParse(moving ? job.KeepMono.ToString() : _keepMonoText, out var keepMonoNow);
-            FuelTransfer.Movable(craft, station, unload, out var movable, unload ? Math.Max(0, keepMonoNow) : 0);
+            FuelTransfer.Movable(moving ? piece.Tanks(job.Pick) : craft, station, unload, out var movable, unload ? Math.Max(0, keepMonoNow) : 0);
             var made = filling ? scenario?.MadeAt(stackId) : null;
             var left = moving ? job.LeftS : double.NaN;
             var leftText = double.IsNaN(left) ? "" : RefuelerScenario.Span(left) + " left";
@@ -173,7 +173,8 @@ namespace KspFlightPlanner.Refueler
             }
             else
             {
-                GUILayout.Label(unload ? "Unloading " + name + " to the station, keeping " + job.KeepDv.ToString("0") + " m/s" +
+                GUILayout.Label(!job.Pick.IsAll ? (unload ? "Unloading " : "Filling ") + name + What(job.Pick) + ". It carries on with this window closed, on rails too."
+                    : unload ? "Unloading " + name + " to the station, keeping " + job.KeepDv.ToString("0") + " m/s" +
                                          (job.KeepMono > 0 ? " and " + job.KeepMono.ToString("0") + " monopropellant" : "") + ". It carries on with this window closed, on rails too." : "Filling " + name + ". It carries on with this window closed, on rails too.", Wrap());
                 if (job.Waiting != null) GUILayout.Label("Waiting: " + job.Waiting, Wrap());
                 // Always one button here, so a frame's layout and repaint match while the time runs down or a warp starts.
@@ -246,6 +247,10 @@ namespace KspFlightPlanner.Refueler
         private static GUIStyle RichWrap() => _richWrap ?? (_richWrap = new GUIStyle(GUI.skin.label) { richText = true, wordWrap = true });
 
         private static GUIStyle Wrap() => _wrap ?? (_wrap = new GUIStyle(GUI.skin.label) { wordWrap = true });
+
+        /// <summary>": liquid fuel and monopropellant, engine tanks".</summary>
+        private static string What(FuelPick pick) => ": " + string.Join(", ", FuelTransfer.Resources.Where(pick.Fuel).Select(r => Long(r).ToLowerInvariant()).ToArray()) +
+                                                     (pick.Tanks.Length == 0 ? "" : pick.IsCargo ? ", cargo tanks" : ", engine tanks");
 
         private static string Long(string res) => res == "LiquidFuel" ? "Liquid fuel" : res == "MonoPropellant" ? "Monopropellant" : res;
 
