@@ -41,6 +41,7 @@
 
     <Window.CommandBindings>
         <CommandBinding Command="{x:Static app:MainCommands.ImportVessels}" Executed="Import_Executed" CanExecute="HasSave_CanExecute" />
+        <CommandBinding Command="{x:Static app:MainCommands.CleanUpImports}" Executed="CleanUpImports_Executed" CanExecute="HasSave_CanExecute" />
         <CommandBinding Command="{x:Static app:MainCommands.ReloadSave}" Executed="Reload_Executed" CanExecute="HasSaveChosen_CanExecute" />
         <CommandBinding Command="{x:Static app:MainCommands.ReadPartData}" Executed="ReadPartData_Executed" CanExecute="HasSaveChosen_CanExecute" />
         <CommandBinding Command="{x:Static app:MainCommands.OpenDataFolder}" Executed="OpenDataFolder_Executed" />
@@ -137,6 +138,8 @@
                     <Separator />
                     <MenuItem Header="_Reload Save" Command="{x:Static app:MainCommands.ReloadSave}" InputGestureText="F5" />
                     <MenuItem Header="_Import Vessels from Save…" Command="{x:Static app:MainCommands.ImportVessels}" InputGestureText="Ctrl+I" />
+                    <MenuItem Header="_Clean Up Old Imports…" Command="{x:Static app:MainCommands.CleanUpImports}"
+                              ToolTip="Remove imports whose ship is no longer in the save, and extra copies" />
                     <MenuItem Header="Read _Part Data Again" Command="{x:Static app:MainCommands.ReadPartData}"
                               ToolTip="Read parts (masses, engines, antennas, power) and the tech tree from the KSP folder again" />
                     <Separator />

@@ -397,6 +397,24 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
         return ids;
     }
 
+    /// <summary>Imported locations left over: their ship is gone, or another copy follows it.</summary>
+    public IReadOnlyList<OldImport> OldImports(Func<CustomLocation, string?> usedBy) =>
+        Save is null ? [] : ImportCleanup.Find(_locations.GetAll().Where(l => l.IsLinked && l.KspSave == SaveName), FindVessel, usedBy, l => _locations.GetImages(l.Id).Count > 0);
+
+    /// <summary>Deletes locations, with their pictures.</summary>
+    public void Remove(IEnumerable<long> ids)
+    {
+        var any = false;
+        foreach (var id in ids)
+        {
+            _locations.Delete(id);
+            any = true;
+        }
+        if (!any) return;
+        _events.RaiseLocationsChanged(this);
+        UpdateStatus(updated: 0);
+    }
+
     /// <summary>Reads the save now (also called by the watcher).</summary>
     public async Task ReloadAsync()
     {

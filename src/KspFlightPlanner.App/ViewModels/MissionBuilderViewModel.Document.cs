@@ -425,6 +425,9 @@ public sealed partial class MissionBuilderViewModel
     public bool HasNoSavedMissions => MissionTree.Count == 0;
 
     /// <summary>What Save would store right now.</summary>
+    /// <summary>Old imports to clean up, knowing which ones this mission and the saved ones use.</summary>
+    public CleanUpImportsViewModel OldImports() => new(_sync!, _missions.GetAll(), ToDefinition());
+
     public MissionDefinition ToDefinition() => new(
         Stops.Select(s => s.ToDefinition()).ToList(),
         Phases.Select(p => p.ToDefinition()).ToList(),

@@ -210,6 +210,7 @@ public static class MainCommands
 {
     public static readonly RoutedUICommand ImportVessels = new("Import Vessels from Save…", nameof(ImportVessels), typeof(MainCommands),
         [new KeyGesture(Key.I, ModifierKeys.Control)]);
+    public static readonly RoutedUICommand CleanUpImports = new("Clean Up Old Imports…", nameof(CleanUpImports), typeof(MainCommands));
     public static readonly RoutedUICommand ReloadSave = new("Reload Save", nameof(ReloadSave), typeof(MainCommands), [new KeyGesture(Key.F5)]);
     public static readonly RoutedUICommand ReadPartData = new("Read Part Data Again", nameof(ReadPartData), typeof(MainCommands));
     public static readonly RoutedUICommand OpenDataFolder = new("Open Data Folder", nameof(OpenDataFolder), typeof(MainCommands));
@@ -571,11 +572,24 @@ public partial class MainWindow : Window
         await _viewModel.Sync.ReloadAsync(); // pick up anything KSP saved since the last read
         if (!_viewModel.Sync.HasSave) return;
         var import = new ImportVesselsViewModel(_viewModel.Sync);
-        if (new ImportVesselsWindow(import) { Owner = this }.ShowDialog() == true && import.ImportedIds.Count > 0)
+        var window = new ImportVesselsWindow(import) { Owner = this };
+        if (window.ShowDialog() == true && import.ImportedIds.Count > 0)
         {
             _viewModel.Locations.SelectLocation(import.ImportedIds[0]);
             ShowPane(Panes.Location);
         }
+        if (window.WantsCleanUp) CleanUpImports();
+    }
+
+    private async void CleanUpImports_Executed(object sender, ExecutedRoutedEventArgs e)
+    {
+        await _viewModel.Sync.ReloadAsync();
+        CleanUpImports();
+    }
+
+    private void CleanUpImports()
+    {
+        if (_viewModel.Sync.HasSave) new CleanUpImportsWindow(_viewModel.Mission.OldImports()) { Owner = this }.ShowDialog();
     }
 
     private async void ReadPartData_Executed(object sender, ExecutedRoutedEventArgs e)

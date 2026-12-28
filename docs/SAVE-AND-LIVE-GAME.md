@@ -148,6 +148,12 @@ Worked example — the relay "KerbLink Mk2 A" around Kerbin (R = 600,000 m):
 - Code: `KspSaveReader.Parse`, `SaveImport.Convert`, `SaveImport.Refresh`; tested in `KspSaveTests`
 - Source: KSP 1.12 save format (`ORBIT` node written by `OrbitSnapshot`); Curtis 4.4 (orbital elements)
 
+### Cleaning up old imports
+
+*KSP › Clean Up Old Imports…* (also a button in the import window) lists imported locations left over in the chosen save: those whose ship is no longer in it, and extra copies of a ship that another location already follows. Of several copies, the one a mission uses stays, else one with your own notes or pictures, else the newest. Anything in use by a saved or open mission, or with your own notes or pictures, is listed unticked with the reason. Removing one deletes the location and its pictures from the planner, and changes nothing in KSP.
+
+- Code: `ImportCleanup.Find` (`Core/Ksp/ImportCleanup.cs`), `SaveSync.OldImports`/`Remove`, `CleanUpImportsViewModel`; tested in `ImportCleanupTests`
+
 ### Following the live game (kRPC)
 
 While connected to the game (*KSP › Connect to KSP*), the planner reads the game time every 2 s and, in flight, every vessel's orbit every 10 s (both set in *Settings › Live connection*). kRPC answers one call per game frame or so, so the game-time read (scene, time, the flown craft's nodes: about 5 + 4 per node calls) takes a few frames, while the vessel read (about 14 calls per vessel) grows with the vessel and debris count. Hover the KSP status in the main window to see how long the last of each took. kRPC reports the same elements as the save, in radians: a, e, i, Ω, ω, M at epoch and the epoch. So a live orbit is the save's `ORBIT` block ([Importing vessels from a KSP save](#importing-vessels-from-a-ksp-save)) with i, Ω and ω × 180/π.

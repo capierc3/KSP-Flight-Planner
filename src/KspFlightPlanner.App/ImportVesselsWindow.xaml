@@ -20,7 +20,8 @@
             </StackPanel>
             <StackPanel Orientation="Horizontal">
                 <Button Content="Select all" Command="{Binding SelectAllCommand}" Margin="0,0,8,0" />
-                <Button Content="Select none" Command="{Binding SelectNoneCommand}" />
+                <Button Content="Select none" Command="{Binding SelectNoneCommand}" Margin="0,0,8,0" />
+                <Button Content="Clean up old imports…" Click="CleanUp_Click" ToolTip="Remove imports whose ship is no longer in the save, and extra copies" />
             </StackPanel>
         </DockPanel>
 
