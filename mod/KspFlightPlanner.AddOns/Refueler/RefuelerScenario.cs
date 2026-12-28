@@ -527,7 +527,7 @@ namespace KspFlightPlanner.Refueler
         }
 
         /// <summary>A length of game time, for the player.</summary>
-        internal static string Span(double seconds) => KSPUtil.PrintTimeCompact(Math.Max(0, seconds), false);
+        internal static string Span(double seconds) => KSPUtil.dateTimeFormatter.PrintTime(Math.Max(0, seconds), 2, false);
 
         /// <summary>
         /// How long a fill or unload that's still to come should take (s; NaN when it can't be said): the craft full before it

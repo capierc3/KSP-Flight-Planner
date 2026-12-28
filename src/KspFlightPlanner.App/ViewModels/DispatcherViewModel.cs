@@ -300,7 +300,7 @@ public sealed class DispatcherViewModel : ObservableObject
     public DispatchChoice? EditStation { get; set; }
     public string KeepDvText { get; set; } = "";
     public string KeepMonoText { get; set; } = "";
-    public bool AskBeforeTrips { get; set; } = true;
+    public bool AskBeforeTrips { get; set; }
 
     private string? _editProblem;
     public string? EditProblem { get => _editProblem; private set => SetProperty(ref _editProblem, value); }
@@ -330,7 +330,7 @@ public sealed class DispatcherViewModel : ObservableObject
             EditCraft = CraftChoices.FirstOrDefault(c => EditBase is null || c.Body == EditBase.Body);
             EditStation = StationChoices.FirstOrDefault(s => EditBase is null || s.Body == EditBase.Body);
             EditName = EditBase is { } b ? $"{b.Name} fuel run" : "Fuel run";
-            (KeepDvText, KeepMonoText, AskBeforeTrips) = ("400", "70", true);
+            (KeepDvText, KeepMonoText, AskBeforeTrips) = ("400", "70", false);
         }
         EditProblem = null;
         IsEditing = true;

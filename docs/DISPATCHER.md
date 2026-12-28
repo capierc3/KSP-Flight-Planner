@@ -163,7 +163,7 @@ Each is tried in game before the next. Own branch `dispatcher` off `release/0.4.
 |---|---|---|
 | **D-1 Jobs** | The four tables with the built-in Jobs, sending them to the game, the KR check (no rule for refueling), fixes 1, 2, 3 and 5 | Pump two craft at one station, with nobody on duty |
 | **D-2 Runner** | Steps, current step and alerts in the add-on. A simple Dispatcher pane with the fuel run ready made: pick the ships, *We're here*, Run, Pause | Run the Fill and Unload steps, with alerts. Trips are started by hand, and it notices when they're done |
-| **D-3 Trips** | Fixes 4, 6, 7 and 8, plans on request, and *Ask me before each trip* (on at first) | **Run the whole loop** |
+| **D-3 Trips** | Fixes 4, 6, 7 and 8, plans on request, and *Ask me before each trip* (a choice, off at first) | **Run the whole loop** |
 | **D-4 Editor** | Add, remove and reorder steps, conditions, copy an automation | Build a different run, such as a crew bus, without code |
 | **D-5 Log and more Jobs** | Traffic log, debris sweeps and station shuttles as Jobs | Move the rest of the daily work over |
 | **D-6 Jobs and rules in the UI** | Screens over `jobs` and `job_needs`: editing rules, and making your own Jobs | Say who a Job needs, and automations follow |
@@ -211,7 +211,7 @@ The runner's step logic and the unload sums work from plain numbers, so they're 
 How it behaves:
 
 - **A step is judged by what's there,** not by what was started. A trip or fill done by hand counts, and *We're here* on a step that can't be right shows as Blocked with where the craft is.
-- **Trips.** Time warp stops when a trip step begins, so its window isn't missed. With *Ask me before each trip* on, the planner's trip is shown and waits for **Go**, which plans it again from then. The planner has to be open and connected for a trip to be planned, and for the meeting after a lift-off.
+- **Trips.** Time warp stops when a trip step begins, so its window isn't missed. The planner starts the trip as *Fly it in the background* does, so from then on it's a Traffic Control flight like any other. With *Ask me before each trip* on (off unless ticked), the planner's trip is shown and waits for **Go**, which plans it again from then. The planner has to be open and connected for a trip to be planned, and for the meeting after a lift-off.
 - **Cheapest.** A lift-off up to 10 m/s dearer is taken if it's sooner. Trips must fit the fuel with the margins From here uses; a climb counts 15% over the map's figure.
 - **Retries.** A pump that ended short (station full, base empty) is tried again every 10 minutes of game time. A trip that couldn't be planned or started is tried again every minute of real time. A pump stopped by hand, a stopped trip and a landing off the pad wait for you.
 - **An alert that comes and goes** within a day (6 h) is told once.
@@ -236,6 +236,6 @@ A blocked step has no time, and nor do the trips after it.
 ### In the game
 
 - **Refueler window:** **Station:** at the top picks any station, base with a pad, or place where fuel is being pumped. It starts on where you are, and goes back there when you fly something else. An automation filling or unloading there is shown above the tanks. **Warp to when it's done** goes by the time above.
-- **Traffic Controller window:** an automation at a trip step is shown at the top, with **Go** when it waits for your yes. The warps to the lift-off, the next burn and the descent are on the trip below it.
+- **Traffic Controller window:** the trip is in the list like any other flight, with its warps to the lift-off, the next burn and the descent. The automation is only shown above the list while its trip is being planned or something blocks it, or with **Go** when you've asked to be asked.
 
 Left for later: the step editor and extra conditions (D-4), and a setting for stopping time warp.

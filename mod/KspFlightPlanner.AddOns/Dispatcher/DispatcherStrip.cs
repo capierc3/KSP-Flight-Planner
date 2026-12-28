@@ -7,8 +7,8 @@ namespace KspFlightPlanner.Dispatcher
 {
     /// <summary>
     /// The planner's automations in the game's own windows (docs/DISPATCHER.md "In the game"): one at a pumping step shows in
-    /// the Refueler window at its station, one at a trip in the Traffic Controller window, with how long it has left and the
-    /// button that answers it. Everything else about them is in the planner.
+    /// the Refueler window at its station, one whose trip is still being planned, or needs the player, in the Traffic Controller window, with
+    /// how long it has left and the button that answers it. Once it flies, its trip is in that window's list like any other. Everything else about them is in the planner.
     /// </summary>
     internal static class DispatcherStrip
     {
@@ -56,6 +56,7 @@ namespace KspFlightPlanner.Dispatcher
                 if (placeId != 0 && step.PlaceId != placeId) continue;
                 var now = scenario.NowOf(auto.Id);
                 var time = now.Times != null && run.Step < now.Times.Length ? now.Times[run.Step] : null;
+                if (trips && run.TripSeen && now.Verdict?.State == StepState.Working) continue; // flying: listed as any other trip
                 var blocked = run.Alerts.Where(a => a.Active && a.Level == AlertLevel.Blocked).ToList();
                 var ask = blocked.Any(a => a.Key == "ask");
                 list.Add(new Row
