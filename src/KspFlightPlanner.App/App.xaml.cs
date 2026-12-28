@@ -136,7 +136,7 @@ public partial class App : Application
                 NewSurfaceBake = () => new SurfaceBakeViewModel(link, bakes, events, stockBodies),
             };
             // A blocked automation shows in the Overview's alerts too.
-            viewModel.Control.MoreAlerts = () => viewModel.Dispatcher.Urgent;
+            viewModel.Control.MoreAlerts = () => viewModel.Dispatcher.Urgent.Select(a => new ControlAlertRow(a.Text, a.CanClear, () => viewModel.Dispatcher.ClearAlert(a)));
             viewModel.Dispatcher.UrgentChanged += viewModel.Control.Refresh;
             // An analysed biome's best spots are spots to land at ("Ore survey").
             mission.SurveySpots = survey.Spots;

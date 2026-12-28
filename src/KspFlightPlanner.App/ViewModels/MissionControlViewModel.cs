@@ -88,6 +88,9 @@ public sealed class UpcomingRow(double ut, string when, string kind, string titl
     }
 }
 
+/// <summary>An alert in the Overview. <paramref name="Clear"/> clears it where it comes from; null: the planner remembers its words.</summary>
+public sealed record ControlAlertRow(string Text, bool CanClear, Action? Clear);
+
 /// <summary>
 /// Mission Control's Overview document and Programs pane (docs/UI-OVERHAUL.md phase 5): programs and their missions,
 /// operations, what's coming up and alerts. It sends you elsewhere to edit; nothing is changed here but stopping
@@ -119,6 +122,13 @@ public sealed class MissionControlViewModel : ObservableObject
         _windows = windows;
         _mission = mission;
         RefreshCommand = new RelayCommand(Refresh);
+        ClearAlertCommand = new RelayCommand<ControlAlertRow>(a => Clear([a]));
+        ClearAlertsCommand = new RelayCommand(() => Clear(Alerts));
+        ShowClearedAlertsCommand = new RelayCommand(() =>
+        {
+            _settings.SaveSnapshot(ClearedKey, null);
+            Refresh();
+        });
         RefreshOperationsCommand = new RelayCommand(() => _ = RefreshOperationsAsync(), () => _link.IsConnected && !_refreshingOps);
         StopOperationCommand = new RelayCommand<OperationRow>(o => _ = StopAsync(o!), o => o is { CanStop: true } && _link.IsConnected);
         ClearFinishedCommand = new RelayCommand(() => _ = ClearFinishedAsync(),
@@ -172,12 +182,39 @@ public sealed class MissionControlViewModel : ObservableObject
     public ObservableCollection<ControlProgramRow> Programs { get; } = [];
     public ObservableCollection<OperationRow> Operations { get; } = [];
     public ObservableCollection<UpcomingRow> Upcoming { get; } = [];
-    public ObservableCollection<string> Alerts { get; } = [];
+    public ObservableCollection<ControlAlertRow> Alerts { get; } = [];
 
-    public bool HasAlerts => Alerts.Count > 0;
+    public bool HasAlerts => Alerts.Count > 0 || ClearedAlerts > 0;
+    public bool CanClearAlerts => Alerts.Any(a => a.CanClear);
+
+    /// <summary>How many missions' alerts still hold but were cleared; they can be shown again.</summary>
+    public int ClearedAlerts { get; private set; }
+    public bool HasClearedAlerts => ClearedAlerts > 0;
+    public string ClearedAlertsText => $"Show cleared ({ClearedAlerts})";
+    public RelayCommand<ControlAlertRow> ClearAlertCommand { get; }
+    public RelayCommand ClearAlertsCommand { get; }
+    public RelayCommand ShowClearedAlertsCommand { get; }
+
+    private const string ClearedKey = "alerts.cleared";
+
+    private HashSet<string> LoadCleared()
+    {
+        try { return _settings.LoadSnapshot(ClearedKey) is { } json ? System.Text.Json.JsonSerializer.Deserialize<HashSet<string>>(json) ?? [] : []; }
+        catch (System.Text.Json.JsonException) { return []; }
+    }
+
+    private void Clear(IEnumerable<ControlAlertRow> rows)
+    {
+        var cleared = LoadCleared();
+        foreach (var row in rows.Where(r => r.CanClear).ToList())
+            if (row.Clear is { } clear) clear();
+            else cleared.Add(row.Text);
+        _settings.SaveSnapshot(ClearedKey, System.Text.Json.JsonSerializer.Serialize(cleared));
+        Refresh();
+    }
 
     /// <summary>Alerts from elsewhere, shown first: automations that need the player (docs/DISPATCHER.md).</summary>
-    public Func<IReadOnlyList<string>> MoreAlerts { get; set; } = () => [];
+    public Func<IEnumerable<ControlAlertRow>> MoreAlerts { get; set; } = () => [];
     public bool HasNoMissions => Missions.Count == 0;
     public bool HasNoPrograms => Programs.Count == 0;
 
@@ -233,6 +270,8 @@ public sealed class MissionControlViewModel : ObservableObject
         var save = _sync.Save;
 
         var inSave = save?.Vessels.Select(v => v.Id).ToHashSet() ?? [];
+        // A craft docked in a station, or that has come off one, is there under another id.
+        inSave.UnionWith(all.SelectMany(m => m.Definition.AllVessels).Select(v => v.SaveVesselId).OfType<string>().Where(id => _sync.FindVessel(id) is not null));
         var flying = _flight.Flights.Where(f => f.MissionId is not null).Select(f => f.MissionId!.Value).ToHashSet();
         // A mission in flight with no flight: Fly mode is given one (and follows its Traffic Control trip, if any).
         if (all.Any(m => m.Info is { State: MissionState.InFlight, IsRecord: false } && !flying.Contains(m.Id))) FollowSoon();
@@ -240,10 +279,15 @@ public sealed class MissionControlViewModel : ObservableObject
             m.Definition.AllVessels.Select(v => v.SaveVesselId).OfType<string>().ToList(),
             MissionNeeds.Unmet(m.Info.Needs, infos), flying.Contains(m.Id)));
         Alerts.Clear();
-        foreach (var a in MoreAlerts().Concat(MissionControlBoard.Alerts(alertMissions, inSave))) Alerts.Add(a);
+        foreach (var a in MoreAlerts()) Alerts.Add(a);
+        var cleared = LoadCleared();
+        ClearedAlerts = 0;
+        foreach (var text in MissionControlBoard.Alerts(alertMissions, inSave))
+            if (cleared.Contains(text)) ClearedAlerts++;
+            else Alerts.Add(new ControlAlertRow(text, true, null));
 
         RefreshUpcoming();
-        foreach (var name in new[] { nameof(HasAlerts), nameof(HasNoPrograms), nameof(HasNoMissions) }) OnPropertyChanged(name);
+        foreach (var name in new[] { nameof(HasAlerts), nameof(CanClearAlerts), nameof(HasClearedAlerts), nameof(ClearedAlertsText), nameof(HasNoPrograms), nameof(HasNoMissions) }) OnPropertyChanged(name);
     }
 
     private readonly MissionBuilderViewModel _mission;

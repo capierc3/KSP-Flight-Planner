@@ -216,6 +216,9 @@
                                                         Padding="12,3" Visibility="{Binding HasButton, Converter={StaticResource BoolToVisibility}}" />
                                                 <Button Content="Don't fly it" Command="{Binding DataContext.PressCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="refuse"
                                                         Padding="12,3" Margin="6,0,0,0" Visibility="{Binding CanRefuse, Converter={StaticResource BoolToVisibility}}" />
+                                                <Button Content="✕" Command="{Binding DataContext.ClearAlertCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                                        Style="{StaticResource ToolButton}" Margin="6,0,0,0" Visibility="{Binding CanClear, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="Clear this alert"
+                                                        ToolTip="Clear it: it shows again if it goes away and comes back. A blocked step stays blocked; We're here on it tries again." />
                                             </StackPanel>
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
@@ -226,6 +229,9 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+
+                        <Button Content="Clear all alerts" Command="{Binding ClearAlertsCommand}" Style="{StaticResource ToolButton}" HorizontalAlignment="Right" Margin="0,0,0,8"
+                                Visibility="{Binding HasMoreToClear, Converter={StaticResource BoolToVisibility}}" />
 
                         <!-- Steps -->
                         <ItemsControl ItemsSource="{Binding Steps}">

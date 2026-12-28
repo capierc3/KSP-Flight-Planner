@@ -40,11 +40,21 @@
         <Border BorderThickness="2,0,0,0" BorderBrush="{StaticResource StatusWarnBrush}" Padding="8,4" Margin="0,0,0,8"
                 Visibility="{Binding HasAlerts, Converter={StaticResource BoolToVisibility}}">
             <StackPanel>
-                <TextBlock Text="ALERTS" Style="{StaticResource SectionHeader}" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Clear all" Command="{Binding ClearAlertsCommand}" Style="{StaticResource ToolButton}"
+                            Visibility="{Binding CanClearAlerts, Converter={StaticResource BoolToVisibility}}" ToolTip="Questions that wait for your answer stay" />
+                    <Button DockPanel.Dock="Right" Content="{Binding ClearedAlertsText}" Command="{Binding ShowClearedAlertsCommand}" Style="{StaticResource ToolButton}"
+                            Visibility="{Binding HasClearedAlerts, Converter={StaticResource BoolToVisibility}}" ToolTip="Alerts you cleared that still hold" />
+                    <TextBlock Text="ALERTS" Style="{StaticResource SectionHeader}" />
+                </DockPanel>
                 <ItemsControl ItemsSource="{Binding Alerts}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Margin="0,1" />
+                            <DockPanel Margin="0,1">
+                                <Button DockPanel.Dock="Right" Content="✕" Command="{Binding DataContext.ClearAlertCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                        Style="{StaticResource ToolButton}" Visibility="{Binding CanClear, Converter={StaticResource BoolToVisibility}}" ToolTip="Clear this alert" AutomationProperties.Name="Clear this alert" />
+                                <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

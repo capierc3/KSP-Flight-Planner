@@ -22,6 +22,10 @@ namespace KspFlightPlanner.Dispatcher
         /// <summary>When it stopped being so (game time); NaN while it still is. Kept a while, so one that comes and goes is told once.</summary>
         internal double ClearedUt = double.NaN;
         internal bool Active => double.IsNaN(ClearedUt);
+
+        /// <summary>The player cleared it: not shown again till it goes away and comes back, or gets worse.</summary>
+        internal bool Dismissed;
+        internal bool Shown => Active && !Dismissed;
     }
 
     /// <summary>Where an automation has got to. Kept in the KSP save, so a quickload takes it back with everything else.</summary>
@@ -561,6 +565,7 @@ namespace KspFlightPlanner.Dispatcher
                 if (!was.Active && ut - was.ClearedUt > ToldS || c.Level > was.Level)
                 {
                     was.SinceUt = ut;
+                    was.Dismissed = false;
                     fresh.Add(was);
                 }
                 was.ClearedUt = double.NaN;
@@ -570,6 +575,15 @@ namespace KspFlightPlanner.Dispatcher
             }
             run.Alerts.RemoveAll(a => !a.Active && ut - a.ClearedUt > ToldS);
             return fresh;
+        }
+
+        /// <summary>
+        /// The player clears an alert, or every one (<paramref name="key"/> ""). It only hides them: a step that's blocked stays
+        /// so. Questions stay, as they wait for an answer.
+        /// </summary>
+        internal static void Dismiss(RunState run, string key)
+        {
+            foreach (var a in run.Alerts.Where(a => a.Active && !IsQuestion(a.Key) && (key.Length == 0 || a.Key == key))) a.Dismissed = true;
         }
 
         /// <summary>

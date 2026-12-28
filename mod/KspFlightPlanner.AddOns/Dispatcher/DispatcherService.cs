@@ -60,7 +60,7 @@ namespace KspFlightPlanner.Dispatcher
                 var times = run.Running ? scenario.NowOf(auto.Id).Times : null;
                 for (var i = 0; times != null && i < times.Length; i++)
                     list.Add(string.Join(Tab, new[] { "TIME", id, i.ToString(CultureInfo.InvariantCulture), Known(times[i].StartUt), Known(times[i].EndUt), Known(times[i].TakesS), DispatcherScenario.Clean(times[i].Note) }));
-                foreach (var a in run.Alerts.Where(a => a.Active).OrderByDescending(a => a.Level))
+                foreach (var a in run.Alerts.Where(a => a.Shown).OrderByDescending(a => a.Level))
                     list.Add(string.Join(Tab, new[] { "ALERT", id, a.Key, a.Level.ToString(), R(a.SinceUt), DispatcherScenario.Clean(a.Text), DispatcherScenario.Clean(a.Fix) }));
             }
             return list;
@@ -69,7 +69,8 @@ namespace KspFlightPlanner.Dispatcher
         /// <summary>
         /// A button in the Dispatcher: "run", "pause", "stopafter" (pause once this step is done; again to take it back), "here"
         /// (the craft is at <paramref name="step"/>, from 0), "find" (go by where the craft is), "carryon" (try this step again),
-        /// "go" (fly the trip proposed), "approve" or "refuse" (burns without a controller). Returns "" or why not.
+        /// "go" (fly the trip proposed), "approve" or "refuse" (burns without a controller), "clear" (hide every alert) or "clear:key"
+        /// (one). Returns "" or why not.
         /// </summary>
         [KRPCProcedure]
         public static string Press(string automation, string button, int step)
@@ -80,6 +81,13 @@ namespace KspFlightPlanner.Dispatcher
             if (auto.Steps.Count == 0) return "It has no steps.";
             run.Step = Math.Max(0, Math.Min(run.Step, auto.Steps.Count - 1));
             var now = Planetarium.GetUniversalTime();
+            if (button == "clear" || button.StartsWith("clear:", StringComparison.Ordinal))
+            {
+                RunLogic.Dismiss(run, button.Length > 6 ? button.Substring(6) : "");
+                return "";
+            }
+            // Tried again: what still stops it is shown again.
+            if (button == "run" || button == "here" || button == "find" || button == "carryon") foreach (var a in run.Alerts) a.Dismissed = false;
             switch (button)
             {
                 case "run":

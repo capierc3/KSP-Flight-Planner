@@ -151,6 +151,8 @@ An alert says what's wrong, what would fix it, and since when. It's raised once 
 
 **Your own words.** A step's **Alert** box replaces the Job's own alert when that step stops: "Min Base not able to refuel STOT-01, please advise". What was wrong is then shown under it. Left empty, it's the Job, the automation and what's wrong: "Refuel alert: Min fuel run - Min Base has no more ore". Notes, and a trip waiting for your go-ahead, keep their own text.
 
+**Clearing.** ✕ on an alert, or **Clear all**, hides it in the Dispatcher and the Overview. It only hides it: a blocked step stays blocked, and *We're here* on it tries again. A cleared alert shows again when it gets worse, when it goes away and comes back more than 6 h later, or when you press Run, Find it, We're here or Carry on and it still holds. A question, such as a trip waiting for your go-ahead, can't be cleared. The Overview's alerts about missions are cleared the same way, and **Show cleared** there brings back the ones that still hold.
+
 KSP doesn't run a base nobody is near. Drill and ore alerts then go by the last visit, and say so.
 
 ## Who does what

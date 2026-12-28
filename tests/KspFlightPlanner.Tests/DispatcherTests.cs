@@ -41,6 +41,25 @@ public class DispatcherTests
         RunLogic.Enter(run, a.Steps, a.Repeats, 200, _ => new Seen { CraftFound = true, DeltaV = dv }, out idle);
 
     [Fact]
+    public void A_cleared_alert_stays_away_till_it_comes_back_or_gets_worse()
+    {
+        var run = At(0);
+        RunAlert Slow(AlertLevel level = AlertLevel.Warning) => new() { Key = "base", Level = level, Text = "slow" };
+        RunAlert Ask() => new() { Key = "ask", Level = AlertLevel.Blocked, Text = "Leaves in 2h." };
+        RunLogic.Merge(run, [Slow(), Ask()], 100);
+        RunLogic.Dismiss(run, "");
+        Assert.Equal("ask", run.Alerts.Single(a => a.Shown).Key); // a question still waits
+        Assert.Empty(RunLogic.Merge(run, [Slow()], 200));
+        Assert.DoesNotContain(run.Alerts, a => a.Shown);
+        Assert.Single(RunLogic.Merge(run, [Slow(AlertLevel.Blocked)], 300)); // worse
+        Assert.Single(run.Alerts, a => a.Shown);
+        RunLogic.Dismiss(run, "base");
+        RunLogic.Merge(run, [], 400);
+        Assert.Single(RunLogic.Merge(run, [Slow()], 401 + RunLogic.ToldS)); // gone, and back much later
+        Assert.Single(run.Alerts, a => a.Shown);
+    }
+
+    [Fact]
     public void An_if_picks_the_steps_and_is_asked_once()
     {
         var a = Sweeping();

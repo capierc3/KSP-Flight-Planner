@@ -55,9 +55,16 @@ public sealed class AutomationStepRow(int index, string text, string detail) : O
     public string Level { get => _level; set => SetProperty(ref _level, value); }
 }
 
-/// <summary>An alert of the picked automation. <paramref name="Button"/> is what answers it, "" for nothing here.</summary>
-public sealed record AutomationAlertRow(string Level, string Text, string Fix, string Since, string Button, string ButtonText, bool CanRefuse)
+/// <summary>An automation's alert that needs the player, for the Overview. A question waits for an answer, so it can't be cleared.</summary>
+public sealed record UrgentAlert(long AutomationId, string Key, string Text)
 {
+    public bool CanClear => Key is not ("ask" or "approval");
+}
+
+/// <summary>An alert of the picked automation. <paramref name="Button"/> is what answers it, "" for nothing here.</summary>
+public sealed record AutomationAlertRow(string Level, string Text, string Fix, string Since, string Button, string ButtonText, bool CanRefuse, string Key)
+{
+    public bool CanClear => Key is not ("ask" or "approval");
     public bool HasButton => Button.Length > 0;
 }
 
@@ -97,6 +104,8 @@ public sealed class DispatcherViewModel : ObservableObject
         (_automations, _jobs, _sync, _link, _watch, _jobSync, _checker) = (automations, jobs, sync, link, watch, jobSync, checker);
         NewCommand = new RelayCommand(() => Edit(null), () => _sync.HasSave && !IsEditing);
         EditCommand = new RelayCommand(() => Edit(_selected?.Automation), () => _selected is not null && !IsEditing);
+        ClearAlertCommand = new RelayCommand<AutomationAlertRow>(a => _ = PressAsync("clear:" + a.Key));
+        ClearAlertsCommand = new RelayCommand(() => _ = PressAsync("clear"));
         CopyCommand = new RelayCommand(() => Edit(_selected?.Automation, copy: true), () => _selected is not null && !IsEditing);
         CheckCommand = new RelayCommand(() => _ = CheckSelectedAsync(), () => _selected is not null);
         CheckEditCommand = new RelayCommand(() => _ = CheckEditAsync(), () => EditSteps.Count > 0);
@@ -143,7 +152,7 @@ public sealed class DispatcherViewModel : ObservableObject
     public RelayCommand<AutomationStepRow> HereCommand { get; }
 
     /// <summary>Lines for Mission Control's Overview: every automation's alert that needs the player.</summary>
-    public IReadOnlyList<string> Urgent { get; private set; } = [];
+    public IReadOnlyList<UrgentAlert> Urgent { get; private set; } = [];
 
     /// <summary>Raised when <see cref="Urgent"/> has changed.</summary>
     public event Action? UrgentChanged;
@@ -165,6 +174,14 @@ public sealed class DispatcherViewModel : ObservableObject
     public bool HasSelected => _selected is not null && !IsEditing;
     public bool HasNone => Automations.Count == 0 && !IsEditing;
     public bool HasAlerts => Alerts.Count > 0;
+    public bool HasMoreToClear => Alerts.Count(a => a.CanClear) > 1;
+
+    /// <summary>Hides an alert, or every one of the picked automation, till it goes away and comes back.</summary>
+    public RelayCommand<AutomationAlertRow> ClearAlertCommand { get; }
+    public RelayCommand ClearAlertsCommand { get; }
+
+    /// <summary>Clears an automation's alert from elsewhere (the Overview).</summary>
+    public void ClearAlert(UrgentAlert a) => _ = PressAsync("clear:" + a.Key, automation: a.AutomationId);
 
     /// <summary>What a button came to, or went wrong.</summary>
     public string? Note { get => _note; private set { if (SetProperty(ref _note, value)) OnPropertyChanged(nameof(HasNote)); } }
@@ -252,12 +269,13 @@ public sealed class DispatcherViewModel : ObservableObject
         }
         var alerts = (status?.Alerts ?? []).Select(a => new AutomationAlertRow(a.Level, a.Text, a.Fix, "since " + GameCalendar.Kerbin.FormatDate(a.SinceUt),
             a.Key switch { "ask" => "go", "approval" => "approve", _ when a.Level == "Blocked" => "carryon", _ => "" },
-            a.Key switch { "ask" => "Fly it in the background", "approval" => "Fly it uncontrolled", _ => "Carry on" }, a.Key == "approval")).ToList();
+            a.Key switch { "ask" => "Fly it in the background", "approval" => "Fly it uncontrolled", _ => "Carry on" }, a.Key == "approval", a.Key)).ToList();
         if (!alerts.SequenceEqual(Alerts))
         {
             Alerts.Clear();
             foreach (var a in alerts) Alerts.Add(a);
             OnPropertyChanged(nameof(HasAlerts));
+            OnPropertyChanged(nameof(HasMoreToClear));
         }
         Headline = _watch.Trouble is { } trouble ? trouble + " Automations run in the game, and this shows how they're going while connected."
             : _selected is null ? ""
@@ -268,7 +286,7 @@ public sealed class DispatcherViewModel : ObservableObject
         foreach (var name in new[] { nameof(Headline), nameof(RunText), nameof(StopAfterText) }) OnPropertyChanged(name);
         CommandManager.InvalidateRequerySuggested();
 
-        var urgent = Automations.SelectMany(a => (StatusOf(a)?.Alerts ?? []).Where(x => x.Level != "Note").Select(x => $"{a.Name}: {x.Text}")).ToList();
+        var urgent = Automations.SelectMany(a => (StatusOf(a)?.Alerts ?? []).Where(x => x.Level != "Note").Select(x => new UrgentAlert(a.Id, x.Key, $"{a.Name}: {x.Text}"))).ToList();
         if (urgent.SequenceEqual(Urgent)) return;
         Urgent = urgent;
         UrgentChanged?.Invoke();
@@ -280,12 +298,12 @@ public sealed class DispatcherViewModel : ObservableObject
     private static string RoundOver(RunStatus s) =>
         s.Times.Count > 0 && s.Times.GetValueOrDefault(s.Times.Keys.Max())?.EndUt is { } end ? $" · this round done about {GameCalendar.Kerbin.FormatDate(end)}" : "";
 
-    private async Task PressAsync(string button, int step = 0)
+    private async Task PressAsync(string button, int step = 0, long? automation = null)
     {
-        if (_selected is not { } row) return;
+        if ((automation ?? _selected?.Id) is not { } id) return;
         try
         {
-            var why = await _link.PressAutomationAsync(row.Id, button, step);
+            var why = await _link.PressAutomationAsync(id, button, step);
             Note = why.Length > 0 ? why : null;
             _watch.Soon();
         }

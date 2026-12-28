@@ -136,6 +136,7 @@ namespace KspFlightPlanner.Dispatcher
                     an.AddValue("fix", Clean(a.Fix));
                     an.AddValue("since", R(a.SinceUt));
                     if (!a.Active) an.AddValue("cleared", R(a.ClearedUt));
+                    if (a.Dismissed) an.AddValue("dismissed", true);
                 }
             }
         }
@@ -160,7 +161,7 @@ namespace KspFlightPlanner.Dispatcher
                 foreach (var a in n.GetNodes("ALERT"))
                     run.Alerts.Add(new RunAlert
                     {
-                        Key = a.GetValue("key") ?? "", Text = a.GetValue("text") ?? "", Fix = a.GetValue("fix") ?? "", SinceUt = D(a, "since", 0), ClearedUt = D(a, "cleared", double.NaN),
+                        Key = a.GetValue("key") ?? "", Text = a.GetValue("text") ?? "", Fix = a.GetValue("fix") ?? "", SinceUt = D(a, "since", 0), ClearedUt = D(a, "cleared", double.NaN), Dismissed = a.GetValue("dismissed") == "True",
                         Level = a.GetValue("level") == "Blocked" ? AlertLevel.Blocked : a.GetValue("level") == "Warning" ? AlertLevel.Warning : AlertLevel.Note,
                     });
                 Runs.Add(run);
