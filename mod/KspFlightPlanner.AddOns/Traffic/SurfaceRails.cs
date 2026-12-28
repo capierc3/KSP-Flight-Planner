@@ -284,7 +284,7 @@ namespace KspFlightPlanner.Traffic
             PlaceLanded(ship, body, route.LandLat, route.LandLon, ground, route.LandHeightM > 0 ? route.LandHeightM : Math.Max(2, Ships.Size(ship) * 0.6));
             LandingPad.Pads.Changed();
             TrafficScenario.Landed(route);
-            TrafficScenario.Note(route, "Landed at " + body.bodyName + " " + route.TargetName + " (on rails: braking and touchdown " + got.ToString("0") + " m/s, used " + used + "); " +
+            TrafficScenario.Note(route, "Landed at " + ApproachRules.Place(body.bodyName, route.TargetName) + " (on rails: braking and touchdown " + got.ToString("0") + " m/s, used " + used + "); " +
                                         Ships.Mass(ship).ToString("0.00") + " t left.", true);
             ScreenMessages.PostScreenMessage(route.VesselName + " has landed on " + body.bodyName, 6f, ScreenMessageStyle.UPPER_CENTER);
         }

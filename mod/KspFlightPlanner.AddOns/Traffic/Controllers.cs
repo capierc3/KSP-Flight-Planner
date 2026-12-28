@@ -544,6 +544,12 @@ namespace KspFlightPlanner.Traffic
         {
             controller = null;
             why = "";
+            // One already cleared to dock has the way, whoever cleared it.
+            if (PhysicsFlyer.ClearedIn(station) is string arriving)
+            {
+                why = arriving + " is cleared to dock and on its way in";
+                return false;
+            }
             if (!Settings.ControllerRules || station == null) return true;
             if (!ControllersAt(station).Any())
             {
@@ -568,7 +574,7 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>
-        /// Docking clearance, asked by a craft held at the keep-out zone's edge (in physics) or about to dock on rails. A
+        /// Docking clearance, asked by a craft on its way in (in physics) or about to dock on rails. A
         /// station with a Traffic Controller on duty clears it through a free one. A probe is then flown in by that
         /// controller; a crewed craft's pilot flies it in. With no controller on duty, the station is uncontrolled airspace:
         /// a crewed craft docks on its own (controller null, true), but a probe has nobody to fly it in and waits (false,

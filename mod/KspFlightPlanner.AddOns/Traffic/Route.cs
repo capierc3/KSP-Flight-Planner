@@ -213,6 +213,12 @@ namespace KspFlightPlanner.Traffic
         internal bool ArrivalCleared;
 
         /// <summary>
+        /// Parked beside its station with no monopropellant to dock with, and that it has said it's low (not saved: seen
+        /// again on load).
+        /// </summary>
+        internal bool OutOfRcs, ToldLowRcs;
+
+        /// <summary>
         /// The Traffic Controller handling it inside a station's keep-out zone (kerbal name, and the station's persistent id),
         /// set when it's cleared to leave or to dock. A controller handles one craft in the zone at a time
         /// (CrewRules.Occupies). Not saved.

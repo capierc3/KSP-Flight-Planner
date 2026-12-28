@@ -60,7 +60,7 @@ namespace KspFlightPlanner.Traffic
             if (TrafficScenario.Instance == null || station == null) return 0;
             foreach (var r in TrafficScenario.Instance.Routes)
             {
-                if (r == me || r.TargetId != station.persistentId || r.State != RouteState.Approaching && r.State != RouteState.Arrived) continue;
+                if (r == me || r.OutOfRcs || r.TargetId != station.persistentId || r.State != RouteState.Approaching && r.State != RouteState.Arrived) continue;
                 var ship = Ships.Find(r.VesselId);
                 if (ship == null || !ship.loaded || !Pilots.TryGetValue(r.VesselId, out var p) || p.GaveUp) continue;
                 if (r.QueueSince < me.QueueSince || r.QueueSince == me.QueueSince && r.VesselId < me.VesselId) place++;
@@ -84,13 +84,26 @@ namespace KspFlightPlanner.Traffic
                 var ship = Ships.Find(r.VesselId);
                 if (ship == null || !ship.loaded) continue;
                 if (r.BackingOff && Ships.VesselOfPart(r.BackOffPortId) == station) return r.VesselName + " is leaving";
-                if (leavingOnly || r.TargetId != station.persistentId) continue;
+                if (leavingOnly || r.OutOfRcs || r.TargetId != station.persistentId) continue;
                 if (!Pilots.TryGetValue(r.VesselId, out var p) || p.GaveUp) continue;
                 if (r.State == RouteState.Arrived && p.Docking) return r.VesselName + " is docking";
                 if ((r.State == RouteState.Approaching || r.State == RouteState.Arrived) &&
                     (r.QueueSince < me.QueueSince || r.QueueSince == me.QueueSince && r.VesselId < me.VesselId))
                     return r.VesselName + " is coming in first";
             }
+            return null;
+        }
+
+        /// <summary>
+        /// The craft cleared to dock at this station and on its way in (or docking) in physics now; null with none. Nothing
+        /// leaves until it's docked, however many controllers are on duty (the player's call, 2026-12-27).
+        /// </summary>
+        internal static string ClearedIn(Vessel station)
+        {
+            if (TrafficScenario.Instance == null || station == null || !Controlled(station)) return null;
+            foreach (var r in TrafficScenario.Instance.Routes)
+                if (r.ArrivalCleared && !r.OutOfRcs && r.TargetId == station.persistentId && (r.State == RouteState.Approaching || r.State == RouteState.Arrived) && Flies(r))
+                    return r.VesselName;
             return null;
         }
 
@@ -431,6 +444,8 @@ namespace KspFlightPlanner.Traffic
                 }
                 // A lift-off or landing (PhysicsFlyer.Surface.cs): the climb, or the descent once a landing's burns are made.
                 if (Surface(now)) return;
+                LogApproach();
+                if (OutOfRcs()) return;
                 if (SafetyStop()) return;
                 if (_route.State == RouteState.Arrived)
                 {
@@ -808,9 +823,20 @@ namespace KspFlightPlanner.Traffic
             private bool _speedingUp;
 
             /// <summary>Corrections coming in smaller than this (m/s) are made on RCS; bigger ones on the main engine.</summary>
-            private const double RcsFixMs = 1;
+            private const double RcsFixMs = ApproachRules.RcsFixMs;
 
             private bool _fixSideways, _braking;
+
+            /// <summary>The correction it's making now is on the main engine, and is finished there (ApproachRules.OnEngine).</summary>
+            private bool _engineFix;
+
+            /// <summary>Is a correction this size and way made on the main engine? Remembers it, so it's finished where it started.</summary>
+            private bool FixOnEngine(Vector3d dv)
+            {
+                _engineFix = ApproachRules.OnEngine(dv.magnitude, _engineFix, Vector3.Angle(ThrustAxis(), (Vector3)dv)) ||
+                             !HasRcs(Vessel) || RcsDeltaV(Vessel) <= 4 * dv.magnitude;
+                return _engineFix;
+            }
 
             /// <summary>Coming in slower than this (m/s), the thrust limiters go down so full throttle is <see cref="GentleAccel"/> (m/s²).</summary>
             private const double GentleBelowMs = 60, GentleAccel = 3;
@@ -828,9 +854,6 @@ namespace KspFlightPlanner.Traffic
             /// <summary>It has said the station it's coming in to has no traffic control.</summary>
             private bool _toldNoControl;
 
-            /// <summary>Held still at its waiting point last frame (the zone's edge, once it's first in line).</summary>
-            private bool _heldAtEdge;
-
             /// <summary>When it called the station for docking clearance (real time; −1 = not yet).</summary>
             private float _clearAskedSince = -1;
 
@@ -840,8 +863,9 @@ namespace KspFlightPlanner.Traffic
             /// <summary>
             /// Docking clearance (docs/TRAFFIC-CONTROLLER.md "Controllers"): what it's still waiting for, or null once cleared.
             /// A crewed craft at a station with no Traffic Controller on duty is in uncontrolled airspace and needs none.
-            /// Otherwise it holds still at the keep-out zone's edge, calls the station, and after a moment the controller
-            /// answers: cleared (a probe is then flown in by them), or for a probe at a station with nobody on duty, wait.
+            /// Otherwise it calls the station on the way in, as an airliner calls the tower, and after a moment the controller
+            /// answers: cleared, and it comes straight in (a probe is then flown in by them); or wait, and it holds at the
+            /// zone's edge, asking again every few seconds.
             /// </summary>
             private string DockingClearance(Vessel station, bool controlled)
             {
@@ -851,16 +875,12 @@ namespace KspFlightPlanner.Traffic
                     _route.ArrivalCleared = true;
                     return null;
                 }
-                if (!_heldAtEdge)
-                {
-                    _clearAskedSince = -1;
-                    return "holding at the keep-out zone for docking clearance";
-                }
+                var away = (Vessel.CoMD - station.GetWorldPos3D()).magnitude;
                 if (_clearAskedSince < 0)
                 {
+                    if (away > ApproachRules.CallM) return "too far out to call for docking clearance";
                     _clearAskedSince = Time.time;
-                    TrafficScenario.Note(_route, "Holding " + (Vessel.CoMD - station.GetWorldPos3D()).magnitude.ToString("0") + " m off " + station.vesselName +
-                                                ": asking for docking clearance.", false);
+                    TrafficScenario.Note(_route, "Calling " + station.vesselName + " from " + away.ToString("0") + " m out: asking for docking clearance.", false);
                 }
                 if (Time.time - _clearAskedSince < ClearanceAnswerS) return "asked " + station.vesselName + " for docking clearance";
                 var now = Planetarium.GetUniversalTime();
@@ -874,6 +894,83 @@ namespace KspFlightPlanner.Traffic
                 if (_route.ArrivalHeldNote != why) TrafficScenario.Note(_route, "Can't dock yet: " + why + ".", true);
                 _route.ArrivalHeldNote = why;
                 return why;
+            }
+
+            private float _nextApproachLog;
+
+            /// <summary>Coming in or docking: where it is and what RCS it has left, to KSP.log every half minute (not the route's own log).</summary>
+            private void LogApproach()
+            {
+                if (_route.State != RouteState.Approaching && _route.State != RouteState.Arrived || _route.OutOfRcs || Time.time < _nextApproachLog) return;
+                var station = Ships.Find(_route.TargetId);
+                if (station == null) return;
+                _nextApproachLog = Time.time + 30f;
+                double units = 0;
+                foreach (var p in Vessel.parts)
+                    foreach (var r in p.Resources)
+                        if (r.resourceName == "MonoPropellant") units += r.amount;
+                Debug.Log("[KspFlightPlanner] " + _route.VesselName + " (approach): " + (Vessel.CoMD - station.GetWorldPos3D()).magnitude.ToString("0") + " m off, " +
+                          (Vessel.obt_velocity - station.obt_velocity).magnitude.ToString("0.00") + " m/s, RCS " + units.ToString("0.0") + " units (" +
+                          RcsDeltaV(Vessel).ToString("0.0") + " m/s), ship " + Vessel.GetTotalMass().ToString("0.00") + " t; " + Status);
+            }
+
+            /// <summary>Its RCS runs on monopropellant (some mods' thrusters burn something else, which isn't counted here).</summary>
+            private bool RcsOnMono() => !CheatOptions.InfinitePropellant && Vessel.FindPartModulesImplementing<ModuleRCS>().Any(m => m.propellants.Any(p => p.name == "MonoPropellant"));
+
+            /// <summary>
+            /// Near its station with no monopropellant, it can't dock: it's parked on the station's own orbit, where it stays
+            /// put without fuel, its clearance handed back so others can move, and the player is told. Given some, it asks
+            /// again and docks; with nobody near, it docks on rails. Low when it starts in, it says so. True while it's out.
+            /// </summary>
+            private bool OutOfRcs()
+            {
+                if (_route.Sweep || _route.State != RouteState.Approaching && _route.State != RouteState.Arrived || !RcsOnMono()) return false;
+                var station = Ships.Find(_route.TargetId);
+                if (station == null) return false;
+                var left = RcsDeltaV(Vessel);
+                if (_route.OutOfRcs)
+                {
+                    if (left < 2 * ApproachRules.RcsEmptyMs)
+                    {
+                        _aim = Vector3d.zero;
+                        _throttle = 0;
+                        _translating = _rcsBurn = false;
+                        Status = "out of monopropellant, waiting " + (Vessel.CoMD - station.GetWorldPos3D()).magnitude.ToString("0") + " m from " + station.vesselName +
+                                 ": bring it some, dock it by hand, or leave both and it docks on rails";
+                        return true;
+                    }
+                    _route.OutOfRcs = _route.ToldLowRcs = false;
+                    _route.QueueSince = Time.time;
+                    TrafficScenario.Note(_route, "It has monopropellant again: docking.", false);
+                }
+                var r = Vessel.CoMD - station.GetWorldPos3D();
+                var closeBy = r.magnitude < ApproachRules.CallM && (Vessel.obt_velocity - station.obt_velocity).magnitude < 1.5 * RailsFlyer.ComeInMs;
+                if (!closeBy || Catching) return false;
+                if (left >= ApproachRules.RcsEmptyMs)
+                {
+                    if (left < ApproachRules.RcsLowMs && !_route.ToldLowRcs)
+                    {
+                        _route.ToldLowRcs = true;
+                        TrafficScenario.Note(_route, "Low on monopropellant for docking: " + left.ToString("0") + " m/s of RCS left; it likes " +
+                                                    ApproachRules.RcsLowMs.ToString("0") + " or more. Fill it up at the station.", true);
+                    }
+                    return false;
+                }
+                // The last couple of metres to the port, already drifting in: let it.
+                if (Docking && _myPort != null && _theirPort != null && (_myPort.nodeTransform.position - _theirPort.nodeTransform.position).magnitude < 3) return false;
+                _route.OutOfRcs = true;
+                _route.ArrivalCleared = false;
+                _route.ZoneController = null;
+                _route.DockingPortId = 0;
+                _dockSince = -1;
+                _clearAskedSince = -1;
+                _myPort = _theirPort = null;
+                _aim = Vector3d.zero;
+                _throttle = 0;
+                _translating = _rcsBurn = false;
+                RailsFlyer.Park(_route, Vessel, station, "Out of monopropellant, so it can't dock");
+                CourseCheck.StopWarp();
+                return true;
             }
 
             /// <summary>
@@ -913,7 +1010,10 @@ namespace KspFlightPlanner.Traffic
                 // in the arrival lane, each one in the queue a further 60 m down it.
                 // Then, first in line with a port, it holds at the zone's edge for the controller's docking clearance.
                 var way = _route.Sweep ? null : GiveWayTo(_route, station) ?? (noPort ? _whyNoPort ?? "no free port yet" : null) ?? DockingClearance(station, controlled);
-                var holdM = way != null
+                var zone = ZoneRadius(station, Vessel);
+                var firstCall = way != null && !_route.ArrivalCleared && _clearAskedSince >= 0 && _route.ArrivalHeldNote == null && _route.BookedPortId != 0 &&
+                                GiveWayTo(_route, station) == null;
+                var holdM = !ApproachRules.HeadsStraightIn(way != null, firstCall, (Vessel.CoMD - centre).magnitude, zone)
                     ? ZoneRadius(station, Vessel) + QueueGapM * QueuePlace(_route, station)
                     : Math.Max(HoldM, Ships.Size(station) + Ships.Size(Vessel) + 15);
                 var hold = centre + _route.ApproachHoldDir * holdM;
@@ -927,6 +1027,17 @@ namespace KspFlightPlanner.Traffic
                 var d = r.magnitude;
                 var v = Vessel.obt_velocity - station.obt_velocity;
                 var speed = v.magnitude;
+                // The lane turns with the station round its orbit, so a point in it moves against the station (0.6 m/s at 200 m
+                // below one 100 km over Kerbin). It's still when it moves with its hold point: stopping dead against the
+                // station instead, it was carried off it and chased it for good (Kerb Shuttle mk3, 2026-12-27).
+                var holdVel = Vector3d.zero;
+                if (controlled && steerTo == hold)
+                {
+                    var up = Up(station);
+                    var round_ = station.obt_velocity - up * Vector3d.Dot(station.obt_velocity, up);
+                    holdVel = -round_ * ApproachRules.LaneShare(holdM, (station.CoMD - station.mainBody.position).magnitude);
+                }
+                var still = (v - holdVel).magnitude;
 
                 if (!_lit && LitThrust(Vessel, out _) <= 0)
                 {
@@ -952,8 +1063,7 @@ namespace KspFlightPlanner.Traffic
                     }
                     return;
                 }
-                _heldAtEdge = way != null && dHold < ArrivedM && speed < StillMs && QueuePlace(_route, station) == 0;
-                if (dHold < ArrivedM && speed < StillMs && way != null)
+                if (dHold < ArrivedM && still < StillMs && way != null)
                 {
                     _throttle = 0;
                     _aim = Vector3d.zero;
@@ -962,7 +1072,7 @@ namespace KspFlightPlanner.Traffic
                              station.vesselName + ": " + way;
                     return;
                 }
-                if (dHold < ArrivedM && speed < StillMs)
+                if (dHold < ArrivedM && still < StillMs)
                 {
                     _throttle = 0;
                     _aim = Vector3d.zero;
@@ -996,6 +1106,9 @@ namespace KspFlightPlanner.Traffic
                 }
                 _route.ApproachNextCheckUt = double.NaN;
                 _correcting = false;
+                // From here all its speeds are against the point it's heading for, not the station.
+                v -= holdVel;
+                speed = v.magnitude;
 
                 // Close in, flown as a pilot flies the last of an intercept (docs/TRAFFIC-CONTROLLER.md, "The physics flyer: coming in to the station"): along the line, brake
                 // whenever it's closing over a fifth faster than it wants (about the distance over 30 s, never faster than it
@@ -1040,16 +1153,17 @@ namespace KspFlightPlanner.Traffic
                 {
                     _throttle = 0;
                     _translating = false;
+                    _engineFix = false;
                     if (speed > 0.5) _aim = -v / speed; // ready to brake
                     Status = head + "coasting";
                     return;
                 }
                 // Small fixes on RCS (no turning); braking and anything bigger on the main engine.
-                if (dvSize < RcsFixMs && HasRcs(Vessel) && RcsDeltaV(Vessel) > 4 * dvSize)
+                if (!FixOnEngine(dv))
                 {
                     _station = station;
                     _translating = true;
-                    _wantVel = v + dv;
+                    _wantVel = holdVel + v + dv; // against the station, as Translate reads it
                     _throttle = 0;
                     if (speed > 0.5) _aim = -v / speed;
                     Status = head + (along < 0 ? "braking" : "correcting") + " on RCS";
@@ -1521,7 +1635,6 @@ namespace KspFlightPlanner.Traffic
                 // Parked beside it (not come in through the hold): docking clearance first, asked where it sits.
                 if (!_route.ArrivalCleared)
                 {
-                    _heldAtEdge = true;
                     var held = DockingClearance(station, Controlled(station));
                     if (held != null)
                     {
@@ -1828,7 +1941,7 @@ namespace KspFlightPlanner.Traffic
                         _throttle = 0;
                         _caAt = -10; // see where it goes now
                     }
-                    else if (need.magnitude < RcsFixMs && HasRcs(Vessel) && RcsDeltaV(Vessel) > 4 * need.magnitude)
+                    else if (!FixOnEngine(need))
                     {
                         _rcsBurn = true;
                         _rcsDv = need;

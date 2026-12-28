@@ -278,7 +278,7 @@ namespace KspFlightPlanner.Traffic
                 if (route.State == RouteState.Approaching) RailsFlyer.WatchApproach(route);
                 // The jump-to-the-port stand-in docks it when the physics flyer can't (no RCS, or it gave up); with the
                 // autopilot switched off, the player docks it.
-                if (route.State == RouteState.Arrived && HighLogic.LoadedSceneIsFlight && route.Autopilot && !PhysicsFlyer.Flies(route)) RailsFlyer.Dock(route);
+                if (route.State == RouteState.Arrived && !route.OutOfRcs && HighLogic.LoadedSceneIsFlight && route.Autopilot && !PhysicsFlyer.Flies(route)) RailsFlyer.Dock(route);
                 // Parked with nobody near it or the station (any scene): docked on rails.
                 if (route.State == RouteState.Arrived) RailsFlyer.DockWhileAway(route);
                 if (route.State == RouteState.OffCourse) CourseCheck.WatchOffCourse(route);

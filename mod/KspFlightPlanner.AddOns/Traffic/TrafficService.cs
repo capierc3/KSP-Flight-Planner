@@ -910,7 +910,7 @@ namespace KspFlightPlanner.Traffic
             scenario.Routes.Add(route);
             TrafficScenario.Note(route, approval != null
                 ? "Holding" + (station != null ? " at " + station.vesselName : "") + ": " + busy + ". Answer in the game: fly it uncontrolled, or keep it here."
-                : "Holding at " + station.vesselName + ": " + busy + ". It undocks by itself once a controller is free.", true);
+                : "Holding at " + station.vesselName + ": " + busy + ". It undocks by itself once it's cleared.", true);
             return route.Summary();
         }
 
