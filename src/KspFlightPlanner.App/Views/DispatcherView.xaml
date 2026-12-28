@@ -87,7 +87,7 @@
                                 <TextBlock Text="monopropellant" Margin="6,0" VerticalAlignment="Center" />
                             </StackPanel>
                             <CheckBox Grid.Row="5" Grid.Column="1" Content="Ask me before each trip" IsChecked="{Binding AskBeforeTrips}" VerticalAlignment="Center"
-                                      ToolTip="Shows the trip it would fly and waits for Go. Off: it leaves by itself at the cheapest window." />
+                                      ToolTip="Shows the trip it would fly and waits for you to start it. Off: it leaves by itself at the cheapest window." />
                         </Grid>
                         <TextBlock Text="{Binding EditProblem}" Foreground="{StaticResource StatusWarnBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">

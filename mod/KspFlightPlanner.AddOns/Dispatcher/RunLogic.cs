@@ -340,7 +340,7 @@ namespace KspFlightPlanner.Dispatcher
                 {
                     v.State = StepState.NeedsYou;
                     v.Text = run.Proposal;
-                    return v.Tell("ask", AlertLevel.Blocked, run.Proposal, "Press Go to have it flown.");
+                    return v.Tell("ask", AlertLevel.Blocked, run.Proposal, "Press Fly it in the background and Traffic Control flies it.");
                 }
                 // Too late for that one: the next is worked out.
                 run.Proposal = "";

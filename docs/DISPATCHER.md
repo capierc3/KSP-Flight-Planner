@@ -211,7 +211,7 @@ The runner's step logic and the unload sums work from plain numbers, so they're 
 How it behaves:
 
 - **A step is judged by what's there,** not by what was started. A trip or fill done by hand counts, and *We're here* on a step that can't be right shows as Blocked with where the craft is.
-- **Trips.** Time warp stops when a trip step begins, so its window isn't missed. The planner starts the trip as *Fly it in the background* does, so from then on it's a Traffic Control flight like any other. With *Ask me before each trip* on (off unless ticked), the planner's trip is shown and waits for **Go**, which plans it again from then. The planner has to be open and connected for a trip to be planned, and for the meeting after a lift-off.
+- **Trips.** Time warp stops when a trip step begins, so its window isn't missed. The planner starts the trip as *Fly it in the background* does, so from then on it's a Traffic Control flight like any other. With *Ask me before each trip* on (off unless ticked), the planner's trip is shown and waits for **Fly it in the background**, which plans it again from then. The planner has to be open and connected for a trip to be planned, and for the meeting after a lift-off.
 - **Cheapest.** A lift-off up to 10 m/s dearer is taken if it's sooner. Trips must fit the fuel with the margins From here uses; a climb counts 15% over the map's figure.
 - **Retries.** A pump that ended short (station full, base empty) is tried again every 10 minutes of game time. A trip that couldn't be planned or started is tried again every minute of real time. A pump stopped by hand, a stopped trip and a landing off the pad wait for you.
 - **An alert that comes and goes** within a day (6 h) is told once.
@@ -236,6 +236,6 @@ A blocked step has no time, and nor do the trips after it.
 ### In the game
 
 - **Refueler window:** **Station:** at the top picks any station, base with a pad, or place where fuel is being pumped. It starts on where you are, and goes back there when you fly something else. An automation filling or unloading there is shown above the tanks. **Warp to when it's done** goes by the time above.
-- **Traffic Controller window:** the trip is in the list like any other flight, with its warps to the lift-off, the next burn and the descent. The automation is only shown above the list while its trip is being planned or something blocks it, or with **Go** when you've asked to be asked.
+- **Traffic Controller window:** the trip is in the list like any other flight, with its warps to the lift-off, the next burn and the descent. The automation is only shown above the list while its trip is being planned or something blocks it, or with **Fly it in the background** when you've asked to be asked.
 
 Left for later: the step editor and extra conditions (D-4), and a setting for stopping time warp.

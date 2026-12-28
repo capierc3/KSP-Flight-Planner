@@ -219,7 +219,7 @@ public sealed class DispatcherViewModel : ObservableObject
         }
         var alerts = (status?.Alerts ?? []).Select(a => new AutomationAlertRow(a.Level, a.Text, a.Fix, "since " + GameCalendar.Kerbin.FormatDate(a.SinceUt),
             a.Key switch { "ask" => "go", "approval" => "approve", _ when a.Level == "Blocked" => "carryon", _ => "" },
-            a.Key switch { "ask" => "Go", "approval" => "Fly it uncontrolled", _ => "Carry on" }, a.Key == "approval")).ToList();
+            a.Key switch { "ask" => "Fly it in the background", "approval" => "Fly it uncontrolled", _ => "Carry on" }, a.Key == "approval")).ToList();
         if (!alerts.SequenceEqual(Alerts))
         {
             Alerts.Clear();

@@ -67,7 +67,7 @@ namespace KspFlightPlanner.Dispatcher
                     Time = time == null || double.IsNaN(time.TakesS) ? "Time left: not known yet" : "Time left: about " + RefuelerScenario.Span(time.TakesS) + ", done " + KSPUtil.dateTimeFormatter.PrintDateCompact(time.EndUt, true, true),
                     // A departure without a controller is answered in its own box and in the planner.
                     Button = ask ? "go" : blocked.Count > 0 && blocked.All(a => a.Key != "approval") ? "carryon" : "",
-                    ButtonText = ask ? "Go: fly this trip" : "Carry on",
+                    ButtonText = ask ? "Fly it in the background" : "Carry on",
                 });
             }
             return list;
