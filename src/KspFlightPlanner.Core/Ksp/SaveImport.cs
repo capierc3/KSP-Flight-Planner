@@ -52,6 +52,7 @@ public static class SaveImport
         {
             KspSave = saveName,
             KspVesselId = vessel.Id,
+            KspRootUid = VesselRelink.RootUid(vessel),
         };
 
         try

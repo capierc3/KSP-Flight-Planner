@@ -160,6 +160,8 @@ internal static class Migrations
             ksp_save              TEXT,
             -- Imported from that save: the orbit follows the vessel (its pid). NULL = not linked.
             ksp_vessel_id         TEXT,
+            -- That vessel's root part (uid): it keeps this when docking or undocking gives it a new pid.
+            ksp_root_uid          TEXT,
             created_utc           TEXT    NOT NULL,
             updated_utc           TEXT
         );

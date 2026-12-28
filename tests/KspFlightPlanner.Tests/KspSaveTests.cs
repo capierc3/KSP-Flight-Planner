@@ -138,6 +138,12 @@ public sealed class KspSaveTests : IDisposable
         Assert.Equal("Protogen", stored.KspSave);
         Assert.Equal(imported.KspVesselId, stored.KspVesselId);
 
+        // Docked: it's followed under its new id, and that's kept. Unlinked, it stays unlinked.
+        locations.Relink(id, "station#301", "301");
+        Assert.Equal(("station#301", "301"), (locations.Get(id)!.KspVesselId, locations.Get(id)!.KspRootUid));
+        locations.Update(locations.Get(id)! with { Name = stored.Name });
+        Assert.Equal("station#301", locations.Get(id)!.KspVesselId);
+
         // User renames it; the vessel then moves in the game.
         locations.Update(stored with { Name = "Relay A" });
         var moved = imported with { PeriapsisAltitudeM = 2_900_000, ApoapsisAltitudeM = 2_950_000, EpochUt = 900_000 };

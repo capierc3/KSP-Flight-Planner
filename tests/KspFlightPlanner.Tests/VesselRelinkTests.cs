@@ -101,6 +101,24 @@ public sealed class VesselRelinkTests
     }
 
     [Fact]
+    public void A_stored_root_part_finds_it_with_the_planner_closed_and_a_twin_about()
+    {
+        // Linked in free flight, docked while the planner was closed; another craft has its name.
+        var now = Save(StationWithShuttle(), Shuttle("twin", rootUid: "777"));
+        Assert.Equal("station#301", Follow(now, null, Linked(1, "Kerb Shuttle", "s1") with { KspRootUid = "301" })[1]);
+    }
+
+    [Fact]
+    public void A_vessel_imported_twice_is_followed_by_both_and_an_old_one_of_its_name_doesnt_stop_them()
+    {
+        var before = Save(StationWithShuttle());
+        var now = Save(Station(), Shuttle("s9"));
+        var follows = Follow(now, before, Linked(1, "Kerb Shuttle", "other#301"), Linked(2, "Kerb Shuttle", "station#301"), Linked(3, "Kerb Shuttle", "long-gone"));
+        Assert.Equal(("s9", "s9"), (follows[1], follows[2]));
+        Assert.False(follows.ContainsKey(3));
+    }
+
+    [Fact]
     public void Two_lost_locations_pointing_at_one_craft_both_stay_lost()
     {
         var now = Save(Shuttle("s3", rootUid: "777"));

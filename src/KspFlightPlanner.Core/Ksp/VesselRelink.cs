@@ -9,10 +9,11 @@ public static class VesselRelink
 {
     /// <summary>
     /// The vessel each of <paramref name="linked"/> follows in <paramref name="now"/>, by location id. One whose id is
-    /// still there keeps it. One whose id has gone moves to, in order: the vessel or docked piece with its root part (a
-    /// piece id names it; otherwise the vessel as <paramref name="before"/> had it does), else the one vessel in
+    /// still there keeps it. One whose id has gone moves to, in order: the vessel or docked piece with its root part (as
+    /// stored with it, or named by a piece id, or as <paramref name="before"/> had the vessel), else the one vessel in
     /// <paramref name="craft"/> with its name and type that no other location follows (and, when it vanished since
-    /// <paramref name="before"/>, that is new since then). Two lost locations pointing at the same vessel both stay lost.
+    /// <paramref name="before"/>, that is new since then). A root part is certain, so every location with it follows the
+    /// vessel (one imported twice, say); two that only share a name both stay lost.
     /// Locations not in the result can't be found.
     /// </summary>
     /// <param name="now">The save as read now.</param>
@@ -34,29 +35,38 @@ public static class VesselRelink
         }
         if (lost.Count == 0) return result;
 
+        // By root part first: a name only counts for a vessel nothing is sure of.
+        foreach (var location in lost.ToList())
+            if (ByRoot(location, now, before) is { } same)
+            {
+                result[location.Id] = same;
+                lost.Remove(location);
+            }
+
         var taken = result.Values.Select(v => v.Id).ToHashSet();
         var beforeIds = before is null ? null : AllIds(before);
-        var found = lost.Select(l => (Location: l, Vessel: Match(l, now, craft, before, beforeIds, taken)))
+        var found = lost.Select(l => (Location: l, Vessel: ByName(l, craft, before, beforeIds, taken)))
             .Where(p => p.Vessel is not null).ToList();
         foreach (var group in found.GroupBy(p => p.Vessel!.Id).Where(g => g.Count() == 1))
             result[group.Single().Location.Id] = group.Single().Vessel!;
         return result;
     }
 
-    private static SavedVessel? Match(CustomLocation location, KspSave now, IReadOnlyList<SavedVessel> craft, KspSave? before,
-        HashSet<string>? beforeIds, HashSet<string> taken)
+    private static SavedVessel? ByRoot(CustomLocation location, KspSave now, KspSave? before)
     {
         var id = location.KspVesselId!;
-        SavedVessel? Free(SavedVessel? v) => v is not null && !taken.Contains(v.Id) ? v : null;
-
+        if (location.KspRootUid is { Length: > 0 } stored && WithRoot(now, stored) is { } known) return known;
         // A docked piece's id carries its root part: FindVessel follows that part off the stack, or onto another.
-        if (id.Contains('#') && Free(now.FindVessel(id)) is { } piece) return piece;
-
+        if (id.Contains('#') && now.FindVessel(id) is { } piece) return piece;
         // A whole vessel: its root part, as the last reading had it, is in the craft it became.
-        var old = before?.FindVessel(id);
-        if (old is not null && RootUid(old) is { } rootUid && Free(WithRoot(now, rootUid)) is { } same) return same;
+        return before?.FindVessel(id) is { } old && RootUid(old) is { } rootUid ? WithRoot(now, rootUid) : null;
+    }
 
-        // Else by name and type: the one unfollowed craft of that name (new since the last reading, when that had it).
+    /// <summary>The one unfollowed craft with its name and type (new since the last reading, when that had it).</summary>
+    private static SavedVessel? ByName(CustomLocation location, IReadOnlyList<SavedVessel> craft, KspSave? before,
+        HashSet<string>? beforeIds, HashSet<string> taken)
+    {
+        var old = before?.FindVessel(location.KspVesselId!);
         var name = old?.Name ?? location.Name;
         var matches = craft.Where(v => v.Name == name && (old is null || v.Type == old.Type) && !taken.Contains(v.Id)
                                        && (old is null || beforeIds?.Contains(v.Id) != true))
@@ -69,7 +79,8 @@ public static class VesselRelink
         save.Vessels.FirstOrDefault(v => RootUid(v) == rootUid)
         ?? save.Vessels.SelectMany(DockedCraft.Pieces).FirstOrDefault(p => p.Craft.Id.EndsWith("#" + rootUid, StringComparison.Ordinal))?.Craft;
 
-    private static string? RootUid(SavedVessel vessel) =>
+    /// <summary>The uid of the vessel's root part; null when the save has no parts for it.</summary>
+    public static string? RootUid(SavedVessel vessel) =>
         vessel.RootIndex >= 0 && vessel.RootIndex < vessel.Parts.Count && vessel.Parts[vessel.RootIndex].Uid is { Length: > 0 } uid ? uid : null;
 
     /// <summary>Every id in the save: its vessels and every docked piece, craft or not.</summary>

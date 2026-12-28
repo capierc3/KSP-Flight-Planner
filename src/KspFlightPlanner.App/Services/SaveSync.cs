@@ -499,10 +499,15 @@ public sealed partial class SaveSync : ObservableObject, IDisposable
         foreach (var location in linked)
         {
             if (!follows.TryGetValue(location.Id, out var vessel)) continue;
-            var relinked = location.KspVesselId == vessel.Id ? location : location with { KspVesselId = vessel.Id };
+            var relinked = location with { KspVesselId = vessel.Id, KspRootUid = VesselRelink.RootUid(vessel) ?? location.KspRootUid };
+            if (relinked != location) _locations.Relink(location.Id, vessel.Id, relinked.KspRootUid);
             // Landed (say): keep the last orbit, but still follow the new id.
             var refreshed = SaveImport.Convert(vessel, SaveName!, bodies).Location is { } current ? SaveImport.Refresh(relinked, current) : relinked;
-            if (refreshed == location) continue;
+            if (refreshed == relinked)
+            {
+                if (relinked.KspVesselId != location.KspVesselId) updated++;
+                continue;
+            }
             _locations.Update(refreshed);
             updated++;
         }

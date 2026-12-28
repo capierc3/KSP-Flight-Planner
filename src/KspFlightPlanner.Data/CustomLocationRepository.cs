@@ -28,7 +28,7 @@ public sealed class CustomLocationRepository(PlannerDatabase database)
         cmd.CommandText = $"""
             SELECT id, name, body_name, periapsis_altitude_m, apoapsis_altitude_m, inclination_deg, description,
                    is_placed, position_mode, lan_deg, arg_periapsis_deg, mean_anomaly_deg, phase_angle_deg, epoch_ut,
-                   ksp_save, ksp_vessel_id
+                   ksp_save, ksp_vessel_id, ksp_root_uid
             FROM custom_locations WHERE {PlannerDatabase.InActiveSave()} ORDER BY body_name, periapsis_altitude_m, name;
             """;
         database.AddSave(cmd);
@@ -47,6 +47,7 @@ public sealed class CustomLocationRepository(PlannerDatabase database)
             {
                 KspSave = reader.IsDBNull(14) ? null : reader.GetString(14),
                 KspVesselId = reader.IsDBNull(15) ? null : reader.GetString(15),
+                KspRootUid = reader.IsDBNull(16) ? null : reader.GetString(16),
             });
         return list;
     }
@@ -66,19 +67,21 @@ public sealed class CustomLocationRepository(PlannerDatabase database)
             INSERT INTO custom_locations
                 (name, body_name, periapsis_altitude_m, apoapsis_altitude_m, inclination_deg, description,
                  is_placed, position_mode, lan_deg, arg_periapsis_deg, mean_anomaly_deg, phase_angle_deg, epoch_ut,
-                 ksp_save, ksp_vessel_id, created_utc)
+                 ksp_save, ksp_vessel_id, ksp_root_uid, created_utc)
             VALUES ($name, $body, $pe, $ap, $inc, $desc, $placed, $mode, $lan, $argpe, $mean, $phase, $epoch,
-                    $save, $vessel, $now) RETURNING id;
+                    $save, $vessel, $root, $now) RETURNING id;
             """;
         AddValues(cmd, location);
         cmd.Parameters.AddWithValue("$save", (object?)location.KspSave ?? (object?)database.ActiveSave ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$vessel", (object?)location.KspVesselId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$root", (object?)location.KspRootUid ?? DBNull.Value);
         return Convert.ToInt64(cmd.ExecuteScalar());
     }
 
     /// <summary>
     /// Changes a location in place (same id, so stops and saved missions keep pointing at it).
     /// Any manual Δv edit on its edge is dropped, since the computed value changes with the orbit.
+    /// The vessel it follows isn't changed: that's <see cref="Relink"/>.
     /// </summary>
     public void Update(CustomLocation location)
     {
@@ -99,12 +102,24 @@ public sealed class CustomLocationRepository(PlannerDatabase database)
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>Has a linked location follow its vessel under the id it has now, after docking or undocking gave it a new one.</summary>
+    public void Relink(long id, string vesselId, string? rootUid)
+    {
+        using var connection = database.Open();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "UPDATE custom_locations SET ksp_vessel_id = $vessel, ksp_root_uid = $root WHERE id = $id AND ksp_vessel_id IS NOT NULL;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$vessel", vesselId);
+        cmd.Parameters.AddWithValue("$root", (object?)rootUid ?? DBNull.Value);
+        cmd.ExecuteNonQuery();
+    }
+
     /// <summary>Stops a location following its vessel in a KSP save; it keeps its last orbit and stays in that save.</summary>
     public void Unlink(long id)
     {
         using var connection = database.Open();
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "UPDATE custom_locations SET ksp_vessel_id = NULL, updated_utc = $now WHERE id = $id;";
+        cmd.CommandText = "UPDATE custom_locations SET ksp_vessel_id = NULL, ksp_root_uid = NULL, updated_utc = $now WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
         cmd.Parameters.AddWithValue("$now", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
         cmd.ExecuteNonQuery();

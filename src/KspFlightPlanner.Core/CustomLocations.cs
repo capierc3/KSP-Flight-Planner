@@ -51,6 +51,9 @@ public sealed record CustomLocation(
     /// <summary>Imported from a KSP save: the vessel's id (pid) in that save.</summary>
     public string? KspVesselId { get; init; }
 
+    /// <summary>The linked vessel's root part (its uid), which it keeps when docking or undocking gives it a new id; null till it's been seen.</summary>
+    public string? KspRootUid { get; init; }
+
     public bool IsLinked => KspSave is not null && KspVesselId is not null;
 
     public static CustomLocation Circular(long id, string name, string bodyName, double altitudeM, string? description = null) =>
