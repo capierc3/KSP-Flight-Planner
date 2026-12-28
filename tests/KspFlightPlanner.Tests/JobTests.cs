@@ -36,12 +36,11 @@ public sealed class JobTests : IDisposable
     {
         var jobs = new JobRepository(_db);
         Assert.Equal(BuiltInJobs.All.Select(j => j.Id), jobs.GetJobs().Select(j => j.Id));
-        Assert.DoesNotContain(jobs.GetNeeds(), n => n.JobId is BuiltInJobs.Fill or BuiltInJobs.Unload);
+        Assert.DoesNotContain(jobs.GetNeeds(), n => n.JobId == BuiltInJobs.Refuel);
         var book = Book(jobs.GetSheet());
-        Assert.Null(Ask(book, BuiltInJobs.Fill, true));
-        Assert.Null(Ask(book, BuiltInJobs.Unload, true));
+        Assert.Null(Ask(book, BuiltInJobs.Refuel, true));
         Assert.Null(Ask(book, BuiltInJobs.Dock, true)); // Traffic Control checks that one itself
-        Assert.Null(Ask(new JobBook(), BuiltInJobs.Fill, true)); // nothing sent yet
+        Assert.Null(Ask(new JobBook(), BuiltInJobs.Refuel, true)); // nothing sent yet
     }
 
     [Fact]
@@ -49,34 +48,33 @@ public sealed class JobTests : IDisposable
     {
         var jobs = new JobRepository(_db);
         var before = jobs.GetSheet().Stamp;
-        jobs.SaveNeed(Engineer(BuiltInJobs.Fill));
+        jobs.SaveNeed(Engineer(BuiltInJobs.Refuel));
         Assert.NotEqual(before, jobs.GetSheet().Stamp);
         var book = Book(jobs.GetSheet());
-        Assert.Equal("Fill needs an engineer on duty at Min Base. Stabur is there, off duty.", Ask(book, BuiltInJobs.Fill, true));
-        Assert.NotNull(Ask(book, BuiltInJobs.Fill, false, new DutyKerbal { Trait = "Engineer", PostId = 8 })); // on duty somewhere else
-        Assert.Null(Ask(book, BuiltInJobs.Fill, false, new DutyKerbal { Trait = "Engineer", PostId = 7 }));
-        Assert.Null(Ask(book, BuiltInJobs.Unload, true));
+        Assert.Equal("Refuel needs an engineer on duty at Min Base. Stabur is there, off duty.", Ask(book, BuiltInJobs.Refuel, true));
+        Assert.NotNull(Ask(book, BuiltInJobs.Refuel, false, new DutyKerbal { Trait = "Engineer", PostId = 8 })); // on duty somewhere else
+        Assert.Null(Ask(book, BuiltInJobs.Refuel, false, new DutyKerbal { Trait = "Engineer", PostId = 7 }));
 
-        jobs.SaveNeed(Engineer(BuiltInJobs.Fill, JobWhen.Start));
-        Assert.Null(Ask(Book(jobs.GetSheet()), BuiltInJobs.Fill, false)); // only asked at the start
-        jobs.SaveNeed(Engineer(BuiltInJobs.Fill) with { Enabled = false });
-        Assert.Null(Ask(Book(jobs.GetSheet()), BuiltInJobs.Fill, true));
+        jobs.SaveNeed(Engineer(BuiltInJobs.Refuel, JobWhen.Start));
+        Assert.Null(Ask(Book(jobs.GetSheet()), BuiltInJobs.Refuel, false)); // only asked at the start
+        jobs.SaveNeed(Engineer(BuiltInJobs.Refuel) with { Enabled = false });
+        Assert.Null(Ask(Book(jobs.GetSheet()), BuiltInJobs.Refuel, true));
     }
 
     [Fact]
     public void Own_jobs_and_rules_belong_to_the_save_and_built_in_ones_stay()
     {
         var jobs = new JobRepository(_db);
-        jobs.SaveJob(new DispatchJob("crew-bus", "Refuel crew bus", "fill", new Dictionary<string, string> { ["keep"] = "a;b=c" }));
+        jobs.SaveJob(new DispatchJob("crew-bus", "Refuel crew bus", "refuel", new Dictionary<string, string> { ["keep"] = "a;b=c" }));
         jobs.SaveNeed(Engineer("crew-bus"));
-        Assert.Contains("JOB\tcrew-bus\tRefuel crew bus\tfill\tkeep=a,b-c", jobs.GetSheet().Lines);
+        Assert.Contains("JOB\tcrew-bus\tRefuel crew bus\trefuel\tkeep=a,b-c", jobs.GetSheet().Lines);
         _db.ActiveSave = "Other";
         Assert.DoesNotContain(jobs.GetJobs(), j => j.Id == "crew-bus");
         _db.ActiveSave = "Test";
         jobs.DeleteJob("crew-bus");
         Assert.DoesNotContain(jobs.GetNeeds(), n => n.JobId == "crew-bus");
-        jobs.DeleteJob(BuiltInJobs.Fill);
-        Assert.Contains(jobs.GetJobs(), j => j.Id == BuiltInJobs.Fill);
+        jobs.DeleteJob(BuiltInJobs.Refuel);
+        Assert.Contains(jobs.GetJobs(), j => j.Id == BuiltInJobs.Refuel);
         Assert.Throws<ArgumentException>(() => jobs.SaveJob(BuiltInJobs.All[0]));
     }
 
@@ -84,20 +82,26 @@ public sealed class JobTests : IDisposable
     public void An_automation_keeps_its_steps_in_order_through_a_rebuild()
     {
         var jobs = new JobRepository(_db);
-        jobs.SaveJob(new DispatchJob("crew-bus", "Refuel crew bus", "fill", None));
+        jobs.SaveJob(new DispatchJob("crew-bus", "Refuel crew bus", "refuel", None));
         jobs.SaveNeed(Engineer("crew-bus"));
         var automations = new AutomationRepository(_db);
         AutomationStep Step(string job, string place) => new(job, "c", "STOT-01", "p", place, new Dictionary<string, string> { ["keepDv"] = "400" },
             [new StepCondition("alert", "nothing-for", new Dictionary<string, string> { ["days"] = "2" })]);
-        var id = automations.Save(new Automation(0, "Min fuel run", true, false, [Step("fill", "Min Base"), Step("unload", "Min Station"), Step("crew-bus", "Min Base")]));
-        automations.Save(new Automation(id, "Min fuel run", true, true, [Step("unload", "Min Station"), Step("crew-bus", "Min Base")]));
+        var id = automations.Save(new Automation(0, "Min fuel run", true, false, [Step("refuel", "Min Base"), Step("refuel", "Min Station"), Step("crew-bus", "Min Base")]));
+        automations.Save(new Automation(id, "Min fuel run", true, true, [Step("refuel", "Min Station"), Step("rendezvous", "Min Station"), Step("crew-bus", "Min Base")]));
         Assert.Throws<InvalidOperationException>(() => jobs.DeleteJob("crew-bus"));
 
         // A database made by another version is rebuilt, the player's own rows carried over.
         using (var connection = _db.Open())
         using (var cmd = connection.CreateCommand())
         {
-            cmd.CommandText = "UPDATE app_meta SET value = 'old' WHERE key = 'fingerprint';";
+            // As 0.3.28 first had them: Unload and Dock.
+            cmd.CommandText = """
+                PRAGMA foreign_keys = OFF;
+                UPDATE automation_steps SET job_id = 'unload' WHERE position = 0;
+                UPDATE automation_steps SET job_id = 'dock' WHERE position = 1;
+                UPDATE app_meta SET value = 'old' WHERE key = 'fingerprint';
+                """;
             cmd.ExecuteNonQuery();
         }
         TestDb.Release(_path);
@@ -106,7 +110,8 @@ public sealed class JobTests : IDisposable
         again.ActiveSave = "Test";
         var kept = Assert.Single(new AutomationRepository(again).GetAll());
         Assert.True(kept.AskBeforeTrips);
-        Assert.Equal(["unload", "crew-bus"], kept.Steps.Select(s => s.JobId));
+        Assert.Equal(["refuel", "rendezvous", "crew-bus"], kept.Steps.Select(s => s.JobId));
+        Assert.Equal("place", kept.Steps[0].Settings["to"]);
         Assert.Equal("400", kept.Steps[0].Settings["keepDv"]);
         Assert.Equal("2", kept.Steps[0].Conditions[0].Values["days"]);
         Assert.Equal(BuiltInJobs.All.Count + 1, new JobRepository(again).GetJobs().Count);

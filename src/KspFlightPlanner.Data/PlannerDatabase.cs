@@ -181,10 +181,19 @@ public sealed class PlannerDatabase
 
         using var cmd = connection.CreateCommand();
         cmd.CommandText = $"INSERT OR IGNORE INTO main.{table} ({string.Join(", ", columns)}) " +
-                          $"SELECT {string.Join(", ", columns)} FROM old.{table}{(table is "jobs" or "job_needs" ? " WHERE ksp_save IS NOT NULL" : "")};";
+                          $"SELECT {string.Join(", ", columns.Select(c => Renamed(table, c)))} FROM old.{table}{(table is "jobs" or "job_needs" ? " WHERE ksp_save IS NOT NULL" : "")};";
         try { cmd.ExecuteNonQuery(); }
         catch (SqliteException) { /* e.g. a foreign key no longer satisfied; skip this table */ }
     }
+
+    /// <summary>A column as it's copied: Fill and Unload became one Job, Refuel, and an automation's Dock became Rendezvous (0.3.28).</summary>
+    private static string Renamed(string table, string column) => (table, column.ToLowerInvariant()) switch
+    {
+        ("automation_steps", "job_id") => "CASE job_id WHEN 'fill' THEN 'refuel' WHEN 'unload' THEN 'refuel' WHEN 'dock' THEN 'rendezvous' ELSE job_id END",
+        ("automation_steps", "settings") => "CASE job_id WHEN 'fill' THEN json_set(settings, '$.to', 'ship') WHEN 'unload' THEN json_set(settings, '$.to', 'place') ELSE settings END",
+        ("job_needs", "job_id") => "CASE job_id WHEN 'fill' THEN 'refuel' WHEN 'unload' THEN 'refuel' ELSE job_id END",
+        _ => column,
+    };
 
     private static HashSet<string> Columns(SqliteConnection connection, string schema, string table)
     {

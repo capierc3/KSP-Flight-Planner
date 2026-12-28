@@ -82,6 +82,23 @@ public sealed class TripDeskTests : IDisposable
     }
 
     [Fact]
+    public void A_sweep_takes_the_best_piece_the_fuel_allows()
+    {
+        var r = Request("sweep", 900, "Kerbin\t750000\t0\t5\t40\t0\t0.3\t5000000", "Kerbin\t10\t0\t0\t0\t0\t0\t0");
+        Assert.Equal((TripKind.Sweep, 10.0), (r.Kind, r.CraftMassT));
+        var near = DebrisPiece.Parse("a\tDebris 1\t2\t0\tKerbin\t800000\t0\t5.5\t40\t0\t1.3\t5000000")!;
+        var tilted = DebrisPiece.Parse("b\tDebris 2\t2\t0\tKerbin\t800000\t0\t60\t40\t0\t1.3\t5000000")!;
+        var plan = TripDesk.Sweep(r, [tilted, near], _bodies, 120);
+        Assert.Equal("a", plan.Sweep!.Piece.Id);
+        Assert.InRange(plan.NeedDv, plan.Sweep.Meeting.DeltaV, 900);
+        Assert.True(plan.EndUt > plan.StartUt);
+        Assert.True(TripDesk.Sweep(r, [near with { MassT = 20 }], _bodies, 120).NeedDv > plan.NeedDv); // heavier to push down
+        Assert.Contains("m/s of fuel", Assert.Throws<ArgumentException>(() => TripDesk.Sweep(r with { DeltaV = 60 }, [near], _bodies, 120)).Message);
+        Assert.Throws<ArgumentException>(() => TripDesk.Sweep(r, [], _bodies, 120));
+        Assert.Null(DebrisPiece.Parse("a\tb"));
+    }
+
+    [Fact]
     public void Status_lines_are_read()
     {
         var s = RunStatus.Parse(["RUN\t3\t1\t0\t2\t100\t4\tBlocked\tfull", "ALERT\t3\tfull\tBlocked\t120\tMin Station is full.\tUse some.", "RUN\t4\t0\t0\t0\t0\t0\tPaused\t"]);

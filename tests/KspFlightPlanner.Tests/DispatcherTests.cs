@@ -10,14 +10,115 @@ public class DispatcherTests
 
     private static AutoEntry FuelRun()
     {
-        var sheet = AutomationSheet.Of([AutomationTemplates.FuelRun("Min fuel run", "42", "STOT-01", "7", "Min Base", "9", "Min Station", 400, 70, true) with { Id = 3 }]);
+        return Sent(new Automation(3, "Min fuel run", true, true,
+        [
+            Step(BuiltInJobs.Refuel, true, ("to", "ship"), ("needMono", "70")), Step(BuiltInJobs.Rendezvous, false),
+            Step(BuiltInJobs.Refuel, false, ("to", "place"), ("keepDv", "400"), ("keepMono", "70")), Step(BuiltInJobs.Land, true),
+        ]));
+        static AutomationStep Step(string job, bool atBase, params (string, string)[] settings) =>
+            new(job, "42", "STOT-01", atBase ? "7" : "9", atBase ? "Min Base" : "Min Station", settings.ToDictionary(s => s.Item1, s => s.Item2), []);
+    }
+
+    private static AutoEntry Sent(Automation a)
+    {
+        var sheet = AutomationSheet.Of([a]);
         return AutoBook.Parse(sheet.Stamp, sheet.Lines)!.Automations.Single();
+    }
+
+    private static string ActionOf(AutoStep s) => RunLogic.ActionOf(BuiltInJobs.All.Single(j => j.Id == s.JobId).Action, s);
+
+    private static AutomationStep Cleaner(string job, StepIf when, params (string Key, string Value)[] settings) =>
+        new(job, "5", "Street Sweeper", job == BuiltInJobs.CleanUp ? "" : "8", job == BuiltInJobs.CleanUp ? "" : "Kerb Station", settings.ToDictionary(s => s.Key, s => s.Value), when.ToConditions());
+
+    /// <summary>Clean up with over 500 m/s; otherwise go and refuel.</summary>
+    private static AutoEntry Sweeping() => Sent(new Automation(4, "Kerbin SOI Cleanup", true, false,
+    [
+        Cleaner(BuiltInJobs.CleanUp, new StepIf(StepIf.If, StepIf.DvOver, 500), ("alert", "Sweeper stuck; please advise")),
+        Cleaner(BuiltInJobs.Rendezvous, new StepIf(StepIf.Else)), Cleaner(BuiltInJobs.Refuel, new StepIf(StepIf.Else), ("to", "ship")),
+    ]));
+
+    private static bool Enter(RunState run, AutoEntry a, double dv, out bool idle) =>
+        RunLogic.Enter(run, a.Steps, a.Repeats, 200, _ => new Seen { CraftFound = true, DeltaV = dv }, out idle);
+
+    [Fact]
+    public void An_if_picks_the_steps_and_is_asked_once()
+    {
+        var a = Sweeping();
+        Assert.Equal(("if", "dv-over", 500.0), (a.Steps[0].When, a.Steps[0].IfKind, a.Steps[0].IfValue));
+        Assert.Equal(["sweep", "dock", "fill"], a.Steps.Select(ActionOf));
+        var run = At(0);
+        Assert.True(Enter(run, a, 900, out _));
+        Assert.Equal(0, run.Step);
+        Assert.True(Enter(run, a, 100, out _)); // under way: not asked again
+        Assert.Equal(0, run.Step);
+        RunLogic.Advance(run, 3, true, 300);
+        Assert.True(Enter(run, a, 100, out _)); // round again past the two done otherwise, and now it's low
+        Assert.Equal((1, 1), (run.Step, run.Trips));
+        RunLogic.Advance(run, 3, true, 400);
+        Assert.True(Enter(run, a, 5000, out _));
+        Assert.Equal(2, run.Step); // still by the If above, whatever the fuel is by now
+    }
+
+    [Fact]
+    public void With_no_if_holding_it_waits_where_it_is_or_ends()
+    {
+        var a = Sent(new Automation(4, "x", true, false, [Cleaner(BuiltInJobs.CleanUp, new StepIf(StepIf.If, StepIf.DvOver, 500))]));
+        var run = At(0);
+        Assert.False(Enter(run, a, 100, out var idle));
+        Assert.Equal((true, true, 0, 0), (idle, run.Running, run.Step, run.Trips));
+        a.Repeats = false;
+        Assert.False(Enter(run, a, 100, out _));
+        Assert.False(run.Running);
+    }
+
+    [Fact]
+    public void Were_here_does_the_step_whatever_its_if_says()
+    {
+        var a = Sweeping();
+        var run = At(0);
+        RunLogic.Here(run, a.Steps, 1, 100);
+        Assert.True(Enter(run, a, 5000, out _));
+        Assert.Equal(1, run.Step);
+        RunLogic.Advance(run, 3, true, 200);
+        Assert.True(Enter(run, a, 5000, out _));
+        Assert.Equal(2, run.Step);
+    }
+
+    [Fact]
+    public void A_sweep_waits_for_debris_goes_and_is_done_once_swept()
+    {
+        var step = Sweeping().Steps[0];
+        var run = At(0);
+        var s = new Seen { Now = 200, CraftFound = true, Where = "in space near Kerbin", Body = "Kerbin", DeltaV = 900 };
+        Verdict Next() => RunLogic.Decide(step, "sweep", false, run, s);
+        Assert.Equal((StepState.Working, RunAct.None), (Next().State, Next().Act));
+        s.Debris = 3;
+        (s.Trip, s.TripSwept) = (TripState.Finished, true); // the last round's
+        Assert.Equal(RunAct.AskPlan, Next().Act);
+        s.TripWhyNot = "Clean up debris needs a pilot on duty.";
+        Assert.Equal((StepState.Blocked, "rule"), (Next().State, Next().Alerts.Single().Key));
+        (s.TripWhyNot, s.Trip) = (null, TripState.Active);
+        Assert.Equal(StepState.Working, Next().State);
+        s.Trip = TripState.Finished;
+        Assert.Equal(StepState.Done, Next().State);
+        s.TripSwept = false;
+        Assert.Equal("trip-gone", Next().Alerts.Single().Key);
+    }
+
+    [Fact]
+    public void The_players_words_stand_for_what_stops_it_but_not_for_a_question()
+    {
+        var step = Sweeping().Steps[0];
+        var v = new Verdict().Tell("trip-stopped", AlertLevel.Blocked, "out of fuel", "Refuel it.").Tell("ask", AlertLevel.Blocked, "Leaves in 2h.", "").Tell("base", AlertLevel.Note, "slow", "");
+        RunLogic.OwnWords(step, v);
+        Assert.Equal(["Sweeper stuck; please advise".Replace(';', ','), "Leaves in 2h.", "slow"], v.Alerts.Select(x => x.Text));
+        Assert.Equal("out of fuel Refuel it.", v.Alerts[0].Fix);
     }
 
     private static Verdict Decide(RunState run, Seen s, bool asks = false)
     {
         var step = FuelRun().Steps[run.Step];
-        return RunLogic.Decide(step, step.JobId, asks, run, s);
+        return RunLogic.Decide(step, ActionOf(step), asks, run, s);
     }
 
     private static RunState At(int step) => new() { AutoId = 3, Running = true, Step = step, StepUt = 100, FuelUt = 100 };
@@ -31,7 +132,7 @@ public class DispatcherTests
     {
         var a = FuelRun();
         Assert.Equal((3, "Min fuel run", true, true), (a.Id, a.Name, a.Repeats, a.AskBeforeTrips));
-        Assert.Equal(Actions, a.Steps.Select(s => s.JobId));
+        Assert.Equal(Actions, a.Steps.Select(ActionOf));
         Assert.Equal((42u, 7u, "Min Base"), (a.Steps[0].CraftPart, a.Steps[0].PlaceId, a.Steps[0].PlaceName));
         Assert.Equal((400.0, 70.0), (a.Steps[2].Number("keepDv", 0), a.Steps[2].Number("keepMono", 0)));
         Assert.Null(AutoBook.Parse("x", ["WHAT\t1"]));

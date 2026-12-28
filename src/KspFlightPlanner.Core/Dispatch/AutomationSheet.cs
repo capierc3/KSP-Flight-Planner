@@ -10,7 +10,7 @@ namespace KspFlightPlanner.Core.Dispatch;
 /// </summary>
 public sealed record AutomationSheet(string Stamp, IReadOnlyList<string> Lines)
 {
-    /// <summary>Lines: AUTO, id, name, repeats (1/0), asks before trips (1/0), then its steps: STEP, job, craft id, craft name, place id, place name, settings ("key=value;key=value").</summary>
+    /// <summary>Lines: AUTO, id, name, repeats (1/0), asks before trips (1/0), then its steps: STEP, job, craft id, craft name, place id, place name, settings ("key=value;key=value"), and when it's done ("", "if=kind:value", "same" or "else").</summary>
     public static AutomationSheet Of(IEnumerable<Automation> automations)
     {
         var lines = new List<string>();
@@ -19,42 +19,30 @@ public sealed record AutomationSheet(string Stamp, IReadOnlyList<string> Lines)
             lines.Add(string.Join('\t', "AUTO", a.Id.ToString(CultureInfo.InvariantCulture), JobSheet.Clean(a.Name), a.Repeats ? "1" : "0", a.AskBeforeTrips ? "1" : "0"));
             lines.AddRange(a.Steps.Select(s => string.Join('\t', "STEP", JobSheet.Clean(s.JobId), JobSheet.Clean(s.CraftId), JobSheet.Clean(s.CraftName),
                 JobSheet.Clean(s.PlaceId), JobSheet.Clean(s.PlaceName),
-                string.Join(';', s.Settings.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => JobSheet.Setting(x.Key) + "=" + JobSheet.Setting(x.Value))))));
+                string.Join(';', s.Settings.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => JobSheet.Setting(x.Key) + "=" + JobSheet.Setting(x.Value))),
+                When(StepIf.Of(s)))));
         }
         return new AutomationSheet(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines))))[..16], lines);
     }
+
+    private static string When(StepIf s) => s.When == StepIf.If ? $"if={JobSheet.Setting(s.Kind)}:{s.Value.ToString("0.###", CultureInfo.InvariantCulture)}" : s.When;
 }
 
-/// <summary>The settings a step can have, by key: the add-on's <c>StepKeys</c> are the same.</summary>
+/// <summary>The settings a step can have, by key; the add-on reads them as they are.</summary>
 public static class StepSettings
 {
-    /// <summary>Unload: the Δv (m/s) and monopropellant (units) the craft keeps.</summary>
+    /// <summary>Refuel: which way the fuel goes, to the ship (<see cref="ToShip"/>) or to the station or base (<see cref="ToPlace"/>).</summary>
+    public const string To = "to", ToShip = "ship", ToPlace = "place";
+
+    /// <summary>Land at: the number of the pad; left out for any free one.</summary>
+    public const string Pad = "pad";
+
+    /// <summary>Any step: what the player wants to be told when it stops, in place of the Job's own alert.</summary>
+    public const string Alert = "alert";
+
+    /// <summary>Refuel to the station: the Δv (m/s) and monopropellant (units) the craft keeps.</summary>
     public const string KeepDv = "keepDv", KeepMono = "keepMono";
 
-    /// <summary>Fill: the monopropellant (units) it must have before it's done.</summary>
+    /// <summary>Refuel to the ship: the monopropellant (units) it must have before it's done.</summary>
     public const string NeedMono = "needMono";
-}
-
-/// <summary>Ready-made automations.</summary>
-public static class AutomationTemplates
-{
-    /// <summary>
-    /// A tanker hauling a base's fuel to a station and back, over and over: fill on the base's pad, fly up and dock, unload
-    /// down to what it keeps, fly back and land on a free pad. Ids are KSP persistent ids: the craft's is one of its own
-    /// parts, which stays the same through docking.
-    /// </summary>
-    public static Automation FuelRun(string name, string craftPartId, string craftName, string baseId, string baseName, string stationId, string stationName,
-        double keepDv, double keepMono, bool askBeforeTrips)
-    {
-        string N(double x) => x.ToString("0.###", CultureInfo.InvariantCulture);
-        AutomationStep Step(string job, bool atBase, params (string Key, string Value)[] settings) =>
-            new(job, craftPartId, craftName, atBase ? baseId : stationId, atBase ? baseName : stationName, settings.ToDictionary(s => s.Key, s => s.Value), []);
-        return new Automation(0, name, true, askBeforeTrips,
-        [
-            Step(BuiltInJobs.Fill, true, (StepSettings.NeedMono, N(keepMono))),
-            Step(BuiltInJobs.Dock, false),
-            Step(BuiltInJobs.Unload, false, (StepSettings.KeepDv, N(keepDv)), (StepSettings.KeepMono, N(keepMono))),
-            Step(BuiltInJobs.Land, true),
-        ]);
-    }
 }
