@@ -130,7 +130,7 @@ public partial class App : Application
                 Asteroids = new AsteroidsViewModel(sync, designs, () => mission.LaunchToLowOrbitDv),
                 Crew = crew,
                 KerbinResources = new KerbinResourcesViewModel(sync, crew),
-                Dispatcher = new DispatcherViewModel(automations, new JobRepository(database), sync, link, dispatch, jobSync),
+                Dispatcher = new DispatcherViewModel(automations, new JobRepository(database), sync, link, dispatch, jobSync, new AutomationChecker(sync, rotation, new JobRepository(database))),
                 Science = new ScienceViewModel(new ScienceRepository(database), sync, link, events, rotation.Bake) { Map = () => mission.Map },
                 Aerobraking = new AerobrakingViewModel(bodies, sync),
                 NewSurfaceBake = () => new SurfaceBakeViewModel(link, bakes, events, stockBodies),

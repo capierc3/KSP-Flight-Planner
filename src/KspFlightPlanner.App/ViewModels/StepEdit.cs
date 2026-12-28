@@ -1,0 +1,158 @@
+using System.Globalization;
+using KspFlightPlanner.Core.Dispatch;
+
+namespace KspFlightPlanner.App.ViewModels;
+
+/// <summary>Always, If, Under the same If, Otherwise.</summary>
+public sealed record WhenChoice(string When, string Text)
+{
+    public override string ToString() => Text;
+}
+
+/// <summary>What an If looks at.</summary>
+public sealed record IfChoice(string Kind, string Text, string Unit)
+{
+    public override string ToString() => Text;
+}
+
+/// <summary>
+/// A step being edited (docs/DISPATCHER.md "Building one"): its Job, the ship and places that Job's action asks for, when it's
+/// done, and what to be told when it stops.
+/// </summary>
+public sealed class StepEdit : ObservableObject
+{
+    private readonly DispatcherViewModel _owner;
+    private DispatchJob? _job;
+    private DispatchChoice? _ship, _orbit, _pad, _from, _to;
+    private WhenChoice _when = Whens[0];
+    private IfChoice _if = Ifs[0];
+    private string _value = "500", _needMono = "70", _keepDv = "400", _keepMono = "70", _alert = "", _check = "", _level = "";
+    private int _index;
+
+    public StepEdit(DispatcherViewModel owner, DispatchJob? job)
+    {
+        _owner = owner;
+        _job = job;
+    }
+
+    public static IReadOnlyList<WhenChoice> Whens { get; } = [new(StepIf.Always, "Always"), new(StepIf.If, "If"), new(StepIf.Same, "Under the same If"), new(StepIf.Else, "Otherwise")];
+    public static IReadOnlyList<IfChoice> Ifs { get; } = StepIf.Kinds.Select(k => new IfChoice(k.Kind, k.Text, k.Unit)).ToList();
+
+    public int Index { get => _index; set { if (SetProperty(ref _index, value)) OnPropertyChanged(nameof(Number)); } }
+    public string Number => (Index + 1).ToString(CultureInfo.CurrentCulture);
+
+    public DispatchJob? Job { get => _job; set { if (Set(ref _job, value)) Shape(); } }
+    private string Action => _job?.Action ?? "";
+    public bool IsRefuel => Action == JobActions.Refuel;
+    public bool HasShip => !IsRefuel;
+    public bool IsRendezvous => Action == JobActions.Rendezvous;
+    public bool IsLand => Action == JobActions.Land;
+    public bool IsCleanUp => Action == JobActions.CleanUp;
+
+    /// <summary>Refuel fills the ship, or the ship hands its fuel over: what else it asks goes by that.</summary>
+    public bool FillsShip => IsRefuel && _to is { IsPlace: false };
+    public bool FillsPlace => IsRefuel && _to is { IsPlace: true };
+
+    public DispatchChoice? Ship { get => _ship; set => Set(ref _ship, value); }
+
+    /// <summary>Where a Rendezvous goes, and a Land at: two, as each has its own list to pick from.</summary>
+    public DispatchChoice? OrbitTarget { get => _orbit; set => Set(ref _orbit, value); }
+    public DispatchChoice? PadTarget { get => _pad; set => Set(ref _pad, value); }
+    public DispatchChoice? From { get => _from; set { if (Set(ref _from, value)) Shape(); } }
+    public DispatchChoice? To { get => _to; set { if (Set(ref _to, value)) Shape(); } }
+    public string NeedMono { get => _needMono; set => Set(ref _needMono, value); }
+    public string KeepDv { get => _keepDv; set => Set(ref _keepDv, value); }
+    public string KeepMono { get => _keepMono; set => Set(ref _keepMono, value); }
+
+    public WhenChoice When { get => _when; set { if (value is not null && Set(ref _when, value)) Shape(); } }
+    public IfChoice If { get => _if; set { if (value is not null && Set(ref _if, value)) Shape(); } }
+    public string Value { get => _value; set => Set(ref _value, value); }
+    public bool HasIf => _when.When == StepIf.If;
+    public bool HasValue => HasIf && _if.Unit.Length > 0;
+    public string Unit => _if.Unit;
+
+    public string Alert { get => _alert; set { if (Set(ref _alert, value)) Shape(); } }
+    public bool HasNoAlert => _alert.Length == 0;
+
+    /// <summary>What's said when it stops and no words of the player's own are set.</summary>
+    public string DefaultAlert => $"{_job?.Name} alert: {(_owner.EditName.Trim() is { Length: > 0 } n ? n : "its name")} - what's wrong";
+    public void NameChanged() => OnPropertyChanged(nameof(DefaultAlert));
+
+    /// <summary>What the check says of it, and how bad: "Problem", "Warning" or "Fine".</summary>
+    public string Check { get => _check; private set => SetProperty(ref _check, value); }
+    public string Level { get => _level; private set => SetProperty(ref _level, value); }
+
+    public void Say(CheckLine? line) => (Check, Level) = (line?.Text ?? "", line?.Level.ToString() ?? "");
+
+    private bool Set<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        if (!SetProperty(ref field, value, name)) return false;
+        _owner.StepChanged();
+        return true;
+    }
+
+    private void Shape()
+    {
+        foreach (var n in new[] { nameof(IsRefuel), nameof(HasShip), nameof(IsRendezvous), nameof(IsLand), nameof(IsCleanUp), nameof(FillsShip), nameof(FillsPlace), nameof(HasIf), nameof(HasValue),
+                     nameof(Unit), nameof(HasNoAlert), nameof(DefaultAlert) }) OnPropertyChanged(n);
+    }
+
+    private static double? Num(string text) => double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var x) && x >= 0 ? x : null;
+
+    /// <summary>A number box that can't be read, in words; null when they're all fine.</summary>
+    public string? BadNumber =>
+        FillsShip && Num(NeedMono) is null ? "Enter the monopropellant it must have, in units."
+        : FillsPlace && Num(KeepDv) is null ? "Enter the Δv it keeps, in m/s."
+        : FillsPlace && Num(KeepMono) is null ? "Enter the monopropellant it keeps, in units."
+        : HasValue && Num(Value) is null ? "Enter a number for the If." : null;
+
+    public AutomationStep ToStep()
+    {
+        var settings = new Dictionary<string, string>(_job?.Settings ?? new Dictionary<string, string>());
+        void Put(string key, string text) => settings[key] = (Num(text) ?? 0).ToString("0.###", CultureInfo.InvariantCulture);
+        var (ship, place) = (_ship, IsLand ? _pad : IsRendezvous ? _orbit : null);
+        if (IsRefuel)
+        {
+            // Exactly one side is a station or base; otherwise nothing is set and the check says so.
+            (ship, place) = (_from, _to) switch
+            {
+                ({ IsPlace: true } f, { IsPlace: false } t) => (t, f),
+                ({ IsPlace: false } f, { IsPlace: true } t) => (f, t),
+                ({ IsPlace: false } f, _) => (f, null),
+                (_, { IsPlace: false } t) => (t, null),
+                _ => (null, null),
+            };
+            settings[StepSettings.To] = FillsPlace ? StepSettings.ToPlace : StepSettings.ToShip;
+            if (FillsPlace) { Put(StepSettings.KeepDv, KeepDv); Put(StepSettings.KeepMono, KeepMono); }
+            else Put(StepSettings.NeedMono, NeedMono);
+        }
+        if (IsLand && place?.Pad.Length > 0) settings[StepSettings.Pad] = place.Pad;
+        if (Alert.Trim().Length > 0) settings[StepSettings.Alert] = Alert.Trim();
+        return new AutomationStep(_job?.Id ?? "", ship?.Id ?? "", ship?.Name ?? "", place?.Id ?? "", place?.Name ?? "", settings,
+            new StepIf(_when.When, _if.Kind, Num(Value) ?? 0).ToConditions());
+    }
+
+    /// <summary>Fills this in from a saved step; <paramref name="ship"/> and <paramref name="place"/> find its choices, also when they're gone from the save.</summary>
+    public void Load(AutomationStep s, Func<string, string, DispatchChoice?> ship, Func<string, string, string, DispatchChoice?> place)
+    {
+        string Shown(string key, string otherwise) =>
+            double.TryParse(s.Settings.GetValueOrDefault(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x.ToString("0.###", CultureInfo.CurrentCulture) : otherwise;
+        _ship = ship(s.CraftId, s.CraftName);
+        var at = place(s.PlaceId, s.PlaceName, s.Settings.GetValueOrDefault(StepSettings.Pad) ?? "");
+        if (IsRendezvous) _orbit = at;
+        if (IsLand) _pad = at;
+        if (IsRefuel) (_from, _to) = s.Settings.GetValueOrDefault(StepSettings.To) == StepSettings.ToPlace ? (_ship, at) : (at, _ship);
+        (_needMono, _keepDv, _keepMono) = (Shown(StepSettings.NeedMono, "70"), Shown(StepSettings.KeepDv, "400"), Shown(StepSettings.KeepMono, "70"));
+        _alert = s.Settings.GetValueOrDefault(StepSettings.Alert) ?? "";
+        var when = StepIf.Of(s);
+        _when = Whens.First(w => w.When == when.When);
+        if (when.When == StepIf.If)
+        {
+            _if = Ifs.FirstOrDefault(i => i.Kind == when.Kind) ?? Ifs[0];
+            if (when.HasValue) _value = when.Value.ToString("0.###", CultureInfo.CurrentCulture);
+        }
+    }
+
+    /// <summary>Sets where it goes without checking after each: for a new step's first guess.</summary>
+    public void Guess(DispatchChoice? ship, DispatchChoice? orbit, DispatchChoice? pad, DispatchChoice? from, DispatchChoice? to) => (_ship, _orbit, _pad, _from, _to) = (ship, orbit, pad, from, to);
+}

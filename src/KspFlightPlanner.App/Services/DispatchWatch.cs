@@ -1,5 +1,6 @@
 using KRPC.Client;
 using KspFlightPlanner.App.ViewModels;
+using KspFlightPlanner.Core;
 using KspFlightPlanner.Core.Dispatch;
 using KspFlightPlanner.Core.Ksp;
 
@@ -135,6 +136,11 @@ public sealed class DispatchWatch
     private async Task<TripPlan> WorkOutAsync(TripRequest r)
     {
         var bodies = _sync.StockBodies();
+        if (r.Kind == TripKind.Sweep)
+        {
+            var debris = await _link.DebrisToSweepAsync(r);
+            return await Task.Run(() => TripDesk.Sweep(r, debris, bodies, RouteWatch.LeadS));
+        }
         var ground = r.Kind != TripKind.Meet && bodies.TryGetValue(r.ToBody, out var body) ? body : null;
         var rotation = ground is null ? null : await _rotation.InitialRotationDegAsync(ground);
         var bake = ground is null ? null : _rotation.Bake(ground.Name);
@@ -163,6 +169,15 @@ public sealed class DispatchWatch
         }
     }
 
+    private static string TitleOf(Maneuver m) => m.Kind switch
+    {
+        ManeuverKind.PlaneChange => "Match planes",
+        ManeuverKind.Phasing => "Phasing orbit",
+        ManeuverKind.Transfer => "Transfer burn",
+        ManeuverKind.MatchVelocity => "Match velocity",
+        _ => m.Kind.ToString(),
+    };
+
     private Task<string> StartAsync(TripRequest r, TripPlan plan)
     {
         if (plan.LiftOff is { } lift)
@@ -173,6 +188,13 @@ public sealed class DispatchWatch
             var brake = landing.Burns[^1];
             var down = landing.Burns.Take(landing.Burns.Count - 1).Select(b => (b.Ut, b.Burn, b.Title)).ToList();
             return _link.StartLandingAsync(r.Craft, down, brake.Ut, brake.DeltaV, r.Ground.LatitudeDeg, r.Ground.LongitudeDeg, landing.Label);
+        }
+        if (plan.Sweep is { } sweep)
+        {
+            var body = _sync.StockBodies()[r.FromBody];
+            var leg = sweep.Meeting.Leg;
+            return _link.StartBackgroundSweepAsync(r.Craft, sweep.Piece.Id, leg.Maneuvers.Select(m => (m.Ut, m.Burn, $"{TitleOf(m)}: {sweep.Piece.Name}")).ToList(), leg.ArrivalUt,
+                DebrisSweep.DeorbitPeriapsisAltitudeM(body), DebrisSweep.ClimbPeriapsisAltitudeM(body), sweep.Label);
         }
         var trip = plan.Meeting!;
         return _link.StartBackgroundTripAsync(r.Craft, r.Target, trip.Burns.Where(b => !b.ByReleasedCraft).Select(b => (b.Ut, b.Burn, b.Title)).ToList(), trip.MeetUt, trip.Way);

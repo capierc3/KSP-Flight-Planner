@@ -35,6 +35,11 @@ public sealed partial class KspLink
     /// <summary>When the trip proposed or started should be over.</summary>
     public Task TripExpectAsync(TripRequest r, double endUt) => Tell("Expect", r.AutomationId, r.Token, endUt);
 
+    /// <summary>The debris an automation's sweeper could clean up now, as the game has it.</summary>
+    public Task<IReadOnlyList<DebrisPiece>> DebrisToSweepAsync(TripRequest r) =>
+        CallAsync<IReadOnlyList<DebrisPiece>>(c => Dispatcher<IList<string>>(c, "Debris", r.AutomationId).Select(DebrisPiece.Parse).OfType<DebrisPiece>()
+            .Select(d => d with { Name = d.Name.Length > 0 ? d.Name : "debris" }).ToList());
+
     /// <summary>Trips to come whose length the game would like to know: the step (from 0) is the token, and Now is when it should begin.</summary>
     public Task<IReadOnlyList<TripRequest>> TripForecastRequestsAsync() =>
         CallAsync<IReadOnlyList<TripRequest>>(c => Dispatcher<IList<string>>(c, "ForecastRequests").Select(TripRequest.Parse).OfType<TripRequest>().ToList());

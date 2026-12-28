@@ -33,6 +33,7 @@ public sealed class AutomationStepRow(int index, string text, string detail) : O
     private string _level = "";
     private string _time = "";
     private string _timeNote = "";
+    private string _check = "";
 
     public int Index { get; } = index;
     public string Number => (Index + 1).ToString(CultureInfo.CurrentCulture);
@@ -43,6 +44,9 @@ public sealed class AutomationStepRow(int index, string text, string detail) : O
 
     /// <summary>"2h 14m left · done Year 1, Day 275, 6:40", or how long it should take once it's its turn; "" when it can't be said.</summary>
     public string Time { get => _time; set => SetProperty(ref _time, value); }
+
+    /// <summary>What the check said of it; "" till it's asked.</summary>
+    public string Check { get => _check; set => SetProperty(ref _check, value); }
 
     /// <summary>What the time goes by.</summary>
     public string TimeNote { get => _timeNote; set => SetProperty(ref _timeNote, value); }
@@ -60,12 +64,19 @@ public sealed record AutomationAlertRow(string Level, string Text, string Fix, s
 /// <summary>A craft, base or station to pick: its id in the game (persistent id) and what's shown.</summary>
 public sealed record DispatchChoice(string Id, string Name, string Body, string Label)
 {
+    /// <summary>A station or base, rather than a ship.</summary>
+    public bool IsPlace { get; init; }
+
+    /// <summary>One pad of a base, by its number; "" for any free one.</summary>
+    public string Pad { get; init; } = "";
+    public bool HasKlaw { get; init; }
+
     public override string ToString() => Label;
 }
 
 /// <summary>
-/// The Dispatcher (docs/DISPATCHER.md): the save's automations, how each is going in the game, its steps and alerts, and a
-/// ready-made fuel run to set up. The add-on runs them; this pane edits them, presses their buttons and shows them.
+/// The Dispatcher (docs/DISPATCHER.md): the save's automations, how each is going in the game, its steps and alerts, and the
+/// editor that builds one from Jobs. The add-on runs them; this pane edits them, presses their buttons and shows them.
 /// </summary>
 public sealed class DispatcherViewModel : ObservableObject
 {
@@ -75,20 +86,28 @@ public sealed class DispatcherViewModel : ObservableObject
     private readonly KspLink _link;
     private readonly DispatchWatch _watch;
     private readonly JobSync _jobSync;
+    private readonly AutomationChecker _checker;
     private AutomationRow? _selected;
     private string? _note;
     private bool _isEditing;
     private long _editId;
 
-    public DispatcherViewModel(AutomationRepository automations, JobRepository jobs, SaveSync sync, KspLink link, DispatchWatch watch, JobSync jobSync)
+    public DispatcherViewModel(AutomationRepository automations, JobRepository jobs, SaveSync sync, KspLink link, DispatchWatch watch, JobSync jobSync, AutomationChecker checker)
     {
-        (_automations, _jobs, _sync, _link, _watch, _jobSync) = (automations, jobs, sync, link, watch, jobSync);
-        NewCommand = new RelayCommand(() => Edit(null), () => _sync.HasSave);
-        EditCommand = new RelayCommand(() => Edit(_selected?.Automation), () => _selected is not null && FuelRunOf(_selected.Automation) is not null);
-        DeleteCommand = new RelayCommand(Delete, () => _selected is not null);
+        (_automations, _jobs, _sync, _link, _watch, _jobSync, _checker) = (automations, jobs, sync, link, watch, jobSync, checker);
+        NewCommand = new RelayCommand(() => Edit(null), () => _sync.HasSave && !IsEditing);
+        EditCommand = new RelayCommand(() => Edit(_selected?.Automation), () => _selected is not null && !IsEditing);
+        CopyCommand = new RelayCommand(() => Edit(_selected?.Automation, copy: true), () => _selected is not null && !IsEditing);
+        CheckCommand = new RelayCommand(() => _ = CheckSelectedAsync(), () => _selected is not null);
+        CheckEditCommand = new RelayCommand(() => _ = CheckEditAsync(), () => EditSteps.Count > 0);
+        AddStepCommand = new RelayCommand<DispatchJob>(AddStep);
+        UpCommand = new RelayCommand<StepEdit>(s => MoveStep(s, -1), s => s.Index > 0);
+        DownCommand = new RelayCommand<StepEdit>(s => MoveStep(s, 1), s => s.Index < EditSteps.Count - 1);
+        RemoveStepCommand = new RelayCommand<StepEdit>(RemoveStep);
+        DeleteCommand = new RelayCommand(Delete, () => _selected is not null && !IsEditing);
         SaveCommand = new RelayCommand(SaveEdit);
         CancelCommand = new RelayCommand(() => IsEditing = false);
-        PressCommand = new RelayCommand<string>(b => _ = PressAsync(b), CanPress);
+        PressCommand = new RelayCommand<string>(b => _ = b == "run" ? RunAsync() : PressAsync(b), CanPress);
         HereCommand = new RelayCommand<AutomationStepRow>(s => _ = PressAsync("here", s.Index), _ => StatusOf(_selected) is not null);
         watch.Changed += ShowStatus;
         string? shown = null;
@@ -108,6 +127,13 @@ public sealed class DispatcherViewModel : ObservableObject
 
     public RelayCommand NewCommand { get; }
     public RelayCommand EditCommand { get; }
+    public RelayCommand CopyCommand { get; }
+    public RelayCommand CheckCommand { get; }
+    public RelayCommand CheckEditCommand { get; }
+    public RelayCommand<DispatchJob> AddStepCommand { get; }
+    public RelayCommand<StepEdit> UpCommand { get; }
+    public RelayCommand<StepEdit> DownCommand { get; }
+    public RelayCommand<StepEdit> RemoveStepCommand { get; }
     public RelayCommand DeleteCommand { get; }
     public RelayCommand SaveCommand { get; }
     public RelayCommand CancelCommand { get; }
@@ -129,6 +155,7 @@ public sealed class DispatcherViewModel : ObservableObject
         {
             if (!SetProperty(ref _selected, value)) return;
             Note = null;
+            CheckText = "";
             ShowSteps();
             ShowStatus();
             OnPropertyChanged(nameof(HasSelected));
@@ -174,14 +201,20 @@ public sealed class DispatcherViewModel : ObservableObject
         var jobs = _jobs.GetJobs().ToDictionary(j => j.Id);
         foreach (var (s, i) in _selected.Automation.Steps.Select((s, i) => (s, i)))
         {
-            var (text, detail) = (jobs.GetValueOrDefault(s.JobId)?.Action ?? s.JobId) switch
+            var job = jobs.GetValueOrDefault(s.JobId);
+            var toPlace = s.Settings.GetValueOrDefault(StepSettings.To) == StepSettings.ToPlace;
+            var pad = s.Settings.GetValueOrDefault(StepSettings.Pad) ?? "";
+            var (text, detail) = job?.Action switch
             {
-                "fill" => ($"Fill {s.CraftName} at {s.PlaceName}", $"till full, with at least {Value(s, StepSettings.NeedMono)} monopropellant; {s.PlaceName}'s drills and converters are watched"),
-                "dock" => ($"Fly {s.CraftName} to {s.PlaceName} and dock", "cheapest window, flown by Traffic Control"),
-                "unload" => ($"Unload {s.CraftName} at {s.PlaceName}", $"keeps {Value(s, StepSettings.KeepDv)} m/s and {Value(s, StepSettings.KeepMono)} monopropellant"),
-                "land" => ($"Land {s.CraftName} at {s.PlaceName}", "on a free landing pad, cheapest way down"),
-                _ => ($"{jobs.GetValueOrDefault(s.JobId)?.Name ?? s.JobId}: {s.CraftName}, {s.PlaceName}", ""),
+                JobActions.Refuel when toPlace => ($"Refuel {s.PlaceName} from {s.CraftName}", $"{s.CraftName} keeps {Value(s, StepSettings.KeepDv)} m/s and {Value(s, StepSettings.KeepMono)} monopropellant"),
+                JobActions.Refuel => ($"Refuel {s.CraftName} from {s.PlaceName}", $"till full, with at least {Value(s, StepSettings.NeedMono)} monopropellant; a base's drills and converters are watched"),
+                JobActions.Rendezvous => ($"{s.CraftName}: rendezvous with {s.PlaceName} and dock", "cheapest window, flown by Traffic Control"),
+                JobActions.Land => ($"{s.CraftName}: land at {s.PlaceName}{(pad.Length > 0 ? " Pad " + pad : "")}", pad.Length > 0 ? "cheapest way down" : "on any free pad, cheapest way down"),
+                JobActions.CleanUp => ($"{s.CraftName}: clean up the best next debris", "Δv weighed against waiting; grabbed, its fuel taken, deorbited"),
+                _ => ($"{job?.Name ?? s.JobId}: {s.CraftName}, {s.PlaceName}", ""),
             };
+            if (StepIf.Of(s).Text is { Length: > 0 } when) text = when + ": " + text;
+            if (s.Settings.GetValueOrDefault(StepSettings.Alert) is { Length: > 0 } own) detail += $" · alert: \u201c{own}\u201d";
             Steps.Add(new AutomationStepRow(i, text, detail));
         }
     }
@@ -277,7 +310,7 @@ public sealed class DispatcherViewModel : ObservableObject
         Reload();
     }
 
-    // ---------------- The fuel run's settings ----------------
+    // ---------------- The editor (docs/DISPATCHER.md "Building one") ----------------
 
     public bool IsEditing
     {
@@ -290,118 +323,238 @@ public sealed class DispatcherViewModel : ObservableObject
         }
     }
 
-    public string EditTitle { get; private set; } = "";
-    public string EditName { get; set; } = "";
-    public IReadOnlyList<DispatchChoice> CraftChoices { get; private set; } = [];
-    public IReadOnlyList<DispatchChoice> BaseChoices { get; private set; } = [];
-    public IReadOnlyList<DispatchChoice> StationChoices { get; private set; } = [];
-    public DispatchChoice? EditCraft { get; set; }
-    public DispatchChoice? EditBase { get; set; }
-    public DispatchChoice? EditStation { get; set; }
-    public string KeepDvText { get; set; } = "";
-    public string KeepMonoText { get; set; } = "";
-    public bool AskBeforeTrips { get; set; }
-
+    private string _editName = "";
     private string? _editProblem;
+    private string _editCheck = "";
+    private bool _loading;
+    private int _checking;
+
+    public string EditTitle { get; private set; } = "";
+    public string EditName
+    {
+        get => _editName;
+        set
+        {
+            if (!SetProperty(ref _editName, value)) return;
+            foreach (var s in EditSteps) s.NameChanged();
+        }
+    }
+    public bool AskBeforeTrips { get; set; }
+    public bool Repeats { get; set; } = true;
+
+    public ObservableCollection<StepEdit> EditSteps { get; } = [];
+    public bool HasNoSteps => EditSteps.Count == 0;
+
+    /// <summary>The Jobs an automation can do: every row of the jobs table whose action it knows, the player's own among them.</summary>
+    public IReadOnlyList<DispatchJob> JobChoices { get; private set; } = [];
+
+    /// <summary>Ships, orbiting targets, pads, and both sides a Refuel can have.</summary>
+    public ObservableCollection<DispatchChoice> ShipChoices { get; } = [];
+    public ObservableCollection<DispatchChoice> OrbitChoices { get; } = [];
+    public ObservableCollection<DispatchChoice> PadChoices { get; } = [];
+    public ObservableCollection<DispatchChoice> FuelChoices { get; } = [];
+
     public string? EditProblem { get => _editProblem; private set => SetProperty(ref _editProblem, value); }
 
-    /// <summary>The four steps of an automation made here; null for one of another shape.</summary>
-    private static (AutomationStep Fill, AutomationStep Dock, AutomationStep Unload)? FuelRunOf(Automation a) =>
-        a.Steps.Select(s => s.JobId).SequenceEqual([BuiltInJobs.Fill, BuiltInJobs.Dock, BuiltInJobs.Unload, BuiltInJobs.Land]) ? (a.Steps[0], a.Steps[1], a.Steps[2]) : null;
+    /// <summary>What the check came to: "This works. Tightest: 137 m/s to spare on step 4."</summary>
+    public string EditCheck { get => _editCheck; private set => SetProperty(ref _editCheck, value); }
 
-    private void Edit(Automation? automation)
+    private void Edit(Automation? automation, bool copy = false)
     {
+        _loading = true;
+        EditSteps.Clear();
         LoadChoices();
-        _editId = automation?.Id ?? 0;
-        EditTitle = automation is null ? "New fuel run" : $"Settings: {automation.Name}";
-        if (automation is not null && FuelRunOf(automation) is var (fill, dock, unload))
+        _editId = copy ? 0 : automation?.Id ?? 0;
+        EditTitle = automation is null ? "New automation" : copy ? $"Copy of {automation.Name}" : $"Edit: {automation.Name}";
+        EditName = automation is null ? "" : copy ? automation.Name + " copy" : automation.Name;
+        (AskBeforeTrips, Repeats) = (automation?.AskBeforeTrips ?? false, automation?.Repeats ?? true);
+        foreach (var s in automation?.Steps ?? [])
         {
-            EditName = automation.Name;
-            EditCraft = Choice(CraftChoices, fill.CraftId, fill.CraftName, l => CraftChoices = l);
-            EditBase = Choice(BaseChoices, fill.PlaceId, fill.PlaceName, l => BaseChoices = l);
-            EditStation = Choice(StationChoices, dock.PlaceId, dock.PlaceName, l => StationChoices = l);
-            KeepDvText = Shown(unload, StepSettings.KeepDv);
-            KeepMonoText = Shown(unload, StepSettings.KeepMono);
-            AskBeforeTrips = automation.AskBeforeTrips;
+            var step = new StepEdit(this, JobChoices.FirstOrDefault(j => j.Id == s.JobId));
+            step.Load(s, (id, name) => Kept(id, name, "", ShipChoices, FuelChoices),
+                (id, name, pad) => step.IsRefuel ? Kept(id, name, "", FuelChoices) : step.IsLand ? Kept(id, name, pad, PadChoices) : Kept(id, name, "", OrbitChoices));
+            EditSteps.Add(step);
         }
-        else
-        {
-            EditBase = BaseChoices.FirstOrDefault();
-            EditCraft = CraftChoices.FirstOrDefault(c => EditBase is null || c.Body == EditBase.Body);
-            EditStation = StationChoices.FirstOrDefault(s => EditBase is null || s.Body == EditBase.Body);
-            EditName = EditBase is { } b ? $"{b.Name} fuel run" : "Fuel run";
-            (KeepDvText, KeepMonoText, AskBeforeTrips) = ("400", "70", false);
-        }
+        _loading = false;
+        Renumber();
         EditProblem = null;
+        EditCheck = "";
         IsEditing = true;
-        foreach (var name in new[] { nameof(EditTitle), nameof(EditName), nameof(CraftChoices), nameof(BaseChoices), nameof(StationChoices), nameof(EditCraft), nameof(EditBase),
-                     nameof(EditStation), nameof(KeepDvText), nameof(KeepMonoText), nameof(AskBeforeTrips) }) OnPropertyChanged(name);
+        foreach (var name in new[] { nameof(EditTitle), nameof(AskBeforeTrips), nameof(Repeats), nameof(JobChoices) }) OnPropertyChanged(name);
+        if (automation is not null) StepChanged();
     }
 
-    private static string Shown(AutomationStep step, string key) =>
-        double.TryParse(Value(step, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x.ToString(CultureInfo.CurrentCulture) : "";
-
-    /// <summary>The one saved, added to the list when the save doesn't have it any more.</summary>
-    private static DispatchChoice Choice(IReadOnlyList<DispatchChoice> list, string id, string name, Action<IReadOnlyList<DispatchChoice>> set)
+    /// <summary>The one saved, added to the lists when the save doesn't have it any more.</summary>
+    private static DispatchChoice? Kept(string id, string name, string pad, params ObservableCollection<DispatchChoice>[] lists)
     {
-        if (list.FirstOrDefault(c => c.Id == id) is { } there) return there;
-        var gone = new DispatchChoice(id, name, "", $"{name} (not in the save)");
-        set([.. list, gone]);
+        if (id.Length == 0) return null;
+        if (lists[0].FirstOrDefault(c => c.Id == id && c.Pad == pad) is { } there) return there;
+        var gone = new DispatchChoice(id, name, "", $"{name}{(pad.Length > 0 ? " Pad " + pad : "")} (not in the save)") { Pad = pad, IsPlace = lists.Length == 1 };
+        foreach (var l in lists) l.Add(gone);
         return gone;
+    }
+
+    /// <summary>Adds a Job at the end, set up as it most likely is from the step before it.</summary>
+    private void AddStep(DispatchJob job)
+    {
+        var step = new StepEdit(this, job);
+        var before = EditSteps.LastOrDefault();
+        var last = before?.ToStep();
+        var ship = ShipChoices.FirstOrDefault(c => c.Id == last?.CraftId);
+        if (step.IsCleanUp) ship ??= ShipChoices.FirstOrDefault(c => c.HasKlaw);
+        // A tanker's fuel run is the likeliest thing to begin: a base, and the ship on its pad.
+        var pump = FuelChoices.FirstOrDefault(c => c.IsPlace && (last is null ? PadChoices.Any(p => p.Id == c.Id) : c.Id == last.PlaceId));
+        ship ??= ShipChoices.FirstOrDefault(c => !step.IsRefuel || pump is null || c.Body == pump.Body) ?? ShipChoices.FirstOrDefault();
+        DispatchChoice? Near(IEnumerable<DispatchChoice> list) => list.FirstOrDefault(c => c.Body == ship?.Body) ?? list.FirstOrDefault();
+        if (step.IsRefuel)
+        {
+            // Come up from a base to a station, it hands over; otherwise it fills up.
+            var handsOver = before is { IsRendezvous: true } && EditSteps.Any(s => s.FillsShip);
+            step.Guess(ship, null, null, handsOver ? ship : pump, handsOver ? pump : ship);
+        }
+        else step.Guess(ship, Near(OrbitChoices.Where(c => c.Id != last?.PlaceId)), PadChoices.FirstOrDefault(p => EditSteps.Any(s => s.From?.Id == p.Id)) ?? Near(PadChoices), pump, ship);
+        EditSteps.Add(step);
+        Renumber();
+        StepChanged();
+    }
+
+    private void MoveStep(StepEdit step, int by)
+    {
+        var at = EditSteps.IndexOf(step);
+        if (at < 0 || at + by < 0 || at + by >= EditSteps.Count) return;
+        EditSteps.Move(at, at + by);
+        Renumber();
+        StepChanged();
+    }
+
+    private void RemoveStep(StepEdit step)
+    {
+        EditSteps.Remove(step);
+        Renumber();
+        StepChanged();
+    }
+
+    private void Renumber()
+    {
+        for (var i = 0; i < EditSteps.Count; i++) EditSteps[i].Index = i;
+        OnPropertyChanged(nameof(HasNoSteps));
+    }
+
+    private Automation Edited() => new(_editId, EditName.Trim(), Repeats, AskBeforeTrips, EditSteps.Select(s => s.ToStep()).ToList());
+
+    /// <summary>Something in a step changed: what's missing is shown at once, and the base plan is out of date.</summary>
+    internal void StepChanged()
+    {
+        if (_loading) return;
+        _checking++;
+        EditCheck = "";
+        var lines = EditSteps.Count == 0 ? [] : _checker.Settings(Edited());
+        foreach (var s in EditSteps)
+            s.Say(s.BadNumber is { } bad ? new CheckLine(s.Index, CheckLevel.Problem, bad) : lines.Where(l => l.Step == s.Index).MaxBy(l => l.Level));
+    }
+
+    /// <summary>The base plan of what's being edited: each step's trip and fuel beside it.</summary>
+    private async Task CheckEditAsync()
+    {
+        if (EditSteps.Any(s => s.BadNumber is not null)) return;
+        var mine = ++_checking;
+        EditCheck = "Planning each trip…";
+        var result = await CheckAsync(Edited());
+        if (mine != _checking) return;
+        foreach (var s in EditSteps) s.Say(result?.Lines.FirstOrDefault(l => l.Step == s.Index));
+        EditCheck = result?.Summary ?? "The check couldn't be made.";
+    }
+
+    private async Task<CheckResult?> CheckAsync(Automation a)
+    {
+        try { return await _checker.RunAsync(a); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
     }
 
     private void LoadChoices()
     {
+        JobChoices = _jobs.GetJobs().Where(j => JobActions.InAutomations(j.Action)).ToList();
+        foreach (var l in new[] { ShipChoices, OrbitChoices, PadChoices, FuelChoices }) l.Clear();
         if (_sync.Save is not { } save) return;
         var bodies = _sync.StockBodies();
         static bool Down(SavedVessel v) => v.Situation is "LANDED" or "SPLASHED";
-        // A base's pads, and the craft on them: those come first.
-        var bases = new HashSet<string>();
-        var onPads = new HashSet<string>();
-        foreach (var pad in save.Vessels.Where(v => v.LandingPad is not null && v.Orbit is not null))
-        {
-            if (pad.Orbit?.BodyName is not { } round || !bodies.TryGetValue(round, out var body) || Landing.PadBase(body, save, pad) is not { } home) continue;
-            bases.Add(home.Id);
-            var p = pad.LandingPad!;
-            if (Landing.PadOccupant(body, save, new LandingTarget(pad.Name, Landing.PadSource, p.LatitudeDeg, p.LongitudeDeg, p.DeckHeightM)) is { } on) onPads.Add(on.Id);
-        }
         string Body(SavedVessel v) => v.Orbit?.BodyName ?? "";
-        CraftChoices = _sync.Craft
-            .Where(v => v.LandingPad is null && v.Parts.Count > 0 && v.Type is not ("Station" or "Base" or "Flag" or "EVA" or "Debris" or "SpaceObject" or "DeployedScienceController" or "DeployedSciencePart" or "Relay")
-                        && v.Parts.Any(p => p.Engines.Count > 0))
-            .OrderByDescending(v => onPads.Contains(v.Id)).ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(v => new DispatchChoice(v.Parts[Math.Clamp(v.RootIndex, 0, v.Parts.Count - 1)].PersistentId, v.Name, Body(v),
-                $"{v.Name} ({(onPads.Contains(v.Id) ? "on a pad" : v.DockedInId is { } stack ? "docked at " + (save.FindVessel(stack)?.Name ?? "a station") : Down(v) ? "landed" : "in space")}, {Body(v)})"))
-            .ToList();
-        BaseChoices = save.Vessels.Where(v => Down(v) && bases.Contains(v.Id)).OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(v => new DispatchChoice(v.PersistentId, v.Name, Body(v), $"{v.Name} ({Body(v)})")).ToList();
-        StationChoices = save.Vessels.Where(v => v.Type == "Station" && v.IsOrbiting).OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(v => new DispatchChoice(v.PersistentId, v.Name, Body(v), $"{v.Name} ({Body(v)})")).ToList();
+        // A base's pads, and the craft on them: those come first.
+        var bases = new List<SavedVessel>();
+        var onPads = new HashSet<string>();
+        foreach (var home in save.Vessels.Where(v => Down(v) && v.Type == "Base" && v.LandingPad is null).OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            if (!bodies.TryGetValue(Body(home), out var body) || Landing.PadsOf(body, save, home) is not { Count: > 0 } pads) continue;
+            bases.Add(home);
+            PadChoices.Add(new DispatchChoice(home.PersistentId, home.Name, Body(home), $"{home.Name}, any free pad") { IsPlace = true });
+            foreach (var pad in pads)
+            {
+                var number = pad.LandingPad!.Number.ToString(CultureInfo.InvariantCulture);
+                PadChoices.Add(new DispatchChoice(home.PersistentId, home.Name, Body(home), $"{home.Name} Pad {number}") { IsPlace = true, Pad = number });
+                if (Landing.OnPad(body, save, pad) is { } on) onPads.Add(on.Id);
+            }
+        }
+        foreach (var v in _sync.Craft
+                     .Where(v => v.LandingPad is null && v.Parts.Count > 0 && v.Type is not ("Station" or "Base" or "Flag" or "EVA" or "Debris" or "SpaceObject" or "DeployedScienceController" or "DeployedSciencePart" or "Relay")
+                                 && v.Parts.Any(p => p.Engines.Count > 0))
+                     .OrderByDescending(v => onPads.Contains(v.Id)).ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase))
+            ShipChoices.Add(new DispatchChoice(v.Parts[Math.Clamp(v.RootIndex, 0, v.Parts.Count - 1)].PersistentId, v.Name, Body(v),
+                $"{v.Name} ({(onPads.Contains(v.Id) ? "on a pad" : v.DockedInId is { } stack ? "docked at " + (save.FindVessel(stack)?.Name ?? "a station") : Down(v) ? "landed" : "in space")}, {Body(v)})")
+                { HasKlaw = AutomationChecker.HasKlaw(v) });
+        var orbiting = save.Vessels.Where(v => v.IsOrbiting && v.Type is not ("Flag" or "EVA" or "Debris" or "SpaceObject")).ToList();
+        foreach (var v in orbiting.OrderByDescending(v => v.Type == "Station").ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase))
+            OrbitChoices.Add(new DispatchChoice(v.PersistentId, v.Name, Body(v), $"{v.Name} ({Body(v)})") { IsPlace = true });
+        foreach (var v in bases.Concat(orbiting.Where(v => v.Type == "Station").OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)))
+            FuelChoices.Add(new DispatchChoice(v.PersistentId, v.Name, Body(v), $"{v.Name} ({Body(v)})") { IsPlace = true });
+        foreach (var c in ShipChoices) FuelChoices.Add(c);
     }
 
     private void SaveEdit()
     {
-        EditProblem = Problem(out var dv, out var mono);
+        EditProblem = string.IsNullOrWhiteSpace(EditName) ? "Give it a name." : EditSteps.Count == 0 ? "Add a Job first."
+            : EditSteps.FirstOrDefault(s => s.BadNumber is not null) is { } bad ? $"Step {bad.Number}: {bad.BadNumber}" : null;
         if (EditProblem is not null) return;
-        var a = AutomationTemplates.FuelRun(EditName.Trim(), EditCraft!.Id, EditCraft.Name, EditBase!.Id, EditBase.Name, EditStation!.Id, EditStation.Name, dv, mono, AskBeforeTrips);
-        var id = _automations.Save(a with { Id = _editId });
+        long id;
+        try { id = _automations.Save(Edited()); }
+        catch (InvalidOperationException ex)
+        {
+            EditProblem = ex.Message;
+            return;
+        }
         IsEditing = false;
         _jobSync.Soon();
         _watch.Soon();
         Reload(id);
+        _ = CheckSelectedAsync();
     }
 
-    private string? Problem(out double dv, out double mono)
+    // ---------------- The check of a saved one ----------------
+
+    private string _checkText = "";
+
+    /// <summary>What the check of the picked automation came to; "" till it's asked.</summary>
+    public string CheckText { get => _checkText; private set { if (SetProperty(ref _checkText, value)) OnPropertyChanged(nameof(HasCheck)); } }
+    public bool HasCheck => _checkText.Length > 0;
+
+    private async Task<CheckResult?> CheckSelectedAsync()
     {
-        mono = 0;
-        if (!double.TryParse(KeepDvText.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out dv) || dv < 0) return "Enter the Δv it keeps, in m/s.";
-        if (!double.TryParse(KeepMonoText.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out mono) || mono < 0) return "Enter the monopropellant it keeps, in units.";
-        if (string.IsNullOrWhiteSpace(EditName)) return "Give it a name.";
-        if (EditCraft is null) return "Pick the craft that hauls the fuel.";
-        if (EditBase is null) return "Pick the base: it needs an unfolded landing pad within 200 m.";
-        if (EditStation is null) return "Pick the station the fuel goes to.";
-        if (EditBase.Body != EditStation.Body && EditBase.Body.Length > 0 && EditStation.Body.Length > 0)
-            return $"{EditStation.Name} is round {EditStation.Body} and {EditBase.Name} is on {EditBase.Body}: the fuel run flies between a base and a station round the same body for now.";
-        return EditCraft.Id.Length == 0 ? $"{EditCraft.Name} has no part id in the save: quicksave in KSP, then try again." : null;
+        if (_selected is not { } row) return null;
+        CheckText = "Checking it works: planning each trip…";
+        var result = await CheckAsync(row.Automation);
+        if (_selected != row) return result;
+        CheckText = result?.Summary ?? "The check couldn't be made.";
+        foreach (var s in Steps) s.Check = result?.Lines.FirstOrDefault(l => l.Step == s.Index)?.Text ?? "";
+        return result;
+    }
+
+    /// <summary>Runs it, once the check finds nothing that can't work.</summary>
+    private async Task RunAsync()
+    {
+        Note = null;
+        var row = _selected;
+        var result = await CheckSelectedAsync();
+        if (row is null || _selected != row) return;
+        if (result is { CantRun: true }) return; // the check's line says why
+        await PressAsync("run");
     }
 }
