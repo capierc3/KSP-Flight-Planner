@@ -305,26 +305,6 @@ namespace KspFlightPlanner.Traffic
                 return;
             }
             var mu = body.gravParameter;
-            var ground = Math.Max(0, ship.altitude);
-            var ra = body.Radius + route.LiftApM;
-            // Where the engines cut: a share of the way up, on an orbit from deep inside the body up to the apoapsis.
-            var rb = body.Radius + ground + Math.Max(1000, CutShare * (route.LiftApM - ground));
-            var rp = 0.5 * body.Radius;
-            var sma = (ra + rp) / 2;
-            var ecc = (ra - rp) / (ra + rp);
-            var speed = Math.Sqrt(mu * (2 / rb - 1 / sma));
-            var across = Math.Sqrt(mu * sma * (1 - ecc * ecc)) / rb;
-            var climbing = Math.Sqrt(Math.Max(0, speed * speed - across * across));
-            // The ground's own turning helps going east (about 9 m/s on Minmus).
-            var spin = body.rotates && body.rotationPeriod > 0 ? 2 * Math.PI * body.Radius * Math.Cos(ship.latitude * Math.PI / 180) / body.rotationPeriod : 0;
-            var need = speed * (1 + ClimbShare) - spin * Math.Sin(route.LiftHeading * Math.PI / 180);
-            var have = Ships.DeltaVLeft(ship, out _);
-            if (have < need)
-            {
-                TrafficScenario.Stop(route, ship.vesselName + " has " + have.ToString("0") + " m/s; the climb takes about " + need.ToString("0") + ": it stays on the ground.");
-                return;
-            }
-            var got = Ships.Burn(ship, engine, need, out var used);
 
             // Where it is and which way the heading points, now (the spot hardly turns in the minute or two a climb takes).
             var lat = ship.latitude;
@@ -336,27 +316,58 @@ namespace KspFlightPlanner.Traffic
             if (Vector3d.Dot(east, body.GetWorldSurfacePosition(lat, lon + 0.01, 0) - body.position - here) < 0) east = -east;
             var heading = route.LiftHeading * Math.PI / 180;
             var along = north * Math.Cos(heading) + east * Math.Sin(heading);
-            // Downrange by the ground covered on the climb: about half its speed across for as long as reaching it takes.
+
+            // Where the engines cut: the usual height, or steeper and higher till the way up clears the ground (a lander put
+            // at 5.0 km east of the Mun's East Crater was inside the hill there, 2026-12-28).
             var accel = engine.ThrustKn / Math.Max(1e-3, Ships.Mass(ship));
-            var climbS = Math.Max(20, Math.Min(600, speed / Math.Max(0.5, accel * 0.7)));
-            var angle = 0.5 * across * climbS / rb;
-            var dir = up * Math.Cos(angle) + along * Math.Sin(angle);
-            var flight = -up * Math.Sin(angle) + along * Math.Cos(angle);
+            var cut = ClimbPath.Find(body.Radius, mu, Math.Max(0, ship.altitude), route.LiftApM, accel, GroundAlong(body, up, along));
+            if (cut == null)
+            {
+                TrafficScenario.Stop(route, "No way up over the ground ahead on heading " + route.LiftHeading.ToString("0") + "°: it stays on the ground.");
+                return;
+            }
+            // The ground's own turning helps going east (about 9 m/s on Minmus).
+            var spin = body.rotates && body.rotationPeriod > 0 ? 2 * Math.PI * body.Radius * Math.Cos(lat * Math.PI / 180) / body.rotationPeriod : 0;
+            var need = cut.Speed * (1 + ClimbShare) + cut.ExtraDv - spin * Math.Sin(heading);
+            var ra = body.Radius + cut.ApM;
+            var round = Math.Max(0, Math.Sqrt(mu / ra) - cut.Across * (body.Radius + cut.AltM) / ra);
+            var have = Ships.DeltaVLeft(ship, out _);
+            if (have < need + round)
+            {
+                TrafficScenario.Stop(route, ship.vesselName + " has " + have.ToString("0") + " m/s; reaching orbit takes about " + (need + round).ToString("0") +
+                                            (cut.ExtraDv > 0 ? ", with a steeper climb over the high ground ahead" : "") + ": it stays on the ground.");
+                return;
+            }
+            var got = Ships.Burn(ship, engine, need, out var used);
+            route.LiftApM = cut.ApM;
+
+            var rb = body.Radius + cut.AltM;
+            var dir = up * Math.Cos(cut.Angle) + along * Math.Sin(cut.Angle);
+            var flight = -up * Math.Sin(cut.Angle) + along * Math.Cos(cut.Angle);
             var pos = (dir * rb).xzy;
-            var vel = (flight * across + dir * climbing).xzy;
+            var vel = (flight * cut.Across + dir * cut.Up).xzy;
 
             Unland(ship);
             Ships.SetOrbit(ship, pos, vel, body, now);
             SetLegs(ship, false);
             TrafficScenario.Note(route, "Lifted off on rails: heading " + route.LiftHeading.ToString("0") + "°, engines cut " + ((rb - body.Radius) / 1000).ToString("0.0") +
-                                        " km up, coasting to " + (route.LiftApM / 1000).ToString("0.0") + " km; climb " + got.ToString("0") + " m/s, used " + used + "; " +
+                                        " km up, coasting to " + (route.LiftApM / 1000).ToString("0.0") + " km" +
+                                        (cut.ExtraDv > 0 ? " (steeper, over high ground)" : "") + ", at least " + cut.ClearanceM.ToString("0") + " m over the ground; climb " + got.ToString("0") + " m/s, used " + used + "; " +
                                         Ships.Mass(ship).ToString("0.00") + " t left.", true);
             ScreenMessages.PostScreenMessage(route.VesselName + " has lifted off from " + body.bodyName, 6f, ScreenMessageStyle.UPPER_CENTER);
             Circularise(route, ship, now, "Climb done");
         }
 
-        /// <summary>The engines cut this share of the way up to the apoapsis, on a rails lift-off.</summary>
-        private const double CutShare = 0.3;
+        /// <summary>
+        /// The ground's height along a great circle from <paramref name="up"/> toward <paramref name="along"/> (unit vectors
+        /// now, not turning with the body), for <see cref="ClimbPath"/>: by angle round (radians) and time from now (s).
+        /// </summary>
+        internal static Func<double, double, double> GroundAlong(CelestialBody body, Vector3d up, Vector3d along) => (angle, t) =>
+        {
+            var at = body.position + (up * Math.Cos(angle) + along * Math.Sin(angle)) * body.Radius;
+            var turned = body.rotates && Math.Abs(body.rotationPeriod) > 0 ? 360 * t / body.rotationPeriod : 0;
+            return body.TerrainAltitude(body.GetLatitude(at), body.GetLongitude(at) - turned);
+        };
 
         /// <summary>
         /// The climb's engines are off and its apoapsis is high enough: the circularising burn there is added to the route and

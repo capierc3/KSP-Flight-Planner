@@ -85,7 +85,7 @@ A landing pad part ([LANDING-PAD.md](LANDING-PAD.md)) is a spot by itself: unfol
 Built 2026-12-15 (`SurfaceRails.cs`), modelled on the rails flyer for trips: a leg is flown with physics when the craft is loaded near the player, and made on rails when it isn't (the tracking station, the space centre, or flying something else out of range). With the player near it but the physics never coming on, it's called off as before.
 
 - **Landing:** its burns down are made at their times as any trip's (the rocket equation on its tanks, the orbit set as the burn leaves it). At the braking time it pays for braking and touchdown, then is set down **landed, upright** at the spot: its long axis along the local up, its root over the ground by the height measured when the landing started (root to lowest collider along that axis, plus 2.5 m, since it was measured with the legs up and deployed legs reach lower; it drops onto its legs when it loads, at 1.6 m/s on Minmus, 2.9 m/s on the Mun), legs down (their saved deploy state too, so it loads standing on them) and wheel brakes on, in the save's copy too.
-- **Lift-off:** at its time it pays for the climb and is put where the engines would cut, 30% of the way up and a little downrange along its heading, **coasting up to an apoapsis at the planned height**; legs up. The circularising burn there is then made as any trip's burn (on rails, or flown if the player comes near), as after a physics climb. Then the meeting with the station is planned from there (the planner running), or it's done when it only went to orbit.
+- **Lift-off:** at its time it pays for the climb and is put where the engines would cut, 30% of the way up (higher [over high ground](#over-high-ground)) and a little downrange along its heading, **coasting up to an apoapsis at the planned height**; legs up. The circularising burn there is then made as any trip's burn (on rails, or flown if the player comes near), as after a physics climb. Then the meeting with the station is planned from there (the planner running), or it's done when it only went to orbit.
 - **Mid-flight:** the player leaving during a physics climb or descent finishes it on rails from where it is (the rest of the orbit's speed paid; or set down, paying for its speed and height).
 
 ```
@@ -112,7 +112,7 @@ Any landed craft that is loaded but still packed at its lift-off or landing time
 
 **The ground on rails.** KSP destroys a craft on rails whose path goes through the ground. Once its burns down are made, a landing on rails looks along its path each frame (a few seconds ahead, more under time warp, the ground turning under it); if it would come within 100 m of the ground before the braking time, it's set down at the spot then, with a note. The test of 2026-12-15 lost Min Tanker 01 this way: its course check had no braking point (recorded from the orbit of the craft just split off, which had none yet, so NaN; it's now taken from the station's), so nothing moved its braking time, and its path met higher ground first.
 
-The cheats: the way down and up isn't flown (no ground check; the planner raised the low point over high ground, and the start checks counted the fuel), and the climb's spot doesn't turn under it in the minute or two it takes. A landing undocks only with its station loaded; once it drifts out of range, it goes on on rails.
+The cheats: the way down and up isn't flown (on the way down, no ground check; the planner raised the low point over high ground, and the start checks counted the fuel), and the climb's spot doesn't turn under it in the minute or two it takes. A landing undocks only with its station loaded; once it drifts out of range, it goes on on rails.
 
 ## Traffic Control rules
 
@@ -176,6 +176,15 @@ legs     : up (the Gear action group off, wheel brakes off) once it's 100 m over
 ```
 
 Example, the Mun (μ = 6.5138 × 10¹⁰, R = 200 km) to 10 km: v_circ = 557 m/s, so after the rise it wants min(√(2 · 1.63 · 9,940), 44.6) = **44.6 m/s** up, and the rest of the push goes sideways. As the sideways speed grows g_eff falls (at 400 m/s across, g − 400²/210,000 = 1.48 − 0.76 = 0.72 m/s²) and less push goes up.
+
+### Over high ground
+
+`ClimbPath.cs`, for both kinds of lift-off. The ground's height is read along the path, the body turning under it, and the path has to stay 300 m over it.
+
+- **On rails:** the engines cut at the usual height if the climb to there and the coast to the apoapsis clear the ground. If not, 250 m higher at a time, up to the apoapsis itself, then with the apoapsis 1 km higher at a time. The steeper climb costs √(2 g Δh) more, Δh being how much higher the engines cut (an estimate, on the high side). It stays on the ground only when the fuel doesn't reach orbit that way, or no way over is found.
+- **In physics:** with the apoapsis high enough, the engines cut only once the coast clears the ground; till then it pushes straight up, which raises the apoapsis a little.
+
+Before 2026-12-28 the rails lift-off didn't look: Mun Lander 02, leaving East Crater (2.9 km) due east, was put 5.0 km up where the ground is about 5.1–5.5 km, and KSP destroyed it. It's now put at about 5.5–5.8 km, for 40–50 m/s more.
 
 The circularising burn is the Δv from the velocity at the apoapsis to the circular one along the same horizontal: an ordinary burn, flown by the burn flyer ([TRAFFIC-CONTROLLER.md "Flying a burn"](TRAFFIC-CONTROLLER.md#the-physics-flyer-flying-a-burn)). The orbit it leaves becomes the trip's goal, so it ends like a Go to orbit trip.
 

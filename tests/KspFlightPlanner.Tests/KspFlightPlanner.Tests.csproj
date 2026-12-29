@@ -33,6 +33,7 @@
     <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Dispatcher\AutoBook.cs" Link="AddOns\AutoBook.cs" />
     <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Dispatcher\RunLogic.cs" Link="AddOns\RunLogic.cs" />
     <Compile Include="..\..\mod\KspFlightPlanner.AddOns\KerbinResources\JobRules.cs" Link="AddOns\JobRules.cs" />
+    <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Traffic\ClimbPath.cs" Link="AddOns\ClimbPath.cs" />
     <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Traffic\EngineChoice.cs" Link="AddOns\EngineChoice.cs" />
     <Compile Include="..\..\mod\KspFlightPlanner.AddOns\Traffic\ApproachRules.cs" Link="AddOns\ApproachRules.cs" />
   </ItemGroup>

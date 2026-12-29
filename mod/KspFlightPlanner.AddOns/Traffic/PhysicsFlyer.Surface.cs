@@ -57,6 +57,10 @@ namespace KspFlightPlanner.Traffic
             private Vector3d _liftNormal;
             private double _liftSign;
 
+            // How far the coast up to the apoapsis clears the ground, once the apoapsis is high enough (m), and when that was worked out.
+            private double _coastClear;
+            private float _coastCheckedAt = -1;
+
             // The descent: the spot (ground height there), the ship's bottom below its centre, braking started, touchdown.
             private double _spotGround = double.NaN;
 
@@ -183,7 +187,21 @@ namespace KspFlightPlanner.Traffic
                 var ap = orbit.eccentricity < 1 ? orbit.ApA : double.PositiveInfinity;
                 if (ap >= _route.LiftApM - 20)
                 {
-                    EndClimb(now);
+                    // Not into a hill on the way up to the apoapsis: it goes on climbing, straight up, till the coast clears it.
+                    if (_coastCheckedAt < 0 || Time.time - _coastCheckedAt > 0.25f)
+                    {
+                        _coastCheckedAt = Time.time;
+                        _coastClear = ClimbPath.CoastClearance(body.Radius, body.gravParameter, r, vUp, vFlat.magnitude, 0,
+                            SurfaceRails.GroundAlong(body, up, vFlat.sqrMagnitude > 1e-6 ? vFlat.normalized : _liftSign * Vector3d.Cross(_liftNormal, up).normalized));
+                    }
+                    if (_coastClear >= ClimbPath.ClearM)
+                    {
+                        EndClimb(now);
+                        return;
+                    }
+                    _aim = up;
+                    _throttle = _attitude.ErrorDeg > 30 ? 0.1f : 1f;
+                    Status = "climbing on over high ground: coasting from here would come within " + _coastClear.ToString("0") + " m of it";
                     return;
                 }
                 var overGround = Vessel.altitude - Math.Max(Vessel.terrainAltitude, ClimbTerrainAhead(body, up, vFlat));
