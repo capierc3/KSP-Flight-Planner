@@ -295,6 +295,8 @@ namespace KspFlightPlanner.Traffic
         internal uint ShipPortPartId;
         internal uint BackOffPortId;
         internal bool BackingOff;
+        /// <summary>Just undocked with its port's shield or airlock still open: shut once it's clear (not saved).</summary>
+        internal bool ShutPortWhenClear;
 
         /// <summary>
         /// Undocked on rails, 60 m ahead of the station, from <see cref="BackOffPortId"/>: if it's loaded near the station

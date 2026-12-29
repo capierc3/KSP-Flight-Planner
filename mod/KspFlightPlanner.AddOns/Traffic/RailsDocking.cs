@@ -98,6 +98,27 @@ namespace KspFlightPlanner.Traffic
             anim.SetValue("aniState", "LOCKED", true);
         }
 
+        /// <summary>Shuts a free port in its saved record: the animation back at its start, the port "Disabled", as KSP saves a shut one.</summary>
+        private static void SetShut(ConfigNode anim, ConfigNode dock)
+        {
+            if (anim == null || dock == null || !IsOpen(anim)) return;
+            anim.SetValue("animTime", "0", true);
+            anim.SetValue("animSwitch", "True", true);
+            anim.SetValue("aniState", "LOCKED", true);
+            dock.SetValue("state", "Disabled", true);
+        }
+
+        /// <summary>The same for a craft that has just gone out of range with its port still open (<see cref="Route.ShutPortWhenClear"/>).</summary>
+        internal static void ShutSavedPort(Vessel v, uint portPartId)
+        {
+            var pp = v?.protoVessel?.protoPartSnapshots.FirstOrDefault(p => p.persistentId == portPartId);
+            var dock = pp?.modules.FirstOrDefault(m => m.moduleName == "ModuleDockingNode")?.moduleValues;
+            var i = pp == null ? -1 : DeployAnimIndex(pp.partName);
+            if (dock == null || i < 0 || i >= pp.modules.Count || pp.modules[i].moduleName != "ModuleAnimateGeneric") return;
+            if ((dock.GetValue("state") ?? "").StartsWith("Docked", StringComparison.Ordinal)) return;
+            SetShut(pp.modules[i].moduleValues, dock);
+        }
+
         /// <summary>
         /// An unloaded vessel's free docking ports, from its saved parts: each part's persistent id and part name. With
         /// <paramref name="openable"/> (the ship's own), shut ports it opens to dock count too.
@@ -211,6 +232,7 @@ namespace KspFlightPlanner.Traffic
                 var craftType = parts[h].Dock.GetNode("DOCKEDVESSEL")?.GetValue("vesselType") ?? "Ship";
                 SetFree(parts[h]);
                 SetFree(parts[o]);
+                SetShut(DeployAnim(parts[h].Name, parts[h].Node.GetNodes("MODULE")), parts[h].Dock); // its shield shut behind it, as in physics
                 var craft = Build(record, parts, branch, parent, r, craftName, craftType, newIdentity: true);
                 AheadOnOrbit(craft, UndockAheadM);
                 ReadyToFly(craft);

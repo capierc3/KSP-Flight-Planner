@@ -152,6 +152,7 @@ namespace KspFlightPlanner.Traffic
                     TrafficScenario.Note(route, "Near " + from.vesselName + " where it undocked on rails: leaving by the departure lane before its first burn.", true);
                 }
             }
+            if (route.ShutPortWhenClear && ship != null) ShutPort(route, ship);
             // Backing off near the player: no time warp until it's clear (warp would pack it 30 m from the station, on a path
             // that can swing back through it).
             if (route.BackingOff && ship != null && ship.loaded && TimeWarp.fetch != null && TimeWarp.CurrentRateIndex > 0 && TimeWarp.WarpMode == TimeWarp.Modes.HIGH)
@@ -316,6 +317,31 @@ namespace KspFlightPlanner.Traffic
         }
 
         /// <summary>It has RCS thrusters (so it can fly a docking; without them the jump-to-the-port stand-in docks it).</summary>
+        private const double ShutPortM = 10;
+
+        /// <summary>Just undocked: its port's shield (or airlock) shut again, once it's 10 m from the port it left (docs/TRAFFIC-CONTROLLER.md, "Shut ports").</summary>
+        private static void ShutPort(Route route, Vessel ship)
+        {
+            if (!ship.loaded)
+            {
+                RailsDocking.ShutSavedPort(ship, route.ShipPortPartId);
+                route.ShutPortWhenClear = false;
+                return;
+            }
+            if (ship.packed) return;
+            var mine = Ships.FindPort(ship, route.ShipPortPartId);
+            if (mine == null)
+            {
+                route.ShutPortWhenClear = false;
+                return;
+            }
+            var left = Ships.FindPort(Ships.VesselOfPart(route.BackOffPortId), route.BackOffPortId);
+            if (left != null && (left.part.transform.position - mine.part.transform.position).magnitude < ShutPortM) return;
+            if (!Ships.ShutPort(mine, out var started)) return;
+            route.ShutPortWhenClear = false;
+            if (started) TrafficScenario.Note(route, "Shutting its docking port's cover.", false);
+        }
+
         internal static bool HasRcs(Vessel v) => v.FindPartModulesImplementing<ModuleRCS>().Count > 0;
 
         /// <summary>

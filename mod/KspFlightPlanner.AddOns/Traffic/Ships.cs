@@ -488,6 +488,23 @@ namespace KspFlightPlanner.Traffic
             return false;
         }
 
+        /// <summary>
+        /// Shuts the port's shield (or lets its airlock down), once KSP has it free again after undocking. True when there's
+        /// nothing more to do: it has started shutting, is shut already, or is a port that's always open.
+        /// </summary>
+        internal static bool ShutPort(ModuleDockingNode n, out bool started)
+        {
+            started = false;
+            var anim = DeployAnim(n);
+            if (anim == null || anim.isOneShot || n.otherNode != null) return true;
+            if (anim.IsMoving()) return false;
+            if (anim.animTime < 0.99f) return true;
+            if (!IsFree(n)) return false; // still letting go of the port it left
+            anim.Toggle();
+            started = true;
+            return true;
+        }
+
         private static bool Fits(ModuleDockingNode a, ModuleDockingNode b) =>
             a.nodeTypes != null && b.nodeTypes != null && a.nodeTypes.Count > 0 ? a.nodeTypes.Overlaps(b.nodeTypes) : a.nodeType == b.nodeType;
 

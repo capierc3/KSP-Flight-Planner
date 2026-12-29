@@ -171,6 +171,7 @@ namespace KspFlightPlanner.Traffic
                 route.ShipPortPartId = dockedPort.part.persistentId;
                 route.BackOffPortId = stationPort != null ? stationPort.part.persistentId : 0;
                 route.BackingOff = route.BackOffPortId != 0;
+                route.ShutPortWhenClear = true;
                 route.FromId = station.persistentId;
                 route.FromName = station.vesselName;
             }
@@ -547,6 +548,7 @@ namespace KspFlightPlanner.Traffic
                 route.ShipPortPartId = dockedPort.part.persistentId;
                 route.BackOffPortId = stationPort != null ? stationPort.part.persistentId : 0;
                 route.BackingOff = route.BackOffPortId != 0;
+                route.ShutPortWhenClear = true;
                 var station = stationPort != null ? stationPort.part.vessel : stack;
                 route.FromId = station.persistentId;
                 route.FromName = station.vesselName;
