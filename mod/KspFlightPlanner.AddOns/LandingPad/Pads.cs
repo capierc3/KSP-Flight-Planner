@@ -230,7 +230,8 @@ namespace KspFlightPlanner.LandingPad
 
         private void OnDestroy() => GameEvents.onVesselGoOffRails.Remove(OffRails);
 
-        private static void OffRails(Vessel v)
+        // Not static: KSP's events throw on a static method, and the keeper never started.
+        private void OffRails(Vessel v)
         {
             var was = v?.protoVessel;
             if (was == null || !v.Landed || !was.landed || v.FindPartModuleImplementing<ModuleFoldingLandingPad>() != null) return;
