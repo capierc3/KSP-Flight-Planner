@@ -371,8 +371,9 @@ namespace KspFlightPlanner.Traffic
             if (!docked && engine == null) throw new ArgumentException(vessel + " has no engine with fuel on board.");
             if (sweep != null && !docked && !SweepFlyer.HasKlaw(ship)) throw new ArgumentException(vessel + " has no klaw (Advanced Grabbing Unit) to sweep with.");
             // Flying to a craft ends in docking (or the klaw) on RCS: not without the monopropellant for it. (A craft docked in a
-            // stack nobody is near can't be weighed part by part. A trip planned again on the way isn't stopped by it: it's flying already.)
-            if (!toOrbit && railsStack == null && !scenario.Routes.Any(r => r.VesselName == vessel && !r.Finished) && Ships.DockingRcsShort(dockedPort != null ? Ships.DockedCraftParts(dockedPort) : ship.parts, vessel) is string noMono)
+            // stack nobody is near can't be weighed part by part. One nobody is near has no loaded parts: asked as a craft, it goes by its saved ones. A trip planned again on the way isn't stopped by it: it's flying already.)
+            if (!toOrbit && railsStack == null && !scenario.Routes.Any(r => r.VesselName == vessel && !r.Finished) 
+                && (dockedPort != null ? Ships.DockingRcsShort(Ships.DockedCraftParts(dockedPort), vessel) : Ships.DockingRcsShort(ship, vessel)) is string noMono)
                 throw new ArgumentException(noMono);
 
             var route = new Route
