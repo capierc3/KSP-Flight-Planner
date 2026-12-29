@@ -10,7 +10,7 @@ namespace KspFlightPlanner.Core.Dispatch;
 /// </summary>
 public sealed record AutomationSheet(string Stamp, IReadOnlyList<string> Lines)
 {
-    /// <summary>Lines: CARGO, the cargo tanks' part ids (persistent, comma-separated), when there are any; then for each automation AUTO, id, name, repeats (1/0), asks before trips (1/0), then its steps: STEP, job, craft id, craft name, place id, place name, settings ("key=value;key=value"), and when it's done ("", "if=kind:value", "same" or "else").</summary>
+    /// <summary>Lines: CARGO, the cargo tanks' part ids (persistent, comma-separated), when there are any; then for each automation AUTO, id, name, repeats (1/0), asks before trips (1/0), then its steps: STEP, job, craft id, craft name, place id, place name, settings ("key=value;key=value"), and when it's done ("", "if=kind:value", "same" or "else"); after a step, OR, kind:value for each more its If holds by (a line of its own, so an add-on that doesn't know it says so).</summary>
     public static AutomationSheet Of(IEnumerable<Automation> automations, IEnumerable<string>? cargoTanks = null)
     {
         var lines = new List<string>();
@@ -18,15 +18,17 @@ public sealed record AutomationSheet(string Stamp, IReadOnlyList<string> Lines)
         foreach (var a in automations.OrderBy(a => a.Id))
         {
             lines.Add(string.Join('\t', "AUTO", a.Id.ToString(CultureInfo.InvariantCulture), JobSheet.Clean(a.Name), a.Repeats ? "1" : "0", a.AskBeforeTrips ? "1" : "0"));
-            lines.AddRange(a.Steps.Select(s => string.Join('\t', "STEP", JobSheet.Clean(s.JobId), JobSheet.Clean(s.CraftId), JobSheet.Clean(s.CraftName),
+            lines.AddRange(a.Steps.SelectMany(s => (string[])[string.Join('\t', "STEP", JobSheet.Clean(s.JobId), JobSheet.Clean(s.CraftId), JobSheet.Clean(s.CraftName),
                 JobSheet.Clean(s.PlaceId), JobSheet.Clean(s.PlaceName),
                 string.Join(';', s.Settings.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => JobSheet.Setting(x.Key) + "=" + JobSheet.Setting(x.Value))),
-                When(StepIf.Of(s)))));
+                When(StepIf.Of(s))), .. StepIf.Of(s).Any.Skip(1).Select(o => "OR\t" + Test(o))]));
         }
         return new AutomationSheet(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines))))[..16], lines);
     }
 
-    private static string When(StepIf s) => s.When == StepIf.If ? $"if={JobSheet.Setting(s.Kind)}:{s.Value.ToString("0.###", CultureInfo.InvariantCulture)}" : s.When;
+    private static string When(StepIf s) => s.When == StepIf.If ? "if=" + Test(s) : s.When;
+
+    private static string Test(StepIf s) => $"{JobSheet.Setting(s.Kind)}:{s.Value.ToString("0.###", CultureInfo.InvariantCulture)}";
 }
 
 /// <summary>The settings a step can have, by key; the add-on reads them as they are.</summary>

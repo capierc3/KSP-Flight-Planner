@@ -63,9 +63,26 @@ public sealed record StepCondition(string Decides, string Kind, IReadOnlyDiction
 /// </summary>
 /// <param name="When"><see cref="Always"/>, <see cref="If"/>, <see cref="Same"/> or <see cref="Else"/>.</param>
 /// <param name="Kind">What an If looks at: one of <see cref="Kinds"/>.</param>
-public sealed record StepIf(string When, string Kind = "", double Value = 0)
+/// <param name="Or">Another If that will do in its place, and so on; null for none.</param>
+public sealed record StepIf(string When, string Kind = "", double Value = 0, StepIf? Or = null)
 {
     public const string Always = "", If = "if", Same = "same", Else = "else";
+
+    /// <summary>What a condition after the first decides (<see cref="StepCondition.Decides"/>): the If holds when it does, too.</summary>
+    private const string OrToo = "or";
+
+    /// <summary>The If and those joined to it by "or"; just itself for the other choices.</summary>
+    public IEnumerable<StepIf> Any
+    {
+        get
+        {
+            for (var t = this; t is not null; t = When == If ? t.Or : null) yield return t;
+        }
+    }
+
+    /// <summary>One If of several, any of which will do.</summary>
+    public static StepIf AnyOf(IEnumerable<(string Kind, double Value)> tests) =>
+        tests.Reverse().Aggregate((StepIf?)null, (rest, t) => new StepIf(If, t.Kind, t.Value, rest)) ?? new StepIf(Always);
 
     /// <summary>What an If can look at; the add-on's RunLogic.Holds knows the same.</summary>
     public const string DvOver = "dv-over", DvUnder = "dv-under", MonoOver = "mono-over", MonoUnder = "mono-under", PadFree = "pad-free", Debris = "debris", CargoOver = "cargo-over";
@@ -81,22 +98,27 @@ public sealed record StepIf(string When, string Kind = "", double Value = 0)
 
     public static StepIf Of(AutomationStep step) =>
         step.Conditions.FirstOrDefault(c => c.Decides is If or Same or Else) is not { } c ? new StepIf(Always)
-        : new StepIf(c.Decides, c.Kind, double.TryParse(c.Values.GetValueOrDefault("value"), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0);
+        : c.Decides == If ? AnyOf(step.Conditions.Where(o => o == c || o.Decides == OrToo).Select(o => (o.Kind, Number(o))))
+        : new StepIf(c.Decides);
+
+    private static double Number(StepCondition c) => double.TryParse(c.Values.GetValueOrDefault("value"), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
 
     public IReadOnlyList<StepCondition> ToConditions() => When == Always ? []
-        : [new StepCondition(When, When == If ? Kind : "", When == If && HasValue ? new Dictionary<string, string> { ["value"] = Value.ToString("0.###", CultureInfo.InvariantCulture) } : [])];
+        : Any.Select((t, i) => new StepCondition(i == 0 ? When : OrToo, When == If ? t.Kind : "",
+            When == If && t.HasValue ? new Dictionary<string, string> { ["value"] = t.Value.ToString("0.###", CultureInfo.InvariantCulture) } : [])).ToList();
 
     public bool HasValue => Kinds.Any(k => k.Kind == Kind && k.Unit.Length > 0);
 
-    /// <summary>"If the ship has under 500 m/s", "Under the same If", "Otherwise"; "" for always.</summary>
+    /// <summary>"If the ship has under 500 m/s or the pad is free", "Under the same If", "Otherwise"; "" for always.</summary>
     public string Text => When switch
     {
-        If when Kinds.FirstOrDefault(k => k.Kind == Kind) is { Text: not null } k => "If " + k.Text + (k.Unit.Length > 0 ? $" {Value.ToString("0.###", CultureInfo.CurrentCulture)}{(k.Unit[0] == '%' ? "" : " ")}{k.Unit}" : ""),
-        If => "If " + Kind,
+        If => "If " + string.Join(" or ", Any.Select(t => t.Asks)),
         Same => "Under the same If",
         Else => "Otherwise",
         _ => "",
     };
+
+    private string Asks => Kinds.FirstOrDefault(k => k.Kind == Kind) is { Text: not null } k ? k.Text + (k.Unit.Length > 0 ? $" {Value.ToString("0.###", CultureInfo.CurrentCulture)}{(k.Unit[0] == '%' ? "" : " ")}{k.Unit}" : "") : Kind;
 }
 
 /// <summary>

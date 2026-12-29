@@ -637,8 +637,9 @@ namespace KspFlightPlanner.Dispatcher
                 LookTrip(seen, craft, place, action == "land", step.Text("pad"));
                 seen.TripWhyNot = KerbinResources.JobDesk.WhyNot(step.JobId, place.persistentId, craft.Name, true);
             }
-            if (step.IfKind == "debris" || action == "sweep" && seen.Trip != TripState.Active) seen.Debris = DebrisFor(v).Count;
-            else if (seen.AtPlace) piece = LookPump(seen, craft, place, action == "unload", pick.Key);
+            var sweeps = action == "sweep" && seen.Trip != TripState.Active;
+            if (step.Asks("debris") || sweeps) seen.Debris = DebrisFor(v).Count;
+            if (seen.AtPlace && !sweeps) piece = LookPump(seen, craft, place, action == "unload", pick.Key);
             return seen;
         }
 

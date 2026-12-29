@@ -23,6 +23,12 @@ namespace KspFlightPlanner.Dispatcher
         internal string When = "", IfKind = "";
         internal double IfValue;
 
+        /// <summary>More that the If holds by: any one of them will do.</summary>
+        internal readonly List<KeyValuePair<string, double>> Ors = new List<KeyValuePair<string, double>>();
+
+        /// <summary>The If looks at this, in its first test or one after an "or".</summary>
+        internal bool Asks(string kind) => IfKind == kind || Ors.Any(o => o.Key == kind);
+
         /// <summary>A setting's text; "" when it isn't set.</summary>
         internal string Text(string key)
         {
@@ -43,9 +49,18 @@ namespace KspFlightPlanner.Dispatcher
             When = text;
             if (!text.StartsWith("if=", System.StringComparison.Ordinal)) return;
             When = "if";
+            var test = ReadTest(text.Substring(3));
+            IfKind = test.Key;
+            IfValue = test.Value;
+        }
+
+        /// <summary>"dv-under:500".</summary>
+        internal static KeyValuePair<string, double> ReadTest(string text)
+        {
             var at = text.LastIndexOf(':');
-            IfKind = at > 3 ? text.Substring(3, at - 3) : text.Substring(3);
-            if (at > 3) double.TryParse(text.Substring(at + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out IfValue);
+            double value = 0;
+            if (at > 0) double.TryParse(text.Substring(at + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            return new KeyValuePair<string, double>(at > 0 ? text.Substring(0, at) : text, value);
         }
     }
 
@@ -85,6 +100,8 @@ namespace KspFlightPlanner.Dispatcher
                     if (f.Length > 7) step.ReadWhen(f[7]);
                     book.Automations[book.Automations.Count - 1].Steps.Add(step);
                 }
+                else if (f[0] == "OR" && f.Length >= 2 && book.Automations.LastOrDefault()?.Steps.LastOrDefault() is AutoStep last)
+                    last.Ors.Add(AutoStep.ReadTest(f[1]));
                 else if (f[0] == "CARGO" && f.Length >= 2)
                 {
                     foreach (var tank in f[1].Split(','))

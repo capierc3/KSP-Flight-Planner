@@ -228,17 +228,19 @@ namespace KspFlightPlanner.Dispatcher
             action == "refuel" ? step.Text("to") == "place" ? "unload" : "fill" : action == "rendezvous" ? "dock" : action;
 
         /// <summary>Whether an If holds, from what's seen of its step's craft and place. Core's StepIf lists the same kinds.</summary>
-        internal static bool Holds(AutoStep step, Seen s)
+        internal static bool Holds(AutoStep step, Seen s) => Holds(step.IfKind, step.IfValue, s) || step.Ors.Any(o => Holds(o.Key, o.Value, s));
+
+        private static bool Holds(string kind, double value, Seen s)
         {
-            switch (step.IfKind)
+            switch (kind)
             {
-                case "dv-over": return s.DeltaV > step.IfValue;
-                case "dv-under": return s.DeltaV < step.IfValue;
-                case "mono-over": return s.Mono > step.IfValue;
-                case "mono-under": return s.Mono < step.IfValue;
+                case "dv-over": return s.DeltaV > value;
+                case "dv-under": return s.DeltaV < value;
+                case "mono-over": return s.Mono > value;
+                case "mono-under": return s.Mono < value;
                 case "pad-free": return s.FreePad != null || s.AtPlace && s.OnPad;
                 case "debris": return s.Debris > 0;
-                case "cargo-over": return s.CargoShare * 100 > step.IfValue;
+                case "cargo-over": return s.CargoShare * 100 > value;
                 default: return false;
             }
         }

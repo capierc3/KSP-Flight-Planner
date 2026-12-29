@@ -26,7 +26,7 @@ public sealed class AutomationRow(Automation automation) : ObservableObject
 }
 
 /// <summary>A step of the picked automation: what it does, and how it's going when it's the one under way.</summary>
-public sealed class AutomationStepRow(int index, string text, string detail) : ObservableObject
+public sealed class AutomationStepRow(int index, string text, string detail, bool isUnder) : ObservableObject
 {
     private bool _isCurrent;
     private string _state = "";
@@ -39,6 +39,9 @@ public sealed class AutomationStepRow(int index, string text, string detail) : O
     public string Number => (Index + 1).ToString(CultureInfo.CurrentCulture);
     public string Text { get; } = text;
     public string Detail { get; } = detail;
+
+    /// <summary>It hangs on the If above it: shown indented under it.</summary>
+    public bool IsUnder { get; } = isUnder;
     public bool IsCurrent { get => _isCurrent; set => SetProperty(ref _isCurrent, value); }
     public string State { get => _state; set => SetProperty(ref _state, value); }
 
@@ -221,10 +224,12 @@ public sealed class DispatcherViewModel : ObservableObject
             var job = jobs.GetValueOrDefault(s.JobId);
             var toPlace = s.Settings.GetValueOrDefault(StepSettings.To) == StepSettings.ToPlace;
             var pad = s.Settings.GetValueOrDefault(StepSettings.Pad) ?? "";
+            var pick = FuelPick.Of(s);
+            var moves = pick.FuelsText + (pick.Tanks == FuelPick.Cargo ? ", its cargo tanks" : pick.Tanks == FuelPick.Engine ? ", its engine tanks" : "");
             var (text, detail) = job?.Action switch
             {
-                JobActions.Refuel when toPlace => ($"Refuel {s.PlaceName} from {s.CraftName}", $"{s.CraftName} keeps {Value(s, StepSettings.KeepDv)} m/s and {Value(s, StepSettings.KeepMono)} monopropellant"),
-                JobActions.Refuel => ($"Refuel {s.CraftName} from {s.PlaceName}", $"till full, with at least {Value(s, StepSettings.NeedMono)} monopropellant; a base's drills and converters are watched"),
+                JobActions.Refuel when toPlace => ($"Refuel {s.PlaceName} from {s.CraftName}", (pick.IsAll ? "" : moves + "; ") + (pick.Tanks == FuelPick.Cargo ? "all of it" : $"{s.CraftName} keeps {Value(s, StepSettings.KeepDv)} m/s and {Value(s, StepSettings.KeepMono)} monopropellant") + (s.Settings.GetValueOrDefault(StepSettings.IfFull) == StepSettings.GoOn ? "; carries on if the station is full" : "")),
+                JobActions.Refuel => ($"Refuel {s.CraftName} from {s.PlaceName}", (pick.IsAll ? "" : moves + "; ") + $"till full{(pick.Mono && pick.Tanks != FuelPick.Cargo ? $", with at least {Value(s, StepSettings.NeedMono)} monopropellant" : "")}; a base's drills and converters are watched"),
                 JobActions.Rendezvous => ($"{s.CraftName}: rendezvous with {s.PlaceName} and dock", "cheapest window, flown by Traffic Control"),
                 JobActions.Land => ($"{s.CraftName}: land at {s.PlaceName}{(pad.Length > 0 ? " Pad " + pad : "")}", pad.Length > 0 ? "cheapest way down" : "on any free pad, cheapest way down"),
                 JobActions.CleanUp => ($"{s.CraftName}: clean up the best next debris", "Δv weighed against waiting; grabbed, its fuel taken, deorbited"),
@@ -232,7 +237,7 @@ public sealed class DispatcherViewModel : ObservableObject
             };
             if (StepIf.Of(s).Text is { Length: > 0 } when) text = when + ": " + text;
             if (s.Settings.GetValueOrDefault(StepSettings.Alert) is { Length: > 0 } own) detail += $" · alert: \u201c{own}\u201d";
-            Steps.Add(new AutomationStepRow(i, text, detail));
+            Steps.Add(new AutomationStepRow(i, text, detail, StepIf.Of(s).When is StepIf.Same or StepIf.Else));
         }
     }
 

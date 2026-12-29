@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using KspFlightPlanner.Core.Dispatch;
 
@@ -21,6 +22,27 @@ public sealed record IfChoice(string Kind, string Text, string Unit)
     public override string ToString() => Text;
 }
 
+/// <summary>One thing an If looks at; it holds when any one of them does.</summary>
+public sealed class IfTest(StepEdit step, IfChoice look, string value) : ObservableObject
+{
+    private IfChoice _if = look;
+    private string _value = value;
+
+    public StepEdit Step { get; } = step;
+    public IfChoice If { get => _if; set
+    {
+        if (value is null || !SetProperty(ref _if, value)) return;
+        if (value.Kind == StepIf.CargoOver && StepEdit.Num(Value) is null or >= 100) Value = "80";
+        OnPropertyChanged(nameof(HasValue));
+        OnPropertyChanged(nameof(Unit));
+        Step.TestChanged();
+    } }
+    public string Value { get => _value; set { if (SetProperty(ref _value, value)) Step.TestChanged(); } }
+    public bool HasValue => _if.Unit.Length > 0;
+    public string Unit => _if.Unit;
+    public bool IsOr => Step.Tests.IndexOf(this) > 0;
+}
+
 /// <summary>
 /// A step being edited (docs/DISPATCHER.md "Building one"): its Job, the ship and places that Job's action asks for, when it's
 /// done, and what to be told when it stops.
@@ -31,8 +53,7 @@ public sealed class StepEdit : ObservableObject
     private DispatchJob? _job;
     private DispatchChoice? _ship, _orbit, _pad, _from, _to;
     private WhenChoice _when = Whens[0];
-    private IfChoice _if = Ifs[0];
-    private string _value = "500", _needMono = "70", _keepDv = "400", _keepMono = "70", _alert = "", _check = "", _level = "";
+    private string _needMono = "70", _keepDv = "400", _keepMono = "70", _alert = "", _check = "", _level = "";
     private bool _liquid = true, _oxidizer = true, _mono = true, _goOn;
     private TankChoice _tanks = TankChoices[0];
     private int _index;
@@ -41,7 +62,21 @@ public sealed class StepEdit : ObservableObject
     {
         _owner = owner;
         _job = job;
+        Tests = [new IfTest(this, Ifs[0], "500")];
+        AddOrCommand = new RelayCommand(() =>
+        {
+            var next = Ifs.FirstOrDefault(i => i.Kind is StepIf.CargoOver or StepIf.MonoUnder or StepIf.DvUnder && Tests.All(t => t.If != i)) ?? Ifs[0];
+            Tests.Add(new IfTest(this, next, next.Kind == StepIf.CargoOver ? "80" : next.Kind == StepIf.MonoUnder ? "100" : "500"));
+            TestChanged();
+        });
+        RemoveOrCommand = new RelayCommand<IfTest>(t => { if (t.IsOr && Tests.Remove(t)) TestChanged(); });
     }
+
+    /// <summary>What its If looks at, any one of which will do. Always at least one, used or not.</summary>
+    public ObservableCollection<IfTest> Tests { get; }
+    public RelayCommand AddOrCommand { get; }
+    public RelayCommand<IfTest> RemoveOrCommand { get; }
+    internal void TestChanged() => _owner.StepChanged();
 
     public static IReadOnlyList<WhenChoice> Whens { get; } = [new(StepIf.Always, "Always"), new(StepIf.If, "If"), new(StepIf.Same, "Under the same If"), new(StepIf.Else, "Otherwise")];
     public static IReadOnlyList<TankChoice> TankChoices { get; } =
@@ -92,16 +127,10 @@ public sealed class StepEdit : ObservableObject
     public string KeepMono { get => _keepMono; set => Set(ref _keepMono, value); }
 
     public WhenChoice When { get => _when; set { if (value is not null && Set(ref _when, value)) Shape(); } }
-    public IfChoice If { get => _if; set
-    {
-        if (value is null || !Set(ref _if, value)) return;
-        if (value.Kind == StepIf.CargoOver && Num(Value) is null or >= 100) Value = "80";
-        Shape();
-    } }
-    public string Value { get => _value; set => Set(ref _value, value); }
     public bool HasIf => _when.When == StepIf.If;
-    public bool HasValue => HasIf && _if.Unit.Length > 0;
-    public string Unit => _if.Unit;
+
+    /// <summary>It hangs on the If above it: shown indented under it.</summary>
+    public bool IsUnder => _when.When is StepIf.Same or StepIf.Else;
 
     public string Alert { get => _alert; set { if (Set(ref _alert, value)) Shape(); } }
     public bool HasNoAlert => _alert.Length == 0;
@@ -125,18 +154,18 @@ public sealed class StepEdit : ObservableObject
 
     private void Shape()
     {
-        foreach (var n in new[] { nameof(IsRefuel), nameof(HasShip), nameof(IsRendezvous), nameof(IsLand), nameof(IsCleanUp), nameof(FillsShip), nameof(FillsPlace), nameof(AsksMono), nameof(AsksMonoText), nameof(KeepsDv), nameof(KeepsMono), nameof(HasIf), nameof(HasValue),
-                     nameof(Unit), nameof(HasNoAlert), nameof(DefaultAlert) }) OnPropertyChanged(n);
+        foreach (var n in new[] { nameof(IsRefuel), nameof(HasShip), nameof(IsRendezvous), nameof(IsLand), nameof(IsCleanUp), nameof(FillsShip), nameof(FillsPlace), nameof(AsksMono), nameof(AsksMonoText), nameof(KeepsDv), nameof(KeepsMono), nameof(HasIf), nameof(IsUnder),
+                     nameof(HasNoAlert), nameof(DefaultAlert) }) OnPropertyChanged(n);
     }
 
-    private static double? Num(string text) => double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var x) && x >= 0 ? x : null;
+    internal static double? Num(string text) => double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var x) && x >= 0 ? x : null;
 
     /// <summary>A number box that can't be read, in words; null when they're all fine.</summary>
     public string? BadNumber =>
         AsksMono && Num(NeedMono) is null ? "Enter the monopropellant it must have, in units."
         : KeepsDv && Num(KeepDv) is null ? "Enter the Δv it keeps, in m/s."
         : KeepsMono && Num(KeepMono) is null ? "Enter the monopropellant it keeps, in units."
-        : HasValue && Num(Value) is null ? "Enter a number for the If." : null;
+        : HasIf && Tests.Any(t => t.HasValue && Num(t.Value) is null) ? "Enter a number for the If." : null;
 
     public AutomationStep ToStep()
     {
@@ -167,7 +196,7 @@ public sealed class StepEdit : ObservableObject
         if (IsLand && place?.Pad.Length > 0) settings[StepSettings.Pad] = place.Pad;
         if (Alert.Trim().Length > 0) settings[StepSettings.Alert] = Alert.Trim();
         return new AutomationStep(_job?.Id ?? "", ship?.Id ?? "", ship?.Name ?? "", place?.Id ?? "", place?.Name ?? "", settings,
-            new StepIf(_when.When, _if.Kind, Num(Value) ?? 0).ToConditions());
+            (HasIf ? StepIf.AnyOf(Tests.Select(t => (t.If.Kind, t.HasValue ? Num(t.Value) ?? 0 : 0))) : new StepIf(_when.When)).ToConditions());
     }
 
     /// <summary>Fills this in from a saved step; <paramref name="ship"/> and <paramref name="place"/> find its choices, also when they're gone from the save.</summary>
@@ -190,8 +219,9 @@ public sealed class StepEdit : ObservableObject
         _when = Whens.First(w => w.When == when.When);
         if (when.When == StepIf.If)
         {
-            _if = Ifs.FirstOrDefault(i => i.Kind == when.Kind) ?? Ifs[0];
-            if (when.HasValue) _value = when.Value.ToString("0.###", CultureInfo.CurrentCulture);
+            Tests.Clear();
+            foreach (var t in when.Any)
+                Tests.Add(new IfTest(this, Ifs.FirstOrDefault(i => i.Kind == t.Kind) ?? Ifs[0], t.HasValue ? t.Value.ToString("0.###", CultureInfo.CurrentCulture) : "500"));
         }
     }
 

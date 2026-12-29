@@ -110,22 +110,25 @@ public static class AutomationCheck
             var when = StepIf.Of(s);
             if (when.When is StepIf.Same or StepIf.Else && (i == 0 || StepIf.Of(a.Steps[i - 1]).When == StepIf.Always)) Bad(i, $"\"{when.Text}\" needs a step with an If above it.");
             else if (when.When == StepIf.Same && StepIf.Of(a.Steps[i - 1]).When == StepIf.Else) Bad(i, "\"Under the same If\" has to come before the Otherwise steps.");
-            else if (when is { When: StepIf.If, HasValue: true, Value: <= 0 }) Bad(i, "Give the If a number over 0.");
-            else if (when is { When: StepIf.If, Kind: StepIf.CargoOver } && !ship.HasCargo) Bad(i, $"{ship.Name} has no cargo tanks yet: tick them on its page in Vessels.");
-            else if (when is { When: StepIf.If, Kind: StepIf.CargoOver, Value: >= 100 }) Bad(i, "Nothing is over 100% full: give the If a lower number.");
-            else if (when is { When: StepIf.If, Kind: StepIf.MonoUnder } && ship.MonoMax > 0 && when.Value >= ship.MonoMax)
-                lines.Add(new CheckLine(i, CheckLevel.Warning, $"{ship.Name} only holds {N(ship.MonoMax)} monopropellant, so this If holds every time. Give it a lower number."));
-            else if (action == JobActions.Refuel && s.Settings.GetValueOrDefault(StepSettings.To) != StepSettings.ToPlace && FuelPick.Of(s).Mono && SentFor(a, s.CraftId) is { } sent
+            foreach (var test in when.When == StepIf.If ? when.Any : [])
+            {
+                if (test is { HasValue: true, Value: <= 0 }) Bad(i, "Give the If a number over 0.");
+                else if (test.Kind == StepIf.CargoOver && !ship.HasCargo) Bad(i, $"{ship.Name} has no cargo tanks yet: tick them on its page in Vessels.");
+                else if (test is { Kind: StepIf.CargoOver, Value: >= 100 }) Bad(i, "Nothing is over 100% full: give the If a lower number.");
+                else if (test.Kind == StepIf.MonoUnder && ship.MonoMax > 0 && test.Value >= ship.MonoMax)
+                    lines.Add(new CheckLine(i, CheckLevel.Warning, $"{ship.Name} only holds {N(ship.MonoMax)} monopropellant, so this If holds every time. Give it a lower number."));
+                else if (test.Kind == StepIf.PadFree && action != JobActions.Land) Bad(i, "Only a Land at step has a pad that can be free.");
+            }
+            if (action == JobActions.Refuel && s.Settings.GetValueOrDefault(StepSettings.To) != StepSettings.ToPlace && FuelPick.Of(s).Mono && SentFor(a, s.CraftId) is { } sent
                      && Math.Min(double.TryParse(s.Settings.GetValueOrDefault(StepSettings.NeedMono), NumberStyles.Float, CultureInfo.InvariantCulture, out var need) ? need : 0, ship.MonoMax) <= sent)
                 lines.Add(new CheckLine(i, CheckLevel.Warning, $"It's done with as little monopropellant as an If sends it here for (under {N(sent)}), so it could leave with none taken on and come straight back. Ask for more than {N(sent)}: {ship.Name} holds {N(ship.MonoMax)}."));
-            else if (when is { When: StepIf.If, Kind: StepIf.PadFree } && action != JobActions.Land) Bad(i, "Only a Land at step has a pad that can be free.");
         }
         return lines;
     }
 
     /// <summary>The most monopropellant an If "mono under" of a ship asks about; null for none.</summary>
     private static double? SentFor(Automation a, string ship) =>
-        a.Steps.Where(s => s.CraftId == ship).Select(StepIf.Of).Where(w => w is { When: StepIf.If, Kind: StepIf.MonoUnder }).Select(w => (double?)w.Value).Max();
+        a.Steps.Where(s => s.CraftId == ship).SelectMany(s => StepIf.Of(s).Any).Where(w => w is { When: StepIf.If, Kind: StepIf.MonoUnder }).Select(w => (double?)w.Value).Max();
 
     /// <summary>The whole check: <see cref="Settings"/>, then the walk with trips planned.</summary>
     public static CheckResult Run(Automation a, IReadOnlyDictionary<string, string> actions, CheckWorld world)
@@ -192,17 +195,16 @@ public static class AutomationCheck
                 case StepIf.Same: return [(state, state.IfHeld)];
                 case StepIf.Else: return [(state, !state.IfHeld)];
             }
-            var at = state.Ships[ship];
-            var yes = state with { IfHeld = true };
-            var no = state with { IfHeld = false };
-            At Just() => at with { Dv = when.Value, Sure = true, FromIf = true };
-            At AtMost() => at.Dv <= when.Value ? at : Just();
-            return when.Kind switch
+            // Yes by each of its tests on its own; no only when they all say no.
+            var now = state.Ships[ship];
+            return [.. when.Any.Select(t => (state.With(ship, After(now, t, true)) with { IfHeld = true }, true)),
+                    (state.With(ship, when.Any.Aggregate(now, (at, t) => After(at, t, false))) with { IfHeld = false }, false)];
+
+            static At After(At at, StepIf test, bool holds)
             {
-                StepIf.DvOver => [(yes.With(ship, Just()), true), (no.With(ship, AtMost()), false)],
-                StepIf.DvUnder => [(yes.With(ship, AtMost()), true), (no.With(ship, Just()), false)],
-                _ => [(yes, true), (no, false)],
-            };
+                At Just() => at with { Dv = test.Value, Sure = true, FromIf = true };
+                return test.Kind is not (StepIf.DvOver or StepIf.DvUnder) || test.Kind == StepIf.DvUnder == holds && at.Dv <= test.Value ? at : Just();
+            }
         }
 
         private static string InTanks(FuelPick p, string before) => p.Tanks.Length == 0 ? "" : before + (p.Tanks == FuelPick.Cargo ? "cargo tanks" : "engine tanks");
